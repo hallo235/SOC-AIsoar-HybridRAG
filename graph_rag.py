@@ -15,8 +15,8 @@ NEO4J_USER = os.getenv("NEO4J_USER")
 NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
 DB_DIR = "./chroma_db"
 
-primary_llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash", temperature=0.1)
-fallback_llm_1 = ChatGoogleGenerativeAI(model="gemini-2.5-flash", temperature=0.1)
+primary_llm = ChatGoogleGenerativeAI(model="models/gemini-3.5-flash", temperature=0.1)
+fallback_llm_1 = ChatGoogleGenerativeAI(model="models/gemini-3.1-flash-lite", temperature=0.1)
 llm = primary_llm.with_fallbacks([fallback_llm_1])
 
 
@@ -85,14 +85,14 @@ def query_vector_database(user_question):
         return "Chưa cấu hình cơ sở dữ liệu Vector (ChromaDB)."
 
     try:
-        embeddings = GoogleGenerativeAIEmbeddings(model="text-embedding-004", google_api_key=GOOGLE_API_KEY)
+        embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-2", google_api_key=GOOGLE_API_KEY)
         vectorstore = Chroma(persist_directory=DB_DIR, embedding_function=embeddings)
         retriever = vectorstore.as_retriever(search_kwargs={"k": 2})
         docs = retriever.invoke(user_question)
         return "\n\n".join(doc.page_content for doc in docs)
     except Exception:
         try:
-            embeddings = GoogleGenerativeAIEmbeddings(model="text-multilingual-embedding-002", google_api_key=GOOGLE_API_KEY)
+            embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001", google_api_key=GOOGLE_API_KEY)
             vectorstore = Chroma(persist_directory=DB_DIR, embedding_function=embeddings)
             retriever = vectorstore.as_retriever(search_kwargs={"k": 2})
             docs = retriever.invoke(user_question)
@@ -132,6 +132,101 @@ def hybrid_graph_rag_chatbot(question):
         "vector_context": vector_context,
         "question": question
     })
+
+
+def query_graph_rag(user_question: str) -> tuple[str, str, list[str]]:
+    """
+    Wrapper gọn cho UI: thực thi Hybrid Graph RAG và trả về tuple.
+
+    Returns
+    -------
+    (answer: str, cypher: str, graph_data: list[str])
+    """
+    # --- 1. Sinh Cypher và truy vấn Neo4j ---
+    cypher_prompt_template = """Bạn là một chuyên gia cơ sở dữ liệu Neo4j chuyên phân tích log an toàn thông tin.
+    Nhiệm vụ của bạn là dịch câu hỏi của người dùng thành một câu truy vấn Cypher duy nhất dựa trên cấu trúc đồ thị (Schema) sau:
+
+    Nodes và thuộc tính:
+    - Host {{name, source}}
+    - Process {{pid, path, name, source}}
+    - IPAddress {{ip, source}}
+    - Port {{number, protocol, source}}
+    - NetworkConnection {{timestamp, event_id, direction, source}}
+    - PortBind {{timestamp, event_id, source}}
+    - Technique {{id, title, source}}
+
+    Relationships:
+    - (h:Host)-[:RUNS]->(p:Process)
+    - (p:Process)-[:TRIGGERED]->(e:NetworkConnection)
+    - (p:Process)-[:TRIGGERED]->(e:PortBind)
+    - (p:Process)-[:ASSOCIATED_WITH_ATTACK]->(t:Technique)
+    - (e:NetworkConnection)-[:FROM_IP]->(src:IPAddress)
+    - (e:NetworkConnection)-[:TO_IP]->(dst:IPAddress)
+    - (e:NetworkConnection)-[:TO_PORT]->(dst_port:Port)
+    - (e:PortBind)-[:ON_IP]->(src_ip:IPAddress)
+    - (e:PortBind)-[:ON_PORT]->(src_port:Port)
+
+    Chỉ trả về duy nhất câu lệnh Cypher, không giải thích, không bọc trong ```.
+
+    Câu hỏi: {question}
+
+    Cypher Query:"""
+
+    try:
+        cypher_prompt = ChatPromptTemplate.from_template(cypher_prompt_template)
+        cypher_chain = cypher_prompt | llm | StrOutputParser()
+        cypher_query = cypher_chain.invoke({"question": user_question}).strip()
+    except Exception as e:
+        return f"[LỖI GRAPH RAG - sinh Cypher]: {e}", "", []
+
+    graph_data: list[str] = []
+    driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
+    try:
+        with driver.session() as session:
+            result = session.run(cypher_query)
+            for record in result:
+                graph_data.append(str(record.data()))
+    except Exception as e:
+        try:
+            with driver.session() as session:
+                backup = session.run("MATCH (p:Process) RETURN p.name, p.pid LIMIT 5")
+                graph_data = [str(rec.data()) for rec in backup]
+        except Exception:
+            graph_data = [f"[Lỗi Neo4j]: {e}"]
+    finally:
+        driver.close()
+
+    graph_context = "\n".join(graph_data) if graph_data else "Không tìm thấy dữ liệu tương ứng trong Graph DB."
+
+    # --- 2. Lấy Vector context ---
+    vector_context = query_vector_database(user_question)
+
+    # --- 3. Tổng hợp câu trả lời ---
+    final_template = """Bạn là một Chuyên gia An toàn thông tin.
+    Hãy dựa vào DỮ LIỆU ĐỒ THỊ và TÀI LIỆU LÝ THUYẾT để trả lời TRỰC TIẾP, NGẮN GỌN và ĐÚNG TRỌNG TÂM.
+
+    DỮ LIỆU ĐỒ THỊ (Graph Context):
+    {graph_context}
+
+    TÀI LIỆU LÝ THUYẾT (Vector Context):
+    {vector_context}
+
+    Câu hỏi: {question}
+
+    Trả lời:"""
+
+    try:
+        final_prompt = ChatPromptTemplate.from_template(final_template)
+        final_chain = final_prompt | llm | StrOutputParser()
+        answer = final_chain.invoke({
+            "graph_context": graph_context,
+            "vector_context": vector_context,
+            "question": user_question,
+        })
+    except Exception as e:
+        answer = f"[LỖI GRAPH RAG - tổng hợp]: {e}"
+
+    return answer, cypher_query, graph_data
 
 
 if __name__ == "__main__":

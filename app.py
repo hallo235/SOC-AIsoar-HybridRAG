@@ -19,10 +19,9 @@ NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
 DB_DIR = "./chroma_db"
 
 # Khởi tạo LLM với cơ chế tự phục hồi (Fallback)
-primary_llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash", temperature=0.1)
-fallback_llm_1 = ChatGoogleGenerativeAI(model="gemini-2.5-flash", temperature=0.1)
-fallback_llm_2 = ChatGoogleGenerativeAI(model="gemini-1.5-flash", temperature=0.1)
-llm = primary_llm.with_fallbacks([fallback_llm_1, fallback_llm_2])
+primary_llm = ChatGoogleGenerativeAI(model="models/gemini-3.5-flash", temperature=0.1)
+fallback_llm_1 = ChatGoogleGenerativeAI(model="models/gemini-3.1-flash-lite", temperature=0.1)
+llm = primary_llm.with_fallbacks([fallback_llm_1])
 
 # ==========================================
 # CẤU HÌNH CYPHER BATCHING CÓ GẮN THUỘC TÍNH SOURCE
@@ -83,9 +82,9 @@ def check_neo4j_connection():
 
 def get_embeddings():
     try:
-        return GoogleGenerativeAIEmbeddings(model="text-embedding-004", google_api_key=GOOGLE_API_KEY)
+        return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-2", google_api_key=GOOGLE_API_KEY)
     except Exception:
-        return GoogleGenerativeAIEmbeddings(model="text-multilingual-embedding-002", google_api_key=GOOGLE_API_KEY)
+        return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001", google_api_key=GOOGLE_API_KEY)
 
 
 def query_vector_db(question):

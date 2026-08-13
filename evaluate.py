@@ -12,8 +12,8 @@ from graph_rag import hybrid_graph_rag_chatbot
 
 load_dotenv()
 
-# Khởi tạo LLM làm Giám khảo (Sử dụng nhiệt độ bằng 0 để đảm bảo tính khách quan và nhất quán)
-judge_llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash", temperature=0.0)
+# Khởi tạo LLM làm Giám khảo (Nhiệt độ bằng 0 để đảm bảo tính khách quan và nhất quán)
+judge_llm = ChatGoogleGenerativeAI(model="models/gemini-3.5-flash", temperature=0.0)
 
 # Bộ câu hỏi Benchmark kiểm tra năng lực của hệ thống
 BENCHMARK_QUESTIONS = [

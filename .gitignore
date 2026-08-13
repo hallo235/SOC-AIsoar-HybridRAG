@@ -8,3 +8,9 @@ __pycache__/
 
 # Environment
 .env
+
+# ChromaDB (dữ liệu sinh ra tự động, không commit)
+chroma_db/
+
+# Thư mục upload tạm của Streamlit
+.streamlit_uploads/
