@@ -1,0 +1,88 @@
+playbook_id: "WAF-009"
+name: "Web Authentication Brute-Force & Credential Abuse"
+purpose: "Phát hiện, ngăn chặn và điều tra các cuộc tấn công vét cạn mật khẩu (Brute-Force), nhồi thông tin xác thực (Credential Stuffing) và dò quét tài khoản (Account Enumeration) qua giao diện Web/API."
+severity: "HIGH"
+
+trigger_conditions:
+  rule_ids: ["100210", "31109", "949110", "2501", "2502"]
+  keywords: ["bruteforce", "authentication failed", "credential stuffing", "failed login", "password guessing", "login.php", "wp-login"]
+  failure_rate_threshold: ">= 5 failed attempts within 60 seconds per IP or account"
+
+required_alert_fields:
+  - "alert_id"
+  - "timestamp"
+  - "rule_id"
+  - "src_ip"
+  - "url_path"
+  - "user"
+
+detection_logic:
+  description: "Phát hiện tần suất gửi yêu cầu POST đến các endpoint xác thực (/login, /auth, /api/token, /admin) liên tục thất bại (HTTP 401, 403, 200 kèm 'Invalid credentials')."
+  criticality_factors:
+    - "Nhắm vào các tài khoản đặc quyền cao (admin, root, administrator, superuser)"
+    - "Dấu hiệu Credential Stuffing từ hàng loạt IP phân tán thử danh sách tài khoản khác nhau"
+    - "Đăng nhập thành công ngay sau một chuỗi đăng nhập thất bại dài (Account Compromised)"
+
+analysis_steps:
+  - step_id: "S1"
+    name: "Phân tích Mục tiêu Xác thực"
+    action: "Xác định xem cuộc tấn công nhắm vào 1 tài khoản đơn lẻ (Password Spraying/Brute-force) hay nhiều tài khoản khác nhau (Credential Stuffing)."
+  - step_id: "S2"
+    name: "Kiểm tra Dấu hiệu Đăng nhập Thành công (Successful Login Detection)"
+    action: "Tìm kiếm bản ghi HTTP 200 hoặc HTTP 302 chuyển hướng thành công ngay sau các lượt thất bại từ cùng một IP/User-Agent."
+  - step_id: "S3"
+    name: "Truy vấn Graph RAG"
+    action: "Kiểm tra tài khoản mục tiêu (User Node) có các hoạt động đăng nhập từ IP địa lý bất thường (Geo-impossible travel) hay không."
+  - step_id: "S4"
+    name: "Đánh giá Bề mặt Bảo vệ (MFA & Lockout)"
+    action: "Kiểm tra hệ thống có áp dụng cơ chế khóa tài khoản tự động (Account Lockout) hoặc Xác thực đa yếu tố (MFA) hay chưa."
+
+evidence_requirements:
+  - "Tên tài khoản mục tiêu (data.user hoặc username parameter)"
+  - "Số lần đăng nhập thất bại và khoảng thời gian"
+  - "Địa chỉ IP nguồn và danh sách User-Agent sử dụng"
+  - "Trạng thái đăng nhập cuối cùng (Success vs Failed)"
+
+false_positive_checks:
+  - "Người dùng nội bộ quên mật khẩu và thử lại nhiều lần"
+  - "Ứng dụng tự động (Service Account) bị hết hạn chứng chỉ/mật khẩu và tự động thử lại"
+
+mitre_attack:
+  tactic: "Credential Access"
+  tactic_id: "TA0006"
+  technique: "Brute Force"
+  technique_id: "T1110"
+  sub_techniques: ["T1110.001", "T1110.003", "T1110.004"]
+
+recommended_actions:
+  - action: "BLOCK_IP"
+    target: "src_ip"
+    description: "Đề xuất chặn IP nguồn trong 60 phút sau khi vượt quá 10 lần đăng nhập thất bại."
+    requires_approval: true
+    risk: "LOW"
+  - action: "TEMPORARY_LOCK_ACCOUNT"
+    target: "user"
+    description: "Khóa tạm thời tài khoản bị tấn công vét cạn để bảo vệ dữ liệu người dùng."
+    requires_approval: true
+    risk: "MEDIUM"
+  - action: "FORCE_PASSWORD_RESET"
+    target: "user"
+    description: "Nếu có dấu hiệu tài khoản đã bị đoán trúng mật khẩu, yêu cầu đặt lại mật khẩu và thu hồi phiên làm việc hiện tại."
+    requires_approval: true
+    risk: "LOW"
+
+escalation_conditions:
+  - "Tài khoản Quản trị cấp cao (Admin) bị đăng nhập thành công sau chuỗi tấn công."
+  - "Cuộc tấn công Credential Stuffing quy mô lớn trên 100 tài khoản khách hàng đồng thời."
+
+verification_steps:
+  - "Xác nhận IP nguồn đã bị ngắt kết nối tại WAF/Identity Gateway."
+  - "Kiểm tra nhật ký phiên làm việc của tài khoản nghi vấn."
+
+closure_criteria:
+  - "Tấn công vét cạn đã chấm dứt."
+  - "Tài khoản bị ảnh hưởng đã được bảo vệ hoặc đổi mật khẩu an toàn."
+  - "Hồ sơ sự cố được cập nhật."
+
+audit_requirements:
+  - "Ghi nhận đầy đủ danh sách tài khoản bị nhắm mục tiêu và số lần thử vào nhật ký kiểm toán."

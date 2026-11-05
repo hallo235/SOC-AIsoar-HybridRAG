@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+import re
+
+def redact_sensitive_dict(data: Any) -> Any:
+    """Recursively redact sensitive key-values (passwords, tokens, cookies, secrets)."""
+    if isinstance(data, dict):
+        redacted = {}
+        for k, v in data.items():
+            key_lower = str(k).lower()
+            if any(term in key_lower for term in ("password", "passwd", "token", "secret", "auth", "cookie", "session")):
+                redacted[k] = "[REDACTED]"
+            else:
+                redacted[k] = redact_sensitive_dict(v)
+        return redacted
+    elif isinstance(data, list):
+        return [redact_sensitive_dict(item) for item in data]
+    elif isinstance(data, str):
+        # Mask bearer tokens if present in raw string
+        data = re.sub(r'(?i)bearer\s+[A-Za-z0-9._~+/=-]+', 'Bearer [REDACTED]', data)
+        return data
+    return data
+
+
+@dataclass
+class NormalizedAlert:
+    alert_id: str
+    event_id: str
+    trace_id: str
+    correlation_id: str
+    timestamp: str
+    source: str
+    source_type: str
+    source_alert_id: str
+    original_source: Dict[str, Any]
+    rule_id: str
+    rule_level: str
+    severity: str
+    description: str
+    agent: str
+    host: str
+    user: str
+    ip: str
+    process: str
+    status: str = "NORMALIZED"
+    raw_event: Dict[str, Any] = field(default_factory=dict)
+    http_method: Optional[str] = None
+    url_path: Optional[str] = None
+    http_status: Optional[int] = None
+    user_agent: Optional[str] = None
+    source_mode: str = "live"
+    dataset_id: Optional[str] = None
+
+    @property
+    def src_ip(self) -> str:
+        return self.ip
+
+    def validate(self) -> None:
+        required = [
+            "alert_id",
+            "event_id",
+            "trace_id",
+            "correlation_id",
+            "timestamp",
+            "source",
+            "source_type",
+            "source_alert_id",
+            "rule_id",
+            "severity",
+            "description",
+        ]
+        for field_name in required:
+            value = getattr(self, field_name, None)
+            if value is None or value == "":
+                raise ValueError(f"NormalizedAlert missing required field: {field_name}")
+        if not isinstance(self.original_source, dict):
+            raise ValueError("NormalizedAlert.original_source must be a dict")
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_raw_alert(
+        cls,
+        raw_alert: Dict[str, Any],
+        *,
+        source: str,
+        is_mock: bool = False,
+        trace_id: Optional[str] = None,
+        correlation_id: Optional[str] = None,
+    ) -> "NormalizedAlert":
+        if not isinstance(raw_alert, dict):
+            raise ValueError("Alert payload must be a dictionary")
+
+        rule = raw_alert.get("rule") or {}
+        agent = raw_alert.get("agent") or {}
+        data = raw_alert.get("data") or {}
+        alert_id = raw_alert.get("id") or raw_alert.get("alert_id") or raw_alert.get("event_id")
+        if not alert_id:
+            raise ValueError("Alert payload is missing id/alert_id/event_id")
+        if not raw_alert.get("timestamp"):
+            raise ValueError("Alert payload is missing timestamp")
+        if not rule:
+            raise ValueError("Alert payload is missing rule metadata")
+
+        event_id = raw_alert.get("event_id") or str(alert_id)
+        generated_trace_id = trace_id or f"trace-{source}-{event_id}-{abs(hash(str(raw_alert.get('timestamp'))))}"
+        generated_correlation_id = correlation_id or generated_trace_id
+
+        http_method = data.get("method") or data.get("http_method") or raw_alert.get("method") or data.get("protocol")
+        url_path = data.get("url") or data.get("url_path") or data.get("urlpath") or raw_alert.get("url")
+        http_status_raw = data.get("status") or data.get("http_status") or raw_alert.get("status")
+        if not http_status_raw and str(data.get("id", "")).isdigit():
+            http_status_raw = data.get("id")
+        elif not http_status_raw and data.get("modsec_action") == "Access denied":
+            http_status_raw = 403
+        try:
+            http_status = int(http_status_raw) if http_status_raw is not None else None
+        except (ValueError, TypeError):
+            http_status = None
+        user_agent = data.get("user_agent") or data.get("useragent") or raw_alert.get("user_agent")
+
+        source_mode = str(raw_alert.get("source_mode") or ("simulation" if is_mock else "live"))
+        dataset_id = str(raw_alert["dataset_id"]) if raw_alert.get("dataset_id") else None
+        cleaned_raw = redact_sensitive_dict(raw_alert)
+
+        normalized = cls(
+            alert_id=str(alert_id),
+            event_id=str(event_id),
+            trace_id=generated_trace_id,
+            correlation_id=generated_correlation_id,
+            timestamp=str(raw_alert.get("timestamp")),
+            source=str(source),
+            source_type=str(raw_alert.get("source_type") or "wazuh"),
+            source_alert_id=str(raw_alert.get("id") or alert_id),
+            original_source=cleaned_raw,
+            rule_id=str(rule.get("id") or "unknown"),
+            rule_level=str(rule.get("level") or "unknown"),
+            severity=str(raw_alert.get("severity") or rule.get("level") or "unknown"),
+            description=str(rule.get("description") or raw_alert.get("description") or "No description provided"),
+            agent=str(agent.get("name") or agent.get("id") or "unknown"),
+            host=str(agent.get("name") or raw_alert.get("location") or raw_alert.get("host") or "unknown"),
+            user=str(data.get("user") or data.get("username") or "unknown"),
+            ip=str(data.get("srcip") or agent.get("ip") or "unknown"),
+            process=str(data.get("process") or raw_alert.get("process") or "unknown"),
+            status="NORMALIZED",
+            raw_event=cleaned_raw,
+            http_method=str(http_method) if http_method else None,
+            url_path=str(url_path) if url_path else None,
+            http_status=http_status,
+            user_agent=str(user_agent) if user_agent else None,
+            source_mode=source_mode,
+            dataset_id=dataset_id,
+        )
+        normalized.validate()
+        return normalized
+
+
+@dataclass
+class WorkflowEvent:
+    event_id: str
+    trace_id: str
+    correlation_id: str
+    timestamp: str
+    source: str
+    phase: str
+    status: str
+    details: Dict[str, Any] = field(default_factory=dict)
+    is_mock: bool = False
+
+    def validate(self) -> None:
+        required = ["event_id", "trace_id", "correlation_id", "timestamp", "source", "phase", "status"]
+        for field_name in required:
+            if getattr(self, field_name, None) in (None, ""):
+                raise ValueError(f"WorkflowEvent missing required field: {field_name}")
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class AuditRecord:
+    audit_id: str
+    trace_id: str
+    event_id: str
+    timestamp: str
+    actor: str
+    action: str
+    result: str
+    source: str
+    details: Dict[str, Any] = field(default_factory=dict)
+    is_mock: bool = False
+
+    def validate(self) -> None:
+        required = ["audit_id", "trace_id", "event_id", "timestamp", "actor", "action", "result", "source"]
+        for field_name in required:
+            if getattr(self, field_name, None) in (None, ""):
+                raise ValueError(f"AuditRecord missing required field: {field_name}")
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)

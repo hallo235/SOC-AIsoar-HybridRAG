@@ -1,0 +1,91 @@
+playbook_id: "WAF-007"
+name: "Malicious File Upload & Web Shell Defense"
+purpose: "Phát hiện, cô lập và vô hiệu hóa các hành vi tải lên tệp thực thi mã nguy hiểm (Web Shell, PHP, JSP, ASPX, nhị phân) ngụy trang dưới dạng ảnh hoặc tài liệu."
+severity: "CRITICAL"
+
+trigger_conditions:
+  rule_ids: ["100207", "31108", "933100", "933110", "933120"]
+  keywords: ["file upload", "webshell", ".php", ".jsp", ".aspx", ".phtml", "content-disposition", "mime mismatch", "double extension"]
+  regex_patterns:
+    - "(?i)filename\\s*=\\s*[\"'].*?\\.(?:php[3457]?|phtml|pht|aspx?|jspx?|cgi|pl|sh|exe)[\"']"
+    - "(?i)filename\\s*=\\s*[\"'].*?\\.(?:png|jpg|gif|jpeg|pdf)\\.(?:php|aspx|jsp)[\"']"
+    - "(?i)(<%|\\bpassthru\\b|\\bshell_exec\\b|\\bsystem\\b|\\beval\\b|assert\\s*\\()"
+
+required_alert_fields:
+  - "alert_id"
+  - "timestamp"
+  - "rule_id"
+  - "src_ip"
+  - "url_path"
+  - "http_method"
+
+detection_logic:
+  description: "Phát hiện payload tệp tin có phần mở rộng nguy hiểm, tệp có hai đuôi (double extension: avatar.jpg.php), phần mở rộng ngụy trang (null byte, null char), hoặc MIME type không khớp nội dung thực tế (magic bytes)."
+  criticality_factors:
+    - "Tệp tải lên thành công và có thể truy cập trực tiếp qua đường dẫn web"
+    - "Nội dung tệp chứa mã độc điều khiển Web Shell (b374k, c99, WSO, Godzilla, Behinder, AntSword)"
+    - "Tiến trình thực thi mã shell từ thư mục tải lên (/uploads/shell.php)"
+
+analysis_steps:
+  - step_id: "S1"
+    name: "Phân tích Tên tệp và Phần mở rộng (File Extension)"
+    action: "Kiểm tra filename trong Content-Disposition: nhận diện đuôi tệp nguy hiểm hoặc double extension."
+  - step_id: "S2"
+    name: "Xác thực MIME Type và Magic Bytes"
+    action: "Kiểm tra xem header Content-Type khai báo (image/jpeg) có khớp với nội dung thực (magic number bytes) hay chứa mã PHP/ASPX."
+  - step_id: "S3"
+    name: "Kiểm tra Quyền thực thi của Thư mục Lưu trữ"
+    action: "Kiểm tra xem thư mục lưu trữ file upload có bị bật cờ thực thi script (Execute Permissions) hay không."
+  - step_id: "S4"
+    name: "Truy vấn Graph RAG"
+    action: "Kiểm tra sự kiện tạo tệp (File Creation Event) và xem có tiến trình nào gọi file này trong vòng 10 phút sau upload hay không."
+
+evidence_requirements:
+  - "Tên tệp gốc và tên tệp lưu trên đĩa"
+  - "MIME type được gửi kèm và dung lượng tệp"
+  - "Mã trạng thái phản hồi của chức năng upload"
+  - "Đường dẫn tuyệt đối trên máy chủ của tệp nghi vấn"
+
+false_positive_checks:
+  - "Người dùng tải lên tệp văn bản hợp lệ chứa từ khóa lập trình (ví dụ: tài liệu hướng dẫn PHP)"
+  - "Tệp zip hoặc nén hợp lệ chứa nhiều định dạng"
+
+mitre_attack:
+  tactic: "Persistence"
+  tactic_id: "TA0003"
+  technique: "Server Software Component"
+  technique_id: "T1505"
+  sub_techniques: ["T1505.003", "T1105"]
+
+recommended_actions:
+  - action: "ISOLATE_FILE"
+    target: "file_path"
+    description: "Đề xuất cách ly tệp nghi vấn ra khỏi web root vào thư mục kiểm dịch cô lập (/quarantine)."
+    requires_approval: true
+    risk: "MEDIUM"
+  - action: "BLOCK_IP"
+    target: "src_ip"
+    description: "Chặn địa chỉ IP tải lên mã độc Web Shell."
+    requires_approval: true
+    risk: "LOW"
+  - action: "DISABLE_EXECUTION"
+    target: "upload_dir"
+    description: "Kiến nghị cấu hình Nginx/Apache cấm hoàn toàn thực thi PHP/CGI trong toàn bộ thư mục uploads (php_flag engine off)."
+    requires_approval: false
+    risk: "LOW"
+
+escalation_conditions:
+  - "Phát hiện tệp web shell đã được thực thi và sinh ra tiến trình hệ điều hành."
+  - "Tệp được tải lên thành công vào thư mục web root chính."
+
+verification_steps:
+  - "Kiểm tra tệp nghi vấn không thể thực thi khi truy cập qua HTTP (phải trả về mã 403 hoặc tải xuống dưới dạng raw binary)."
+  - "Quét antivirus/YARA trên thư mục uploads."
+
+closure_criteria:
+  - "Tệp độc hại đã được xóa bỏ hoặc cô lập."
+  - "Quyền thực thi trên thư mục uploads đã được tắt hoàn toàn."
+  - "Hồ sơ sự cố được ghi nhận."
+
+audit_requirements:
+  - "Lưu mã hash SHA-256 của tệp upload độc hại vào cơ sở dữ liệu IOC của hệ thống."

@@ -8,3 +8,7 @@ docx2txt
 neo4j
 python-dotenv
 streamlit
+starlette
+uvicorn
+python-multipart
+PyYAML

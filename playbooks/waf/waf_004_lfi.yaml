@@ -1,0 +1,89 @@
+playbook_id: "WAF-004"
+name: "Local File Inclusion (LFI) & Sensitive File Access"
+purpose: "Phát hiện và xử lý các nỗ lực đọc trộm file nhạy cảm trên máy chủ qua tham số đọc file nội bộ hoặc wrapper php://."
+severity: "HIGH"
+
+trigger_conditions:
+  rule_ids: ["100204", "31101", "930100", "930110", "930120"]
+  keywords: ["lfi", "local file inclusion", "etc/passwd", "win.ini", "boot.ini", "php://filter", "php://input", "environ"]
+  regex_patterns:
+    - "(?i)(/etc/passwd|/etc/shadow|/etc/hosts|win\\.ini|boot\\.ini)"
+    - "(?i)(php://filter|php://input|data://text/plain|expect://)"
+    - "(?i)(\\.\\./\\.\\./|\\.\\.\\\\|%2e%2e%2f|%252e%252e%252f)"
+
+required_alert_fields:
+  - "alert_id"
+  - "timestamp"
+  - "rule_id"
+  - "src_ip"
+  - "url_path"
+
+detection_logic:
+  description: "Phát hiện chuỗi đường dẫn tới các file cấu hình hệ thống nhạy cảm hoặc PHP wrapper dùng để đọc mã nguồn (base64 decode)."
+  criticality_factors:
+    - "Độ dài response lớn bất thường khi đọc file passwd/win.ini"
+    - "Khai thác kết hợp Log Poisoning để leo thang sang RCE"
+    - "Response status code là 200 OK"
+
+analysis_steps:
+  - step_id: "S1"
+    name: "Kiểm tra Target File Path"
+    action: "Xác định file hệ thống bị yêu cầu truy cập (/etc/passwd, c:\\windows\\win.ini, config.php, .env)."
+  - step_id: "S2"
+    name: "Phân tích Response Payload Size"
+    action: "Đối chiếu kích thước gói tin phản hồi trong access log xem nội dung file có bị lộ ra ngoài hay không."
+  - step_id: "S3"
+    name: "Truy vấn Graph RAG"
+    action: "Kiểm tra IP nguồn có thực hiện duyệt thư mục liên hoàn (directory traversal) trên các host khác không."
+  - step_id: "S4"
+    name: "Kiểm tra dấu hiệu Log Poisoning"
+    action: "Kiểm tra access log xem có request nào chứa mã PHP độc hại được gửi vào User-Agent nhằm mục đích include log hay không."
+
+evidence_requirements:
+  - "Tham số và tên file bị truy cập (data.url)"
+  - "Mã trạng thái phản hồi và số byte trả về của Web Server"
+  - "WAF ModSecurity Rule ID (930110 - Path Traversal)"
+
+false_positive_checks:
+  - "Ứng dụng tải tài liệu hoặc tệp đính kèm hợp lệ có sử dụng tham số file= (cần kiểm tra logic path sanitization)"
+  - "URL chứa các chuỗi tương tự trong tham số tracking quảng cáo"
+
+mitre_attack:
+  tactic: "Credential Access"
+  tactic_id: "TA0006"
+  technique: "File and Directory Discovery"
+  technique_id: "T1083"
+  sub_techniques: ["T1005"]
+
+recommended_actions:
+  - action: "BLOCK_IP"
+    target: "src_ip"
+    description: "Đề xuất chặn IP nguồn có hành vi cố tình đọc các tệp cấu hình hệ điều hành."
+    requires_approval: true
+    risk: "LOW"
+  - action: "RESTRICT_FILE_PERMISSIONS"
+    target: "host"
+    description: "Kiến nghị cấu hình open_basedir trong PHP và giới hạn quyền đọc tệp của web server user."
+    requires_approval: false
+    risk: "LOW"
+  - action: "WHITELIST_INCLUDE_FILES"
+    target: "url_path"
+    description: "Kiến nghị đội ứng dụng thay thế cơ chế include động bằng danh sách whitelist cứng."
+    requires_approval: false
+    risk: "LOW"
+
+escalation_conditions:
+  - "Xác nhận nội dung file nhạy cảm (/etc/passwd, .env chứa API keys) đã bị lộ ra ngoài qua phản hồi HTTP 200."
+  - "Phát hiện dấu hiệu kết hợp LFI để thực thi mã nguồn (Log Poisoning, /proc/self/environ)."
+
+verification_steps:
+  - "Kiểm tra WAF chặn triệt để các chuỗi traversal và php wrappers."
+  - "Xác minh webserver không cho phép truy cập ra ngoài thư mục gốc ứng dụng."
+
+closure_criteria:
+  - "IP tấn công đã bị đưa vào blacklist."
+  - "Lỗ hổng LFI trên ứng dụng đã được khắc phục."
+  - "Audit log hoàn tất."
+
+audit_requirements:
+  - "Ghi nhận danh sách file đích bị thăm dò và trạng thái phản hồi vào hồ sơ sự cố."

@@ -1,0 +1,39 @@
+{
+  "wazuh": {
+    "min_rule_level": 7,
+    "enabled_groups": [
+      "web",
+      "attack",
+      "sysmon",
+      "authentication_failed"
+    ],
+    "webhook_enabled": true,
+    "deduplication_window_seconds": 300
+  },
+  "agent": {
+    "model": "models/gemini-3.5-flash",
+    "fallback_model": "models/gemini-3.1-flash-lite",
+    "temperature": 0.1,
+    "advisory_only_mode": true,
+    "human_in_the_loop_required": true,
+    "max_evidence_refs": 5
+  },
+  "neo4j_kb": {
+    "max_graph_hops": 2,
+    "query_timeout_seconds": 5,
+    "live_traversal_enabled": true,
+    "knowledge_labels": [
+      "Technique",
+      "AttackTactic",
+      "AttackScenario",
+      "Tool",
+      "DetectionRule"
+    ]
+  },
+  "playbooks": {
+    "web_attack_playbook": true,
+    "webshell_playbook": true,
+    "bruteforce_playbook": true,
+    "execution_mode": "ADVISORY"
+  }
+}

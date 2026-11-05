@@ -1,0 +1,857 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SOC-AIsoar-HybridRAG | SOC1 Analyst Board</title>
+  <style>
+    :root {
+      --ink: #142722; --muted: #62736d; --paper: #f2f5f0; --panel: #ffffff;
+      --line: #d9e2dc; --green: #147d62; --green-dark: #105742; --lime: #cbe650;
+      --coral: #c95b47; --blue: #417594; --purple: #7c3aed;
+      --shadow: 0 12px 32px rgba(20,39,34,.055);
+      font-family: Candara, 'Trebuchet MS', sans-serif; color: var(--ink);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(ellipse at 85% 5%, rgba(203,230,80,.19), transparent 29rem), linear-gradient(135deg,#f4f6f0,#edf3ef 56%,#e8f0ec); }
+    button, input, select { font: inherit; cursor: pointer; }
+
+    /* TOPBAR */
+    .topbar { min-height: 68px; padding: 0 4vw; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid rgba(20,39,34,.13); background: rgba(255,255,255,.92); backdrop-filter: blur(12px); position: sticky; top: 0; z-index: 100; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+    .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; color: var(--lime); background: var(--ink); border-radius: 9px 9px 9px 3px; font: 700 11px Consolas, monospace; }
+    .brand strong { display: block; font-size: 13px; }
+    .brand small { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; }
+    .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ws-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--coral); flex-shrink: 0; }
+    .ws-dot.on { background: #32a77c; box-shadow: 0 0 0 4px rgba(50,167,124,.15); }
+    .ws-label { font: 600 9px Consolas, monospace; color: var(--muted); }
+    .sim-select { min-height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: white; font-size: 10px; font-weight: 600; color: var(--ink); }
+    .btn-sm { min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 4px; background: white; font-size: 10px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; transition: background .15s; }
+    .btn-sm:hover { background: var(--paper); }
+    .btn-accent { background: var(--lime); border-color: transparent; color: var(--ink); }
+    .btn-accent:hover { background: #b8d440; }
+
+    /* BANNER */
+    .banner { padding: 20px 4vw 0; }
+    .eyebrow { margin: 0 0 5px; color: var(--green); font: 700 9px Consolas, monospace; letter-spacing: 0.5px; }
+    .banner h1 { margin: 0 0 5px; font-size: clamp(20px, 2vw, 26px); }
+    .banner p { margin: 0 0 14px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+
+    /* FLOW VISUALIZER AT THE TOP */
+    .flow-card { margin: 0 4vw 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: white; box-shadow: var(--shadow); }
+    .flow-title { margin: 0 0 8px; font: 700 10px Consolas, monospace; color: var(--green-dark); display: flex; justify-content: space-between; }
+    .flow-steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .f-step { padding: 6px 8px; border-radius: 4px; border: 1px solid #e0eae4; background: #f9fbf9; text-align: center; }
+    .f-step .f-num { display: block; font: 700 8px Consolas, monospace; color: var(--muted); }
+    .f-step .f-txt { display: block; font-size: 10px; font-weight: 600; margin-top: 2px; }
+    .f-step.active { border-color: var(--green); background: #eef7f3; }
+    .f-step.active .f-txt { color: var(--green-dark); }
+
+    /* STATS & FILTER BAR */
+    .stats-bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 4vw 14px; align-items: center; }
+    .chip { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 5px; background: white; }
+    .chip strong { font: 700 15px Consolas, monospace; }
+    .chip span { color: var(--muted); font-size: 9px; }
+    .chip.crit strong { color: #9a3e30; }
+    .chip.hi strong { color: #a35800; }
+    .chip.med strong { color: #6a5800; }
+    .chip.lo strong { color: var(--green-dark); }
+
+    .filter-pills { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
+    .filter-btn { padding: 5px 10px; border-radius: 4px; border: 1px solid var(--line); background: white; font-size: 9px; font-weight: 700; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+    .filter-btn:hover { background: var(--paper); }
+    .filter-btn.active { background: var(--ink); color: var(--lime); border-color: var(--ink); }
+    .filter-btn .f-count { font-size: 8px; font-family: Consolas, monospace; background: rgba(0,0,0,0.06); padding: 1px 5px; border-radius: 3px; font-weight: 700; }
+    .filter-btn.active .f-count { background: rgba(203,230,80,0.22); color: var(--lime); }
+
+    .note-bar { margin: 0 4vw 14px; padding: 9px 13px; border-left: 3px solid #16a34a; background: #f0fdf4; border-radius: 4px; font-size: 10px; color: #166534; line-height: 1.5; }
+
+    /* BOARD */
+    .board { padding: 0 4vw 56px; display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
+
+    /* RECOMMENDATION CARD */
+    .rec-card { border: 1px solid var(--line); border-radius: 8px; background: white; box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column; transition: box-shadow .2s; }
+    .rec-card:hover { box-shadow: 0 16px 36px rgba(20,39,34,.09); }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 12px 14px 8px; border-bottom: 1px solid #f2f5f2; }
+    .card-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .badge { display: inline-flex; align-items: center; height: 19px; padding: 0 6px; border-radius: 3px; font: 700 8px Consolas, monospace; white-space: nowrap; }
+    .b-critical { color: #fff; background: #9a3e30; }
+    .b-high     { color: #fff; background: #a35800; }
+    .b-medium   { color: #5a3800; background: #fde68a; }
+    .b-low      { color: #105742; background: #d1fae5; }
+    .b-unknown  { color: #5d6b65; background: #edf1ee; }
+
+    .b-action { border: 1.5px solid currentColor; background: transparent; }
+    .b-block       { color: #9a3e30; font-weight: 700; }
+    .b-kill        { color: #b91c1c; font-weight: 700; }
+    .b-investigate { color: #0284c7; font-weight: 700; }
+    .b-contain     { color: #d97706; font-weight: 700; }
+    .b-monitor     { color: var(--green-dark); }
+    .b-approval    { color: #fff; background: var(--purple); }
+    .b-advisory    { color: #166534; background: #dcfce7; border: 1px solid #86efac; }
+    .b-mitre       { color: #1e3a8a; background: #dbeafe; font-weight: 600; }
+    .card-ts { font: 500 9px Consolas, monospace; color: var(--muted); white-space: nowrap; }
+
+    /* TLP & PAP & Priority Badges */
+    .b-tlp { font: 700 8px Consolas, monospace; padding: 2px 6px; border-radius: 3px; }
+    .tlp-amber { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+    .tlp-red   { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .tlp-green { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .tlp-white { background: #f3f4f6; color: #374151; border: 1px solid #d1d5db; }
+    .b-pap { background: #ede9fe; color: #5b21b6; border: 1px solid #ddd6fe; font: 700 8px Consolas, monospace; padding: 2px 6px; border-radius: 3px; }
+    .b-priority { font: 700 8px Consolas, monospace; padding: 2px 6px; border-radius: 3px; background: #e0f2fe; color: #0369a1; }
+
+    /* NATIVE SOC L1 INCIDENT CASE BLOCK (Replacing TheHive) */
+    .case-block { margin-top: 8px; padding: 10px 12px; border-radius: 6px; background: #f8fafc; border: 1px solid #cbd5e1; display: flex; flex-direction: column; gap: 8px; }
+    .case-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .case-title-row { display: flex; align-items: center; gap: 6px; }
+    .case-logo { width: 20px; height: 20px; border-radius: 4px; background: #0f172a; display: grid; place-items: center; font: 700 10px Consolas, monospace; color: #38bdf8; }
+    .case-id-tag { font: 700 11px Consolas, monospace; color: #0f172a; }
+    .case-badges-row { display: flex; align-items: center; gap: 4px; }
+    
+    /* Observables Hub */
+    .obs-hub { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; background: #ffffff; border-radius: 4px; border: 1px solid #e2e8f0; }
+    .obs-label { font: 700 8px Consolas, monospace; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+    .obs-list { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .obs-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 3px; font: 600 9px Consolas, monospace; background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
+    .obs-pill.ioc { background: #fff1f2; color: #be123c; border-color: #fecdd3; font-weight: 700; }
+    .obs-copy-btn { background: none; border: none; padding: 0; font-size: 10px; cursor: pointer; color: var(--muted); line-height: 1; }
+    .obs-copy-btn:hover { color: var(--ink); }
+
+    /* Task Tree */
+    .tasks-hub { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; background: #ffffff; border-radius: 4px; border: 1px solid #e2e8f0; }
+    .task-item-row { display: flex; align-items: center; gap: 6px; font-size: 9px; cursor: pointer; padding: 2px 0; }
+    .task-item-row input[type="checkbox"] { width: 12px; height: 12px; cursor: pointer; margin: 0; }
+    .task-item-row span { flex: 1; }
+    .task-item-row.done span { text-decoration: line-through; color: var(--muted); }
+
+    /* Case Notes */
+    .notes-hub { padding: 6px 8px; background: #ffffff; border-radius: 4px; border: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 4px; }
+    .note-input-row { display: flex; gap: 4px; }
+    .note-input { flex: 1; min-height: 24px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 3px; font-size: 9px; }
+    .btn-save-note { padding: 2px 8px; font-size: 8px; font-weight: 700; border: none; border-radius: 3px; background: var(--green); color: white; cursor: pointer; }
+    .btn-save-note:hover { background: var(--green-dark); }
+    .note-history { font-size: 9px; color: #475569; font-style: italic; max-height: 40px; overflow-y: auto; line-height: 1.3; }
+
+    .card-body { padding: 10px 14px 14px; flex-grow: 1; display: flex; flex-direction: column; }
+    .card-desc { margin: 0 0 8px; font-size: 12px; font-weight: 700; line-height: 1.45; color: var(--ink); }
+    .card-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-bottom: 8px; }
+    .card-meta dt { margin: 0; color: var(--muted); font: 600 8px Consolas, monospace; }
+    .card-meta dd { margin: 0; font-size: 9px; overflow-wrap: anywhere; }
+
+    /* CARD MINI PIPELINE */
+    .mini-stages { display: flex; gap: 3px; margin: 6px 0 10px; }
+    .m-stage { flex: 1; height: 4px; border-radius: 2px; background: #e5ebe7; }
+    .m-stage.done { background: var(--green); }
+    .m-stage.wait { background: #f59e0b; }
+
+    /* BRAIN BOX */
+    .brain-box { margin-top: 6px; padding: 8px 10px; border-left: 3px solid var(--purple); background: #fbf9ff; border-radius: 0 4px 4px 0; }
+    .brain-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+    .brain-title { font: 700 8px Consolas, monospace; color: var(--purple); display: flex; align-items: center; gap: 4px; }
+    .risk-pill { font: 700 8px Consolas, monospace; padding: 1px 6px; border-radius: 3px; background: #ede9fe; color: var(--purple); }
+    .brain-reason { margin: 0; font-size: 10px; line-height: 1.5; color: #2e1065; }
+
+    /* THEHIVE REPLACED BY NATIVE SOC L1 CASE SYSTEM */
+
+    /* ACTION BUTTONS */
+    .card-actions { margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf2ee; display: flex; flex-direction: column; gap: 6px; }
+    .action-row-buttons { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .btn-approve { min-height: 28px; padding: 0 10px; border: none; border-radius: 4px; background: #dc2626; color: white; font-size: 9px; font-weight: 700; flex: 1; }
+    .btn-approve:hover { background: #b91c1c; }
+    .btn-reject { min-height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: white; color: var(--ink); font-size: 9px; font-weight: 700; }
+    .btn-reject:hover { background: var(--paper); }
+    .approved-tag { font: 700 9px Consolas, monospace; color: #15803d; background: #dcfce7; padding: 4px 8px; border-radius: 3px; display: inline-block; width: 100%; text-align: center; }
+    .rejected-tag { font: 700 9px Consolas, monospace; color: #b91c1c; background: #fee2e2; padding: 4px 8px; border-radius: 3px; display: inline-block; width: 100%; text-align: center; }
+
+    /* STATUS TRANSITION BUTTONS */
+    .status-row { display: flex; gap: 4px; align-items: center; justify-content: space-between; margin-top: 4px; }
+    .btn-status-pill { padding: 3px 6px; font-size: 8px; font-weight: 700; border-radius: 3px; border: 1px solid var(--line); background: white; color: var(--muted); font-family: Consolas, monospace; }
+    .btn-status-pill:hover { background: var(--paper); color: var(--ink); }
+    .btn-status-pill.active { background: #e0f2fe; color: #0369a1; border-color: #7dd3fc; }
+    .btn-view-details { padding: 4px 8px; font-size: 9px; font-weight: 700; border: 1px solid var(--line); border-radius: 4px; background: #f8faf8; color: var(--green-dark); }
+    .btn-view-details:hover { background: #edf5f0; }
+
+    /* MODAL */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(20,39,34,.5); backdrop-filter: blur(4px); z-index: 200; display: none; place-items: center; padding: 20px; }
+    .modal-backdrop.open { display: grid; }
+    .modal-panel { background: white; width: 100%; max-width: 780px; max-height: 85vh; border-radius: 8px; box-shadow: 0 24px 64px rgba(0,0,0,.2); display: flex; flex-direction: column; overflow: hidden; }
+    .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+    .modal-head h3 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .modal-close { background: none; border: none; font-size: 18px; line-height: 1; cursor: pointer; color: var(--muted); }
+    .modal-body { padding: 16px 20px; overflow-y: auto; flex-grow: 1; font-size: 11px; }
+    .modal-section { margin-bottom: 16px; border: 1px solid #edf2ee; border-radius: 6px; padding: 12px; background: #fafcfa; }
+    .modal-section h4 { margin: 0 0 8px; font-size: 12px; font-weight: 700; color: var(--green-dark); display: flex; align-items: center; gap: 6px; }
+    .step-list { list-style: none; padding: 0; margin: 0; }
+    .step-item { padding: 8px 10px; border-left: 3px solid var(--green); background: white; margin-bottom: 6px; border-radius: 0 4px 4px 0; font-size: 10px; }
+    .step-item-title { font-weight: 700; color: var(--ink); margin-bottom: 2px; }
+    .step-item-out { color: var(--muted); font-family: Consolas, monospace; font-size: 9px; white-space: pre-wrap; word-break: break-all; }
+    .raw-box { background: #1a2320; color: #a3e635; padding: 10px; border-radius: 4px; font-family: Consolas, monospace; font-size: 9px; overflow-x: auto; white-space: pre-wrap; max-height: 180px; }
+
+    .empty-board { grid-column: 1/-1; padding: 60px 0; text-align: center; color: var(--muted); font-size: 12px; }
+    .loading-msg { grid-column: 1/-1; padding: 40px 0; text-align: center; color: var(--muted); font-size: 11px; }
+
+    footer { display: flex; justify-content: space-between; gap: 16px; padding: 13px 4vw; border-top: 1px solid rgba(20,39,34,.13); color: #78857f; font: 9px Consolas, monospace; }
+
+    @media(max-width: 900px) { .flow-steps { grid-template-columns: repeat(3, 1fr); } }
+    @media(max-width: 700px) {
+      .board, .banner, .stats-bar, .flow-card { padding-left: 14px; padding-right: 14px; }
+      .board { grid-template-columns: 1fr; }
+      .topbar { flex-wrap: wrap; gap: 8px; }
+      .topbar-right { width: 100%; }
+      .flow-steps { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="/">
+    <span class="brand-mark">SOAR</span>
+    <span><strong>SOC-AIsoar-HybridRAG</strong><small>SOC1 Analyst Board</small></span>
+  </a>
+  <div class="topbar-right">
+    <span class="ws-dot" id="wsd"></span>
+    <span class="ws-label" id="wsl">CONNECTING</span>
+
+    <span class="badge" style="background:#0e4429; color:#3fb950; border:1px solid #238636; font-size:11px; padding:5px 10px; font-weight:700;">📦 Dataset: datatest.zip</span>
+    <button class="btn-sm btn-accent" id="rbtn">&#8635; Làm mới</button>
+    <a class="btn-sm" href="/config">⚙️ Cấu hình SOAR</a>
+    <a class="btn-sm" href="/">&#8592; Log Stream</a>
+  </div>
+</header>
+
+<div class="banner">
+  <p class="eyebrow">SOAR PIPELINE &middot; COGNITIVE AGENT BRAIN &middot; SOC1 BOARD</p>
+  <h1>Bảng kiến nghị xử lý sự cố an ninh Web/WAF</h1>
+  <p>Dữ liệu cảnh báo realtime từ Wazuh &rarr; Khử trùng lặp &rarr; Phân tích Luật &rarr; Đồ thị tri thức Neo4j GraphRAG &rarr; Playbook tự động &rarr; Kiến nghị có cấu trúc cho SOC1 Analyst.</p>
+</div>
+
+<!-- FLOW VISUALIZER -->
+<div class="flow-card">
+  <div class="flow-title">
+    <span>LUỒNG DI CHUYỂN DỮ LIỆU & KIẾN NGHỊ (REAL-TIME ADVISORY PIPELINE)</span>
+    <span style="color:var(--green)">✓ ADVISORY GUARD ACTIVE (executed: false)</span>
+  </div>
+  <div class="flow-steps">
+    <div class="f-step active">
+      <span class="f-num">STAGE 01</span>
+      <span class="f-txt">1. Wazuh WAF Alert</span>
+    </div>
+    <div class="f-step active">
+      <span class="f-num">STAGE 02</span>
+      <span class="f-txt">2. Idempotency &amp; Norm</span>
+    </div>
+    <div class="f-step active">
+      <span class="f-num">STAGE 03</span>
+      <span class="f-txt">3. Neo4j GraphRAG</span>
+    </div>
+    <div class="f-step active">
+      <span class="f-num">STAGE 04</span>
+      <span class="f-txt">4. SOAR Rule Engine</span>
+    </div>
+    <div class="f-step active">
+      <span class="f-num">STAGE 05</span>
+      <span class="f-txt">5. Modular DAG Playbook</span>
+    </div>
+    <div class="f-step active">
+      <span class="f-num">STAGE 06</span>
+      <span class="f-txt">6. L1 Case File &amp; Response</span>
+    </div>
+  </div>
+</div>
+
+<!-- STATS BAR & FILTERS -->
+<div class="stats-bar">
+  <div class="chip crit"><strong id="c0">–</strong><span>CRITICAL</span></div>
+  <div class="chip hi"><strong id="c1">–</strong><span>HIGH</span></div>
+  <div class="chip med"><strong id="c2">–</strong><span>MEDIUM</span></div>
+  <div class="chip lo"><strong id="c3">–</strong><span>LOW</span></div>
+  <div class="chip"><strong id="c4">–</strong><span>Tổng cộng</span></div>
+
+  <div style="display:flex; align-items:center; margin-right:8px;">
+    <span class="badge" style="background:#0e4429; color:#3fb950; border:1px solid #238636; font-size:10px; padding:4px 8px; font-weight:700;">📦 Dữ liệu thật: datatest.zip</span>
+  </div>
+
+  <div class="filter-pills" id="filters">
+    <button class="filter-btn active" data-filter="ALL">Tất cả <span class="f-count" id="fc-ALL">(0)</span></button>
+    <button class="filter-btn" data-filter="NEW">Mới (NEW) <span class="f-count" id="fc-NEW">(0)</span></button>
+    <button class="filter-btn" data-filter="ACKNOWLEDGED">Đã tiếp nhận <span class="f-count" id="fc-ACKNOWLEDGED">(0)</span></button>
+    <button class="filter-btn" data-filter="IN_REVIEW">Đang xử lý <span class="f-count" id="fc-IN_REVIEW">(0)</span></button>
+    <button class="filter-btn" data-filter="RESOLVED">Đã giải quyết <span class="f-count" id="fc-RESOLVED">(0)</span></button>
+    <button class="filter-btn" data-filter="DISMISSED">Bỏ qua <span class="f-count" id="fc-DISMISSED">(0)</span></button>
+  </div>
+</div>
+
+<div class="note-bar" id="nb">
+  🛡️ <strong>Chế độ Cố Vấn An Toàn (Advisory Guard Active):</strong> Toàn bộ kiến nghị ngăn chặn (BLOCK IP / KILL PROCESS) đều ở chế độ dự thảo (<code>executed: false</code>). Quyền phê duyệt và áp dụng chính sách luôn do SOC1 Analyst kiểm soát.
+</div>
+
+<main class="board" id="board">
+  <div class="loading-msg">Đang kết nối SOAR Recommendation API...</div>
+</main>
+
+<!-- DETAIL MODAL -->
+<div class="modal-backdrop" id="modal-backdrop">
+  <div class="modal-panel">
+    <div class="modal-head">
+      <h3><span>🔍 Hồ Sơ Chi Tiết Kiến Nghị</span> <span id="modal-rec-id" style="font-family:Consolas,monospace; font-size:11px; color:var(--blue);"></span></h3>
+      <button class="modal-close" onclick="closeModal()">&times;</button>
+    </div>
+    <div class="modal-body" id="modal-body">
+      <!-- Dynamic content injected via JS -->
+    </div>
+  </div>
+</div>
+
+<footer>
+  <span>SIGNAL DESK / SOC1 ANALYST CONSOLE</span>
+  <span>NEO4J KNOWLEDGE GRAPH ACTIVE &middot; SQLITE PERSISTENT STORE &middot; HUMAN-IN-THE-LOOP SAFEGUARD</span>
+</footer>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const board = $('board');
+  var allRecommendations = [];
+  var currentFilter = 'ALL';
+  var sourceFilter = 'DATATEST';
+
+  window.setSourceFilter = function(mode){
+    sourceFilter = mode;
+    var btnDt = $('btn-src-datatest');
+    var btnAll = $('btn-src-all');
+    if(btnDt && btnAll){
+      if(mode === 'DATATEST'){
+        btnDt.classList.add('active');
+        btnDt.style.background = '#0e4429';
+        btnDt.style.color = '#3fb950';
+        btnAll.classList.remove('active');
+        btnAll.style.background = 'white';
+        btnAll.style.color = 'var(--muted)';
+      } else {
+        btnAll.classList.add('active');
+        btnAll.style.background = 'var(--ink)';
+        btnAll.style.color = 'var(--lime)';
+        btnDt.classList.remove('active');
+        btnDt.style.background = 'white';
+        btnDt.style.color = 'var(--muted)';
+      }
+    }
+    renderBoard({recommendations: allRecommendations});
+  };
+
+  function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+  function fmtTs(ts){
+    if(!ts) return '–';
+    try{ return new Date(ts).toLocaleString('vi-VN',{dateStyle:'short',timeStyle:'medium'}); }
+    catch(e){ return esc(ts); }
+  }
+
+  const SEV_MAP = {CRITICAL:'critical',HIGH:'high',MEDIUM:'medium',LOW:'low'};
+  function sevBadge(sev){
+    var c = SEV_MAP[sev] || 'unknown';
+    return '<span class="badge b-'+c+'">'+esc(sev)+'</span>';
+  }
+
+  const ACT_MAP = {BLOCK:'block',KILL:'kill',INVESTIGATE:'investigate',CONTAIN:'contain',MONITOR:'monitor'};
+  function actBadge(act, needsApproval){
+    var raw = (act||'MONITOR').toUpperCase();
+    if(raw === 'THEHIVE') raw = 'INVESTIGATE';
+    var c = ACT_MAP[raw] || 'monitor';
+    var label = raw === 'INVESTIGATE' ? 'ĐIỀU TRA L1' : (raw === 'BLOCK' ? 'CHẶN IP' : (raw === 'KILL' ? 'TIÊU DIỆT' : raw));
+    var h = '<span class="badge b-action b-'+c+'">&rarr; '+esc(label)+'</span>';
+    if(needsApproval) h += ' <span class="badge b-approval">&#9888; CẦN SOC1 DUYỆT</span>';
+    return h;
+  }
+
+    /* Clipboard helper */
+  window.copyText = function(text){
+    if(!navigator.clipboard){
+      alert('Đã sao chép: ' + text);
+      return;
+    }
+    navigator.clipboard.writeText(text).then(function(){
+      var toast = document.createElement('div');
+      toast.textContent = '✓ Đã sao chép IOC: ' + text;
+      toast.style.cssText = 'position:fixed;bottom:24px;right:24px;background:#0f172a;color:#38bdf8;padding:8px 16px;border-radius:4px;font:700 11px Consolas,monospace;z-index:9999;box-shadow:0 8px 24px rgba(0,0,0,0.3);';
+      document.body.appendChild(toast);
+      setTimeout(function(){ toast.remove(); }, 2000);
+    });
+  };
+
+  /* Toggle task status */
+  window.toggleTask = function(recId, taskId, isChecked){
+    fetch('/api/v1/recommendations/'+encodeURIComponent(recId)+'/case-task', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({task_id: taskId, status: isChecked ? 'COMPLETED' : 'PENDING'})
+    })
+    .then(function(r){ return r.json(); })
+    .then(function(){ load(); })
+    .catch(function(err){ alert('Lỗi cập nhật nhiệm vụ: ' + err.message); });
+  };
+
+  /* Add quick case note */
+  window.addNote = function(recId){
+    var inp = document.getElementById('note-input-' + recId);
+    if(!inp || !inp.value.trim()) return;
+    var noteText = inp.value.trim();
+    fetch('/api/v1/recommendations/'+encodeURIComponent(recId)+'/case-note', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({note: noteText, author: 'soc1_analyst'})
+    })
+    .then(function(r){ return r.json(); })
+    .then(function(){
+      inp.value = '';
+      load();
+    })
+    .catch(function(err){ alert('Lỗi lưu ghi chú: ' + err.message); });
+  };
+
+  /* Add note from modal */
+  window.addModalNote = function(recId){
+    var inp = document.getElementById('modal-note-input');
+    if(!inp || !inp.value.trim()) return;
+    var noteText = inp.value.trim();
+    fetch('/api/v1/recommendations/'+encodeURIComponent(recId)+'/case-note', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({note: noteText, author: 'soc1_analyst'})
+    })
+    .then(function(r){ return r.json(); })
+    .then(function(){
+      inp.value = '';
+      load();
+      setTimeout(function(){ window.openDetails(recId); }, 200);
+    })
+    .catch(function(err){ alert('Lỗi lưu ghi chú: ' + err.message); });
+  };
+
+  function renderCard(r){
+    var sev = r.severity || 'UNKNOWN';
+    var act = r.recommended_action || 'MONITOR';
+    var app = r.approval;
+    var pb  = r.recommended_playbook || {};
+    var pName = pb.name || 'Web Attack Triage Playbook';
+    var mitreTechs = r.mitre_techniques || pb.mitre_techniques || [];
+
+    /* Badges */
+    var badgesHtml = sevBadge(sev) + ' ' + actBadge(act, r.requires_approval);
+    badgesHtml += ' <span class="badge b-advisory">ADVISORY (DRY-RUN)</span>';
+    if(r.source_mode === 'dataset_replay') {
+      badgesHtml += ' <span class="badge" style="background:#0e4429;color:#3fb950;border:1px solid #238636;">REPLAY</span>';
+    } else if(r.source_mode === 'live') {
+      badgesHtml += ' <span class="badge" style="background:#490202;color:#f85149;border:1px solid #da3633;">LIVE</span>';
+    } else {
+      badgesHtml += ' <span class="badge" style="background:#1f2937;color:#8b949e;border:1px solid #374151;">SIMULATION</span>';
+    }
+    if(mitreTechs.length){
+      mitreTechs.forEach(function(t){ badgesHtml += ' <span class="badge b-mitre">'+esc(t)+'</span>'; });
+    }
+
+    /* Brain reasoning box */
+    var brainHtml = '<div class="brain-box">'
+      + '<div class="brain-head">'
+      + '<span class="brain-title">&#129504; BỘ NÃO AI &amp; RULE SOAR</span>'
+      + '<span class="risk-pill">RISK SCORE: '+(r.risk_score||50)+'/100</span>'
+      + '</div>'
+      + '<p class="brain-reason">'+esc(r.reason||r.summary||'Đang phân tích bối cảnh')+'</p>'
+      + '</div>';
+
+    /* Native SOC L1 Incident Case File (Tập trung toàn bộ nhiệm vụ TheHive tại đây) */
+    var cf = r.case_file || {};
+    var caseId = cf.case_id || ('CASE-' + (r.alert_id || 'UNKNOWN'));
+    var tlp = (cf.tlp || 'TLP:AMBER').toUpperCase();
+    var tlpClass = tlp === 'TLP:RED' ? 'tlp-red' : (tlp === 'TLP:GREEN' ? 'tlp-green' : (tlp === 'TLP:WHITE' ? 'tlp-white' : 'tlp-amber'));
+    var pap = cf.pap || 'PAP:GREEN';
+    var priority = cf.priority || (sev === 'CRITICAL' || sev === 'HIGH' ? 'P1' : 'P2');
+    var observables = cf.observables || r.observables || [];
+    var tasks = cf.tasks || r.tasks || [];
+    var notes = cf.notes || r.notes || [];
+
+    if(!observables.length){
+      if(r.source_ip && r.source_ip !== 'unknown') observables.push({type: 'ip', value: r.source_ip, role: 'Source Attacker IP', ioc: true});
+      if(r.host && r.host !== 'unknown') observables.push({type: 'hostname', value: r.host, role: 'Target Web Host', ioc: false});
+      if(r.rule_id && r.rule_id !== '–') observables.push({type: 'rule', value: 'Rule ' + r.rule_id, role: 'Detection Rule', ioc: false});
+    }
+
+    var obsHtml = '';
+    observables.forEach(function(o){
+      var isIoc = o.ioc || o.type === 'ip' || o.type === 'uri';
+      obsHtml += '<span class="obs-pill '+(isIoc?'ioc':'')+'" title="'+esc(o.role||o.type)+'">'
+        + (isIoc ? '⚠️ ' : '') + esc(o.value)
+        + ' <button class="obs-copy-btn" data-copy="' + esc(o.value) + '" onclick="window.copyText(this.dataset.copy)" title="Sao chép">&#128203;</button>'
+        + '</span> ';
+    });
+
+    var tasksHtml = '';
+    tasks.slice(0, 3).forEach(function(t){
+      var isDone = t.status === 'COMPLETED';
+      tasksHtml += '<label class="task-item-row '+(isDone?'done':'')+'">'
+        + '<input type="checkbox" '+(isDone?'checked':'')+' data-rec="' + esc(r.recommendation_id) + '" data-task="' + esc(t.task_id) + '" onchange="window.toggleTask(this.dataset.rec, this.dataset.task, this.checked)">'
+        + '<span>'+esc(t.title)+'</span>'
+        + '</label>';
+    });
+
+    var latestNote = notes.length ? notes[notes.length - 1].text : (r.decision_note || '');
+    var notesHtml = '<div class="note-history">' + (latestNote ? ('📝 ' + esc(latestNote)) : 'Chưa có ghi chú điều tra.') + '</div>'
+      + '<div class="note-input-row">'
+      + '<input type="text" class="note-input" id="note-input-'+esc(r.recommendation_id)+'" placeholder="Thêm ghi chú điều tra...">'
+      + '<button class="btn-save-note" data-rec="' + esc(r.recommendation_id) + '" onclick="window.addNote(this.dataset.rec)">Lưu</button>'
+      + '</div>';
+
+    var caseHtml = '<div class="case-block">'
+      + '<div class="case-head">'
+      + '<div class="case-title-row"><span class="case-logo">&#128193;</span><strong class="case-id-tag">'+esc(caseId)+'</strong></div>'
+      + '<div class="case-badges-row">'
+      + '<span class="b-tlp '+tlpClass+'">'+esc(tlp)+'</span>'
+      + '<span class="b-pap">'+esc(pap)+'</span>'
+      + '<span class="b-priority">'+esc(priority)+'</span>'
+      + '</div>'
+      + '</div>'
+      + '<div class="obs-hub">'
+      + '<div class="obs-label"><span>BẰNG CHỨNG &amp; IOCS</span><span>'+observables.length+' items</span></div>'
+      + '<div class="obs-list">'+obsHtml+'</div>'
+      + '</div>'
+      + '<div class="tasks-hub">'
+      + '<div class="obs-label"><span>NHIỆM VỤ ĐIỀU TRA</span><span>'+tasks.filter(function(x){return x.status==='COMPLETED';}).length+'/'+tasks.length+' xong</span></div>'
+      + tasksHtml
+      + '</div>'
+      + '<div class="notes-hub">'
+      + '<div class="obs-label"><span>NHẬT KÝ ĐIỀU TRA (CASE NOTES)</span></div>'
+      + notesHtml
+      + '</div>'
+      + '</div>';
+
+    /* Action decision controls for SOC1 */
+    var actionsHtml = '';
+    var effectiveAction = act;
+    if(app && app.action && app.action !== 'THEHIVE') effectiveAction = app.action;
+    var actLabel = effectiveAction === 'BLOCK' ? 'CHẶN IP' : (effectiveAction === 'KILL' ? 'TIÊU DIỆT' : 'ĐIỀU TRA L1');
+
+    if(r.requires_approval || (app && app.status === 'PENDING')){
+      if(app && app.status === 'APPROVED'){
+        actionsHtml = '<div class="card-actions"><span class="approved-tag">&#10003; ĐÃ DUYỆT THỰC THI ('+esc(actLabel)+') bởi '+esc(app.approver||'SOC1')+'</span></div>';
+      } else if(app && app.status === 'REJECTED'){
+        actionsHtml = '<div class="card-actions"><span class="rejected-tag">&#10005; ĐÃ TỪ CHỐI THỰC THI bởi '+esc(app.approver||'SOC1')+'</span></div>';
+      } else if(app && app.approval_id){
+        actionsHtml = '<div class="card-actions">'
+          + '<div class="action-row-buttons">'
+          + '<button class="btn-approve" data-appr="' + esc(app.approval_id) + '" data-action="APPROVED" onclick="window.decideAction(this.dataset.appr, this.dataset.action)">&#10003; DUYỆT ' + esc(actLabel) + ' (' + esc(r.target) + ')</button>'
+          + '<button class="btn-reject" data-appr="' + esc(app.approval_id) + '" data-action="REJECTED" onclick="window.decideAction(this.dataset.appr, this.dataset.action)">&#10005; Từ chối</button>'
+          + '</div>'
+          + '</div>';
+      }
+    }
+
+    /* Status update pills & Detail button */
+    var curSt = r.status || r.processing_status || 'NEW';
+    var statusButtonsHtml = '<div class="status-row">'
+      + '<div style="display:flex; gap:3px;">'
+      + '<button class="btn-status-pill '+(curSt==='ACKNOWLEDGED'?'active':'')+'" data-rec="' + esc(r.recommendation_id) + '" data-status="ACKNOWLEDGED" onclick="window.updateStatus(this.dataset.rec, this.dataset.status)" title="Đánh dấu đã tiếp nhận (Bấm lại để hủy)">Tiếp nhận</button>'
+      + '<button class="btn-status-pill '+(curSt==='IN_REVIEW'?'active':'')+'" data-rec="' + esc(r.recommendation_id) + '" data-status="IN_REVIEW" onclick="window.updateStatus(this.dataset.rec, this.dataset.status)" title="Đang điều tra chuyên sâu (Bấm lại để hủy)">Điều tra</button>'
+      + '<button class="btn-status-pill '+(curSt==='RESOLVED'?'active':'')+'" data-rec="' + esc(r.recommendation_id) + '" data-status="RESOLVED" onclick="window.updateStatus(this.dataset.rec, this.dataset.status)" title="Đánh dấu đã xử lý xong (Bấm lại để hủy)">Giải quyết</button>'
+      + '<button class="btn-status-pill '+(curSt==='DISMISSED'?'active':'')+'" data-rec="' + esc(r.recommendation_id) + '" data-status="DISMISSED" onclick="window.updateStatus(this.dataset.rec, this.dataset.status)" title="Bỏ qua / Báo động giả (Bấm lại để hủy)">Bỏ qua</button>'
+      + '</div>'
+      + '<button class="btn-view-details" data-rec="' + esc(r.recommendation_id) + '" onclick="window.openDetails(this.dataset.rec)">🔍 Chi tiết Case</button>'
+      + '</div>';
+
+    return '<article class="rec-card" id="card-'+esc(r.recommendation_id)+'">'
+      + '<div class="card-top">'
+      + '<div class="card-badges">'+badgesHtml+'</div>'
+      + '<span class="card-ts">'+fmtTs(r.timestamp)+'</span>'
+      + '</div>'
+      + '<div class="card-body">'
+      + '<p class="card-desc">'+esc(r.description)+'</p>'
+      + '<dl class="card-meta">'
+      + '<dt>Host</dt><dd>'+esc(r.host||'–')+'</dd>'
+      + '<dt>Source IP</dt><dd><strong>'+esc(r.source_ip||'–')+'</strong></dd>'
+      + '<dt>Rule ID</dt><dd>'+esc(r.rule_id||'–')+' (Level '+esc(String(r.rule_level||'0'))+')</dd>'
+      + '<dt>Trạng thái</dt><dd><strong style="color:'+(curSt==='NEW'?'var(--muted)':'var(--blue)')+'">'+esc(curSt)+'</strong></dd>'
+      + '</dl>'
+      + '<div class="mini-stages"><div class="m-stage done"></div><div class="m-stage done"></div><div class="m-stage done"></div><div class="m-stage done"></div><div class="m-stage '+(r.requires_approval&&(!app||app.status==='PENDING')?'wait':'done')+'"></div></div>'
+      + brainHtml
+      + caseHtml
+      + actionsHtml
+      + statusButtonsHtml
+      + '</div></article>';
+  }
+  
+  function renderBoard(data){
+    allRecommendations = data.recommendations || [];
+
+    var activeList = allRecommendations;
+
+    var cnt = {CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0};
+    activeList.forEach(function(r){ if(cnt[r.severity]!==undefined) cnt[r.severity]++; else cnt.LOW++; });
+    $('c0').textContent = cnt.CRITICAL;
+    $('c1').textContent = cnt.HIGH;
+    $('c2').textContent = cnt.MEDIUM;
+    $('c3').textContent = cnt.LOW;
+    $('c4').textContent = activeList.length;
+
+    // Tính toán số lượng theo từng ô phân loại trạng thái
+    var stCnt = {ALL: activeList.length, NEW: 0, ACKNOWLEDGED: 0, IN_REVIEW: 0, RESOLVED: 0, DISMISSED: 0};
+    activeList.forEach(function(r){
+      var st = (r.status || r.processing_status || 'NEW').toUpperCase();
+      if(stCnt[st] !== undefined) stCnt[st]++;
+      else stCnt.NEW++;
+    });
+
+    if($('fc-ALL')) $('fc-ALL').textContent = '(' + stCnt.ALL + ')';
+    if($('fc-NEW')) $('fc-NEW').textContent = '(' + stCnt.NEW + ')';
+    if($('fc-ACKNOWLEDGED')) $('fc-ACKNOWLEDGED').textContent = '(' + stCnt.ACKNOWLEDGED + ')';
+    if($('fc-IN_REVIEW')) $('fc-IN_REVIEW').textContent = '(' + stCnt.IN_REVIEW + ')';
+    if($('fc-RESOLVED')) $('fc-RESOLVED').textContent = '(' + stCnt.RESOLVED + ')';
+    if($('fc-DISMISSED')) $('fc-DISMISSED').textContent = '(' + stCnt.DISMISSED + ')';
+
+    var filtered = activeList;
+    if(currentFilter !== 'ALL'){
+      filtered = activeList.filter(function(r){
+        var st = (r.status || r.processing_status || 'NEW').toUpperCase();
+        return st === currentFilter;
+      });
+    }
+
+    if(!filtered.length){
+      board.innerHTML = '<div class="empty-board"><p>Chưa có cảnh báo nào phù hợp với bộ lọc ['+currentFilter+'].</p></div>';
+      return;
+    }
+    board.innerHTML = filtered.map(renderCard).join('');
+  }
+
+  function load(){
+    fetch('/api/v1/recommendations')
+      .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+      .then(renderBoard)
+      .catch(function(err){
+        board.innerHTML = '<div class="empty-board"><p style="color:#9a3e30">Lỗi tải dữ liệu: '+esc(err.message)+'</p></div>';
+      });
+  }
+
+  /* Filter pill click handlers */
+  document.querySelectorAll('.filter-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.getAttribute('data-filter');
+      renderBoard({recommendations: allRecommendations});
+    });
+  });
+
+  /* Decide action (Approve / Reject) */
+  window.decideAction = function(approvalId, decision){
+    if(!confirm('Xác nhận '+decision+' kiến nghị này?')) return;
+    fetch('/api/v1/approvals/'+encodeURIComponent(approvalId)+'/decision', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({decision: decision, approver: 'soc1_analyst', note: 'Phê duyệt bởi SOC1 Analyst'})
+    })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(d.status==='SUCCESS') load();
+      else alert('Lỗi: ' + (d.detail||'Không thể cập nhật'));
+    })
+    .catch(function(err){ alert('Lỗi: '+err.message); });
+  };
+
+  /* Update recommendation status (Hỗ trợ click lại để hủy/tắt sáng và quay về NEW) */
+  window.updateStatus = function(recId, targetStatus){
+    var r = allRecommendations.find(function(item){ return item.recommendation_id === recId; });
+    var curSt = r ? (r.status || r.processing_status || 'NEW') : 'NEW';
+
+    // Nếu click lại vào ô trạng thái đang sáng (đang active) -> Hủy trạng thái đó, quay về 'NEW' (tắt sáng)
+    var finalStatus = (curSt === targetStatus) ? 'NEW' : targetStatus;
+    var note = (curSt === targetStatus)
+      ? ('Hủy trạng thái ' + targetStatus + ', quay về Mới (NEW)')
+      : ('Chuyển trạng thái sang ' + targetStatus + ' bởi SOC1 Analyst');
+
+    fetch('/api/v1/recommendations/'+encodeURIComponent(recId)+'/status', {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({status: finalStatus, reviewed_by: 'soc1_analyst', decision_note: note})
+    })
+    .then(function(res){ return res.json(); })
+    .then(function(d){
+      load();
+    })
+    .catch(function(err){ alert('Lỗi cập nhật trạng thái: '+err.message); });
+  };
+
+  /* Open Detail Modal */
+  window.openDetails = function(recId){
+    var r = allRecommendations.find(item => item.recommendation_id === recId);
+    if(!r) return;
+    $('modal-rec-id').textContent = r.recommendation_id;
+
+    var pb = r.recommended_playbook || {};
+    var steps = pb.steps || [];
+    var evList = r.evidence || [];
+    var srcAlert = r.source_alert || {};
+    var cf = r.case_file || {};
+    var caseId = cf.case_id || ('CASE-' + (r.alert_id || 'UNKNOWN'));
+    var observables = cf.observables || r.observables || [];
+    var tasks = cf.tasks || r.tasks || [];
+    var notes = cf.notes || r.notes || [];
+
+    var html = '<div class="modal-section">'
+      + '<h4>📁 Hồ Sơ Sự Cố SOC L1: '+esc(caseId)+'</h4>'
+      + '<dl class="card-meta" style="margin:0;">'
+      + '<dt>Mã Hồ Sơ (Case ID)</dt><dd><strong style="color:var(--blue)">'+esc(caseId)+'</strong></dd>'
+      + '<dt>Phân Loại TLP / PAP</dt><dd><span class="b-tlp tlp-amber">'+esc(cf.tlp||'TLP:AMBER')+'</span> <span class="b-pap">'+esc(cf.pap||'PAP:GREEN')+'</span></dd>'
+      + '<dt>Mức Ưu Tiên</dt><dd><span class="b-priority">'+esc(cf.priority||'P1')+'</span></dd>'
+      + '<dt>Người Phụ Trách</dt><dd><strong>'+esc(cf.owner||'SOC1 Analyst')+'</strong></dd>'
+      + '<dt>Chế Độ Nguồn</dt><dd><strong style="color:var(--green)">'+esc(r.source_mode||'simulation')+'</strong>'+(r.dataset_id ? ' ('+esc(r.dataset_id)+')' : '')+'</dd>'
+      + '<dt>Loại Tấn Công</dt><dd><strong style="color:#b91c1c">'+esc(r.attack_type)+'</strong></dd>'
+      + '<dt>Mức Nghiêm Trọng</dt><dd>'+sevBadge(r.severity)+'</dd>'
+      + '<dt>Risk Score</dt><dd><strong>'+(r.risk_score||50)+'/100</strong></dd>'
+      + '<dt>Hành Động Khuyến Nghị</dt><dd><strong>'+esc(r.recommended_action)+'</strong> (executed: false)</dd>'
+      + '<dt>Chế Độ Bảo Vệ</dt><dd><span style="color:var(--green);font-weight:700">ADVISORY GUARD ACTIVE</span></dd>'
+      + '</dl>'
+      + '</div>';
+
+    /* Observables & IOCs Section */
+    html += '<div class="modal-section">'
+      + '<h4>🎯 Bảng Kê Chỉ Số Độc Hại &amp; Bằng Chứng (Observables &amp; IOCs)</h4>';
+    if(observables.length){
+      html += '<table style="width:100%; border-collapse:collapse; font-size:10px; margin-top:6px;">'
+        + '<thead><tr style="border-bottom:1px solid #cbd5e1; color:var(--muted); text-align:left;">'
+        + '<th style="padding:4px 6px;">Loại</th><th style="padding:4px 6px;">Giá Trị</th><th style="padding:4px 6px;">Vai Trò</th><th style="padding:4px 6px;">Thao Tác</th>'
+        + '</tr></thead><tbody>';
+      observables.forEach(function(o){
+        var isIoc = o.ioc || o.type === 'ip' || o.type === 'uri';
+        html += '<tr style="border-bottom:1px solid #f1f5f9;">'
+          + '<td style="padding:4px 6px; font-family:Consolas,monospace;">'+esc(o.type)+'</td>'
+          + '<td style="padding:4px 6px; font-weight:700; color:'+(isIoc?'#b91c1c':'var(--ink)')+'; font-family:Consolas,monospace;">'+esc(o.value)+'</td>'
+          + '<td style="padding:4px 6px; color:var(--muted);">'+esc(o.role||'–')+'</td>'
+          + '<td style="padding:4px 6px;"><button class="btn-sm" style="min-height:22px; padding:2px 8px; font-size:9px;" data-copy="' + esc(o.value) + '" onclick="window.copyText(this.dataset.copy)">📋 Copy</button></td>'
+          + '</tr>';
+      });
+      html += '</tbody></table>';
+    } else {
+      html += '<p style="color:var(--muted);margin:0;">Chưa trích xuất được observables bổ sung.</p>';
+    }
+    html += '</div>';
+
+    /* Investigation Tasks Checklist Section */
+    html += '<div class="modal-section">'
+      + '<h4>✅ Danh Mục Nhiệm Vụ Điều Tra Sự Cố (SOP Task Tree)</h4>'
+      + '<ul class="step-list">';
+    tasks.forEach(function(t){
+      var isDone = t.status === 'COMPLETED';
+      html += '<li class="step-item" style="border-left-color:'+(isDone?'var(--green)':'#f59e0b')+'; display:flex; align-items:center; gap:8px;">'
+        + '<input type="checkbox" '+(isDone?'checked':'')+' data-rec="' + esc(r.recommendation_id) + '" data-task="' + esc(t.task_id) + '" onchange="window.toggleTask(this.dataset.rec, this.dataset.task, this.checked)">'
+        + '<div style="flex:1;">'
+        + '<div class="step-item-title" style="'+(isDone?'text-decoration:line-through; color:var(--muted);':'')+'">'+esc(t.title)+'</div>'
+        + '<div class="step-item-out">Mã: '+esc(t.task_id)+' &middot; Trạng thái: '+esc(t.status)+(t.completed_by ? (' &middot; Hoàn tất bởi: '+esc(t.completed_by)) : '')+'</div>'
+        + '</div>'
+        + '</li>';
+    });
+    html += '</ul></div>';
+
+    /* Neo4j Evidence Section */
+    html += '<div class="modal-section">'
+      + '<h4>🧠 Bằng Chứng Đối Chiếu Đồ Thị Tri Thức Neo4j (GraphRAG Context)</h4>';
+    if(evList.length){
+      html += '<ul class="step-list">';
+      evList.forEach(function(ev){
+        html += '<li class="step-item" style="border-left-color:var(--purple);">'
+          + '<div class="step-item-title">'+esc(ev.entity_type)+' ['+esc(ev.entity_value)+'] &rarr; '+esc(ev.relationship)+' &rarr; '+esc(ev.target_value||'–')+'</div>'
+          + '<div class="step-item-out">'+esc(ev.description||'')+' (Nguồn: '+esc(ev.source||'neo4j_graph')+')</div>'
+          + '</li>';
+      });
+      html += '</ul>';
+    } else {
+      html += '<p style="color:var(--muted);margin:0;">Không có thêm liên kết đồ thị ngoài cơ sở tri thức cục bộ.</p>';
+    }
+    html += '</div>';
+
+    /* Playbook Steps Section */
+    html += '<div class="modal-section">'
+      + '<h4>⚙️ Các Bước Thực Thi Playbook Tự Động: '+esc(pb.name||'Playbook')+'</h4>';
+    if(steps.length){
+      html += '<ul class="step-list">';
+      steps.forEach(function(s){
+        html += '<li class="step-item">'
+          + '<div class="step-item-title">'+esc(s.step_id)+': '+esc(s.name)+' ['+esc(s.status)+']</div>'
+          + '<div class="step-item-out">'+esc(JSON.stringify(s.output, null, 2))+'</div>'
+          + '</li>';
+      });
+      html += '</ul>';
+    } else {
+      html += '<p style="color:var(--muted);margin:0;">Playbook mặc định hoàn thành phân loại và khởi tạo hồ sơ sự cố L1.</p>';
+    }
+    html += '</div>';
+
+    /* Case Notes & Timeline Section */
+    html += '<div class="modal-section">'
+      + '<h4>📝 Nhật Ký Điều Tra &amp; Ghi Chú Xử Lý (Case Notes &amp; Audit Timeline)</h4>';
+    if(notes.length){
+      html += '<ul class="step-list">';
+      notes.forEach(function(n){
+        html += '<li class="step-item" style="border-left-color:var(--blue);">'
+          + '<div class="step-item-title">'+fmtTs(n.timestamp)+' &middot; '+esc(n.author||'SOC1 Analyst')+'</div>'
+          + '<div class="step-item-out" style="color:var(--ink); font-size:10px;">'+esc(n.text)+'</div>'
+          + '</li>';
+      });
+      html += '</ul>';
+    } else {
+      html += '<p style="color:var(--muted); margin:0 0 8px;">Chưa có ghi chú xử lý nào trong hồ sơ này.</p>';
+    }
+    html += '<div class="note-input-row" style="margin-top:8px;">'
+      + '<input type="text" class="note-input" id="modal-note-input" placeholder="Nhập ghi chú điều tra hoặc kết luận hồ sơ sự cố...">'
+      + '<button class="btn-save-note" data-rec="' + esc(r.recommendation_id) + '" onclick="window.addModalNote(this.dataset.rec)">Thêm ghi chú</button>'
+      + '</div>'
+      + '</div>';
+
+    /* Raw Normalized Alert Section */
+    html += '<div class="modal-section">'
+      + '<h4>📦 Dữ Liệu Alert Đã Chuẩn Hóa (Safe Raw Log Preview)</h4>'
+      + '<div class="raw-box">'+esc(JSON.stringify(srcAlert, null, 2))+'</div>'
+      + '</div>';
+
+    $('modal-body').innerHTML = html;
+    $('modal-backdrop').classList.add('open');
+  };
+
+  window.closeModal = function(){
+    $('modal-backdrop').classList.remove('open');
+  };
+
+  $('modal-backdrop').addEventListener('click', function(e){
+    if(e.target === $('modal-backdrop')) closeModal();
+  });
+
+  if($('rbtn')) $('rbtn').addEventListener('click', load);
+
+  /* WebSocket live reconnect */
+  var sock = null, rt = null;
+  function conn(){
+    if(sock && sock.readyState <= 1) return;
+    var wsd = $('wsd'), wsl = $('wsl');
+    var pr = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    sock = new WebSocket(pr+'//'+location.host+'/ws/events?since=0');
+    sock.addEventListener('open', function(){ wsd.classList.add('on'); wsl.textContent='LIVE'; });
+    sock.addEventListener('message', function(m){
+      try{
+        var ev = JSON.parse(m.data);
+        if(['new-alert','analysis-completed','approval-decided','recommendation-updated'].indexOf(ev.type) >= 0) load();
+      }catch(e){}
+    });
+    sock.addEventListener('close', function(){
+      wsd.classList.remove('on'); wsl.textContent='RECONNECTING';
+      if(!rt) rt = setTimeout(function(){ rt=null; conn(); }, 2000);
+    });
+    sock.addEventListener('error', function(){ sock.close(); });
+  }
+
+  load();
+  conn();
+}());
+</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+playbook_id: "WAF-005"
+name: "HTTP Flood & Application Layer DoS Defense"
+purpose: "Phát hiện, phân tích và giảm thiểu lưu lượng tấn công từ chối dịch vụ tầng ứng dụng (HTTP/HTTPS Flood) gây quá tải CPU/RAM hoặc cạn kiệt tài nguyên máy chủ Web."
+severity: "HIGH"
+
+trigger_conditions:
+  rule_ids: ["100205", "31107", "912100", "912110", "912120"]
+  keywords: ["http flood", "dos", "ddos", "rate limit exceeded", "too many requests", "layer 7 attack"]
+  request_rate_threshold: ">= 100 requests per 10 seconds per IP"
+
+required_alert_fields:
+  - "alert_id"
+  - "timestamp"
+  - "rule_id"
+  - "src_ip"
+  - "url_path"
+
+detection_logic:
+  description: "Phát hiện tần suất gửi request vượt ngưỡng bất thường từ một hoặc nhiều IP tập trung vào các URI tốn tài nguyên (tìm kiếm, đăng nhập, xuất báo cáo PDF)."
+  criticality_factors:
+    - "Máy chủ phản hồi hàng loạt mã 502, 503, 504 (Server Overload)"
+    - "CPU hoặc RAM của webserver đạt ngưỡng > 90%"
+    - "Lưu lượng truy cập không có User-Agent hợp lệ hoặc lặp lại một User-Agent giả lập bot"
+
+analysis_steps:
+  - step_id: "S1"
+    name: "Phân tích Tần suất và Phân bổ Request"
+    action: "Tính toán tốc độ request/giây từ từng IP nguồn và tỷ lệ tập trung trên URI mục tiêu."
+  - step_id: "S2"
+    name: "Đánh giá Sức khỏe Hạ tầng Máy chủ"
+    action: "Kiểm tra mức độ tiêu thụ tài nguyên phần cứng (CPU, Memory, Connection Pool) và thời gian phản hồi (Response Latency)."
+  - step_id: "S3"
+    name: "Phân biệt Legitimate Traffic Spike vs Attack"
+    action: "Kiểm tra xem có chiến dịch marketing, flash sale hay sự kiện nội bộ nào đang diễn ra hay đây là botnet tấn công có chủ đích."
+  - step_id: "S4"
+    name: "Truy vấn Graph RAG"
+    action: "Kiểm tra các IP nguồn có nằm trong danh sách IP bị theo dõi hoặc có tiền sử quét lỗ hổng trước đó không."
+
+evidence_requirements:
+  - "Số lượng request trên đơn vị thời gian (Request Volume / Rate)"
+  - "Phân bố mã HTTP status (tỷ lệ 200, 429, 503)"
+  - "Đặc trưng User-Agent và IP Geolocation"
+  - "URI bị nhắm mục tiêu (heavy endpoints)"
+
+false_positive_checks:
+  - "Người dùng sau một IP mạng NAT công ty truy cập đồng thời"
+  - "Dịch vụ đồng bộ API từ đối tác kinh doanh đã ký thỏa thuận"
+  - "Bot tìm kiếm của Google/Bing hợp lệ (cần kiểm tra Reverse DNS)"
+
+mitre_attack:
+  tactic: "Impact"
+  tactic_id: "TA0040"
+  technique: "Endpoint Denial of Service"
+  technique_id: "T1499"
+  sub_techniques: ["T1499.002", "T1498"]
+
+recommended_actions:
+  - action: "RATE_LIMIT"
+    target: "src_ip"
+    description: "Đề xuất áp dụng chính sách giới hạn tần suất (Rate Limiting) tại Nginx/WAF: 10 request/giây, burst 20."
+    requires_approval: true
+    risk: "LOW"
+  - action: "ENABLE_JS_CHALLENGE"
+    target: "url_path"
+    description: "Kiến nghị bật thử thách JavaScript / Managed Challenge (Cloudflare/WAF) để sàng lọc bot tự động."
+    requires_approval: true
+    risk: "LOW"
+  - action: "BLOCK_IP"
+    target: "src_ip"
+    description: "Đề xuất chặn tạm thời dải IP hoặc địa chỉ nguồn spam liên tục trong 1 giờ."
+    requires_approval: true
+    risk: "LOW"
+
+escalation_conditions:
+  - "Dịch vụ web ngưng hoạt động hoặc người dùng hợp lệ không thể truy cập (HTTP 503 Service Unavailable kéo dài > 3 phút)."
+  - "Tấn công phân tán quy mô lớn từ hàng trăm IP (DDoS phân tán)."
+
+verification_steps:
+  - "Kiểm tra tỷ lệ request HTTP trả về bình thường (HTTP 200 cho người dùng thật, HTTP 429 cho bot quá ngưỡng)."
+  - "Mức sử dụng CPU/RAM máy chủ hạ về ngưỡng an toàn (< 60%)."
+
+closure_criteria:
+  - "Lưu lượng truy cập đã trở lại mức nền ổn định."
+  - "Chính sách Rate Limiting hoạt động hiệu quả."
+  - "Hồ sơ sự cố đã được ghi nhận."
+
+audit_requirements:
+  - "Ghi lại biểu đồ thống kê lưu lượng và danh sách IP bị áp đặt rate limit vào audit log."

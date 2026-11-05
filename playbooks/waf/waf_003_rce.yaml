@@ -1,0 +1,93 @@
+playbook_id: "WAF-003"
+name: "Remote Code Execution (RCE) Triage & Containment"
+purpose: "Phát hiện, cô lập và ứng phó tức thời khi kẻ tấn công tiêm lệnh hệ điều hành hoặc mã thực thi từ xa qua ứng dụng Web."
+severity: "CRITICAL"
+
+trigger_conditions:
+  rule_ids: ["100203", "31104", "932100", "932150", "932160"]
+  keywords: ["rce", "command injection", "remote code execution", "cmd.exe", "/bin/sh", "/bin/bash", "powershell", "whoami", "curl", "wget"]
+  regex_patterns:
+    - "(?i)(/bin/(?:ba)?sh|cmd(?:\\.exe)?|powershell(?:\\.exe)?)"
+    - "(?i)(\\|\\s*whoami|;\\s*cat\\s+/etc/passwd|&&\\s*dir)"
+    - "(?i)(curl\\s+https?://|wget\\s+https?://|certutil\\s+-urlcache)"
+
+required_alert_fields:
+  - "alert_id"
+  - "timestamp"
+  - "rule_id"
+  - "src_ip"
+  - "url_path"
+  - "process"
+
+detection_logic:
+  description: "Phát hiện metacharacters hệ điều hành (; | & ` $ > <) hoặc tên file thực thi nhị phân Unix/Windows trong tham số HTTP request."
+  criticality_factors:
+    - "Dấu hiệu tiến trình con (child process) được sinh ra từ webserver (nginx, httpd, php-fpm, w3wp sinh cmd.exe/bash)"
+    - "Kết nối mạng ra ngoài bất thường (outbound connection tới IP công cộng lạ)"
+    - "Mã trạng thái trả về 200 kèm output lệnh hệ điều hành"
+
+analysis_steps:
+  - step_id: "S1"
+    name: "Đối chiếu Telemetry Tiến trình (Process Telemetry)"
+    action: "Truy vấn Graph RAG / Sysmon xem tiến trình web server (w3wp.exe, nginx, php-fpm) có sinh ra bash, sh, cmd, powershell hay không."
+  - step_id: "S2"
+    name: "Kiểm tra Outbound Network Connection"
+    action: "Kiểm tra xem máy chủ web có mở kết nối mạng ra các cổng C2/Reverse shell (4444, 1337, 8080) hay không."
+  - step_id: "S3"
+    name: "Xác minh WAF Action"
+    action: "Kiểm tra xem WAF đã ngắt kết nối (drop/deny 403) hay request đã lọt vào backend server."
+  - step_id: "S4"
+    name: "Đánh giá mức độ chiếm quyền máy chủ"
+    action: "Kiểm tra xem có file backdoor/webshell mới được tạo trong thư mục web root hay thư mục tạm (/tmp, C:\\Temp) hay không."
+
+evidence_requirements:
+  - "Payload command injection trong request"
+  - "Dấu vết tiến trình lạ từ Neo4j (Process Node, PID, Parent PID)"
+  - "Dấu vết kết nối mạng (NetworkConnection Node, ToPort, ToIP)"
+  - "WAF ModSecurity alert ID và audit log"
+
+false_positive_checks:
+  - "Công cụ quản trị web hợp lệ (ví dụ cPanel, Webmin) được cấp quyền gọi tiện ích hệ thống"
+  - "Request chứa chuỗi ký tự trùng tên lệnh trong tài liệu hỗ trợ kỹ thuật"
+
+mitre_attack:
+  tactic: "Execution"
+  tactic_id: "TA0002"
+  technique: "Command and Scripting Interpreter"
+  technique_id: "T1059"
+  sub_techniques: ["T1059.001", "T1059.004"]
+
+recommended_actions:
+  - action: "BLOCK_IP"
+    target: "src_ip"
+    description: "Đề xuất chặn ngay IP nguồn tấn công trên toàn bộ hệ thống Firewall biên và WAF."
+    requires_approval: true
+    risk: "LOW"
+  - action: "ISOLATE_HOST"
+    target: "host"
+    description: "Nếu có bằng chứng tiến trình cmd/bash được khởi chạy, đề xuất cô lập máy chủ Web khỏi mạng nội bộ để chống lây lan."
+    requires_approval: true
+    risk: "HIGH"
+  - action: "TERMINATE_PROCESS"
+    target: "process"
+    description: "Kiến nghị kill các tiến trình shell đáng ngờ đang chạy dưới quyền tài khoản www-data/IUSR."
+    requires_approval: true
+    risk: "MEDIUM"
+
+escalation_conditions:
+  - "Xác nhận có tiến trình con shell chạy từ web server."
+  - "Phát hiện kết nối outbound thành công đến IP máy chủ điều khiển bên ngoài."
+  - "Tệp mã độc được ghi thành công lên đĩa."
+
+verification_steps:
+  - "Xác nhận không còn tiến trình bất thường nào đang chạy trên máy chủ Web."
+  - "Quét mã độc toàn diện thư mục web root và thư mục tạm."
+  - "Kiểm tra tính toàn vẹn hệ thống tập tin (File Integrity Monitoring)."
+
+closure_criteria:
+  - "Máy chủ đã được rà soát an toàn hoặc làm sạch mã độc."
+  - "Lỗ hổng tiêm lệnh trên ứng dụng đã được vá (Input Validation, escapeshellcmd)."
+  - "Toàn bộ báo cáo và audit log đã hoàn tất."
+
+audit_requirements:
+  - "Lưu lại toàn bộ cây tiến trình (Process Tree) và bối cảnh Graph RAG vào biên bản sự cố."

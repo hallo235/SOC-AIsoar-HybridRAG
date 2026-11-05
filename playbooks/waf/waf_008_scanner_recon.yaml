@@ -1,0 +1,91 @@
+playbook_id: "WAF-008"
+name: "Web Vulnerability Scanner & Reconnaissance"
+purpose: "Phát hiện, giám sát và xử lý các hành vi dò quét tự động (Nikto, SQLmap, Acunetix, Burp Suite, Nuclei, Gobuster, Dirbuster, Nmap) nhằm trinh sát bề mặt tấn công ứng dụng."
+severity: "MEDIUM"
+
+trigger_conditions:
+  rule_ids: ["100208", "31106", "913100", "913110", "913120"]
+  keywords: ["nikto", "sqlmap", "acunetix", "nuclei", "gobuster", "dirbuster", "wpscan", "nessus", "scanner", "dirb"]
+  regex_patterns:
+    - "(?i)(nikto|sqlmap|acunetix|nuclei|gobuster|dirbuster|wpscan|nessus|openvas)"
+    - "(?i)(dirsearch|masscan|zgrab|python-requests|curl/\\d|libwww-perl)"
+    - "tần suất HTTP 404 > 50 lần trong 1 phút"
+
+required_alert_fields:
+  - "alert_id"
+  - "timestamp"
+  - "rule_id"
+  - "src_ip"
+  - "url_path"
+  - "user_agent"
+
+detection_logic:
+  description: "Nhận diện dấu vân tay User-Agent của các công cụ quét tự động, hoặc phát hiện các chuỗi URL thăm dò phổ biến (.git, .env, phpinfo.php, wp-login.php, /actuator, /console) với tần suất lỗi 404 cao."
+  criticality_factors:
+    - "Quét kết hợp tìm thấy lỗ hổng thực sự và chuyển sang khai thác (status 200 trên endpoint nhạy cảm)"
+    - "Tốc độ quét lớn gây nhiễu loạn hệ thống giám sát SIEM"
+    - "Thăm dò các cổng quản trị nội bộ hoặc API Swagger công khai"
+
+analysis_steps:
+  - step_id: "S1"
+    name: "Nhận diện Dấu vân tay Scanner (Tool Fingerprint)"
+    action: "Đối chiếu User-Agent và pattern đường dẫn để xác định công cụ quét cụ thể (Nikto, SQLmap, Nuclei)."
+  - step_id: "S2"
+    name: "Phân tích Tỷ lệ Phản hồi Lỗi (Status Code Distribution)"
+    action: "Thống kê tỷ lệ mã 404 (Endpoint không tồn tại), 403 (WAF chặn) và 200 (Endpoint tồn tại và có phản hồi)."
+  - step_id: "S3"
+    name: "Truy vấn Graph RAG"
+    action: "Kiểm tra xem IP này đã từng có lịch sử quét hoặc khai thác dịch vụ khác trong hạ tầng mạng hay chưa."
+  - step_id: "S4"
+    name: "Đánh giá Nguy cơ Khai thác Tiếp diễn"
+    action: "Xác định xem kẻ tấn công sau giai đoạn quét có tiến hành tiêm mã (SQLi, RCE) vào các endpoint vừa phát hiện hay không."
+
+evidence_requirements:
+  - "User-Agent chuỗi trinh sát"
+  - "Danh sách các URL bị thăm dò (Probe Endpoints)"
+  - "IP nguồn và quốc gia xuất xứ"
+  - "Số lượng request 404/403 tạo ra"
+
+false_positive_checks:
+  - "Hoạt động rà quét đánh giá an ninh định kỳ nội bộ (cần đối chiếu với lịch Pentest được phê duyệt)"
+  - "Trình thu thập thông tin hợp lệ (Googlebot, Bingbot, SEO crawlers)"
+
+mitre_attack:
+  tactic: "Reconnaissance"
+  tactic_id: "TA0043"
+  technique: "Active Scanning"
+  technique_id: "T1595"
+  sub_techniques: ["T1595.002", "T1592"]
+
+recommended_actions:
+  - action: "BLOCK_IP"
+    target: "src_ip"
+    description: "Đề xuất chặn IP nguồn trong 12 giờ nếu có dấu hiệu dùng scanner trái phép tấn công hệ thống."
+    requires_approval: true
+    risk: "LOW"
+  - action: "BLOCK_USER_AGENT"
+    target: "user_agent"
+    description: "Thêm luật tại WAF cấm tức thì các User-Agent mặc định của scanner (sqlmap, nikto, gobuster)."
+    requires_approval: false
+    risk: "LOW"
+  - action: "TARPIT_OR_RATE_LIMIT"
+    target: "src_ip"
+    description: "Áp dụng kỹ thuật làm chậm tốc độ phản hồi (Tarpit) để tiêu hao tài nguyên của công cụ quét."
+    requires_approval: false
+    risk: "LOW"
+
+escalation_conditions:
+  - "Scanner phát hiện được file cấu hình nhạy cảm (.env, .git/HEAD, backup.sql) và trả về HTTP 200."
+  - "Chuyển trạng thái từ trinh sát sang khai thác tự động (SQL Injection / RCE)."
+
+verification_steps:
+  - "Kiểm tra WAF chặn ngay từ request đầu tiên khi gặp User-Agent nằm trong blacklist."
+  - "Xác minh các thư mục nhạy cảm (.git, .env) trả về 404/403."
+
+closure_criteria:
+  - "Hoạt động dò quét đã chấm dứt."
+  - "Các phát hiện nhạy cảm (nếu có) đã được báo cáo để khắc phục."
+  - "Hồ sơ sự cố hoàn tất."
+
+audit_requirements:
+  - "Lưu lại danh sách các endpoint bị quét vào báo cáo trinh sát của hệ thống SOAR."

@@ -15,8 +15,8 @@ NEO4J_USER = os.getenv("NEO4J_USER")
 NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
 DB_DIR = "./chroma_db"
 
-primary_llm = ChatGoogleGenerativeAI(model="models/gemini-3.5-flash", temperature=0.1)
-fallback_llm_1 = ChatGoogleGenerativeAI(model="models/gemini-3.1-flash-lite", temperature=0.1)
+primary_llm = ChatGoogleGenerativeAI(model=os.getenv("GEMINI_MODEL", "models/gemini-2.5-flash"), temperature=0.1, max_retries=1, timeout=5.0)
+fallback_llm_1 = ChatGoogleGenerativeAI(model="models/gemini-2.5-flash", temperature=0.1, max_retries=1, timeout=5.0)
 llm = primary_llm.with_fallbacks([fallback_llm_1])
 
 
@@ -144,16 +144,11 @@ def query_graph_rag(user_question: str) -> tuple[str, str, list[str]]:
     """
     # --- 1. Sinh Cypher và truy vấn Neo4j ---
     cypher_prompt_template = """Bạn là một chuyên gia cơ sở dữ liệu Neo4j chuyên phân tích log an toàn thông tin.
-    Nhiệm vụ của bạn là dịch câu hỏi của người dùng thành một câu truy vấn Cypher duy nhất dựa trên cấu trúc đồ thị (Schema) sau:
+    Nhiệm vụ của bạn là dịch câu hỏi của người dùng thành một câu truy vấn Cypher duy nhất dựa trên Schema sau:
 
-    Nodes và thuộc tính:
-    - Host {{name, source}}
-    - Process {{pid, path, name, source}}
-    - IPAddress {{ip, source}}
-    - Port {{number, protocol, source}}
-    - NetworkConnection {{timestamp, event_id, direction, source}}
-    - PortBind {{timestamp, event_id, source}}
-    - Technique {{id, title, source}}
+    Nodes: Host{{name,source}}, Process{{pid,path,name,source}}, IPAddress{{ip,source}},
+           Port{{number,protocol,source}}, NetworkConnection{{timestamp,event_id,direction,source}},
+           PortBind{{timestamp,event_id,source}}, Technique{{id,title,source}}
 
     Relationships:
     - (h:Host)-[:RUNS]->(p:Process)
@@ -166,7 +161,30 @@ def query_graph_rag(user_question: str) -> tuple[str, str, list[str]]:
     - (e:PortBind)-[:ON_IP]->(src_ip:IPAddress)
     - (e:PortBind)-[:ON_PORT]->(src_port:Port)
 
-    Chỉ trả về duy nhất câu lệnh Cypher, không giải thích, không bọc trong ```.
+    QUY TẮC BẮT BUỘC:
+    1. `source` phân biệt nguồn: 'historical_dataset' = dữ liệu nền; tên file / 'user_upload' = log mới nạp.
+    2. Khi hỏi về "file log mới", "vừa nạp", "vừa gửi": BẮT BUỘC WHERE n.source <> 'historical_dataset'.
+    3. KHÔNG dùng [:ASSOCIATED_WITH_ATTACK] hay Technique nếu câu hỏi không đề cập rõ.
+    4. Chỉ trả về duy nhất câu Cypher, không giải thích, không bọc trong ```.
+
+    HƯỚNG DẪN KHI HỎI "ĐÁNG NGỜ" / "NGUY HIỂM" / "BẤT THƯỜNG":
+    → Đánh giá dựa trên:
+      a) Cổng nguy hiểm: 4444, 4445, 1337, 9999, 8080, 5555, 6666, 7777, 8888, 31337
+      b) Process từ thư mục tạm: path chứa 'temp', 'tmp', 'appdata'
+      c) Process đang bind port (PortBind) — dấu hiệu reverse shell / backdoor
+
+    Ví dụ khi hỏi "IP nào đáng ngờ":
+    MATCH (p:Process)-[:TRIGGERED]->(nc:NetworkConnection)-[:TO_PORT]->(pt:Port)
+    WHERE pt.number IN ['4444','4445','1337','9999','8080','5555','6666','7777','8888','31337']
+    AND p.source <> 'historical_dataset'
+    MATCH (nc)-[:TO_IP]->(ip:IPAddress)
+    RETURN DISTINCT ip.ip, p.name, pt.number ORDER BY pt.number
+
+    Ví dụ khi hỏi "process nào đáng ngờ":
+    MATCH (p:Process)-[:TRIGGERED]->(e)
+    WHERE (toLower(p.path) CONTAINS 'temp' OR toLower(p.path) CONTAINS 'appdata')
+    AND p.source <> 'historical_dataset'
+    RETURN DISTINCT p.name, p.path, p.pid LIMIT 20
 
     Câu hỏi: {question}
 
@@ -203,13 +221,17 @@ def query_graph_rag(user_question: str) -> tuple[str, str, list[str]]:
 
     # --- 3. Tổng hợp câu trả lời ---
     final_template = """Bạn là một Chuyên gia An toàn thông tin.
-    Hãy dựa vào DỮ LIỆU ĐỒ THỊ và TÀI LIỆU LÝ THUYẾT để trả lời TRỰC TIẾP, NGẮN GỌN và ĐÚNG TRỌNG TÂM.
+    Hãy dựa vào DỮ LIỆU ĐỒ THỊ và TÀI LIỆU LÝ THUYẾT để trả lời TRỰC TIẾP và ĐÚNG TRỌNG TÂM.
 
     DỮ LIỆU ĐỒ THỊ (Graph Context):
     {graph_context}
 
     TÀI LIỆU LÝ THUYẾT (Vector Context):
     {vector_context}
+
+    Quy tắc trả lời:
+    1. Liệt kê ĐẦY ĐỦ tất cả IP, process, port có trong Graph Context — không được bỏ sót.
+    2. Trả lời thẳng vào câu hỏi, không thêm mục báo cáo rườm rà trừ khi được yêu cầu.
 
     Câu hỏi: {question}
 

@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cấu hình SOAR Agent | Trung tâm Điều khiển</title>
+  <style>
+    :root {
+      --ink: #142722; --muted: #62736d; --paper: #f2f5f0; --panel: #ffffff;
+      --line: #d9e2dc; --green: #147d62; --green-dark: #105742; --lime: #cbe650;
+      --coral: #c95b47; --blue: #417594; --purple: #7c3aed;
+      --shadow: 0 12px 32px rgba(20,39,34,.055);
+      font-family: Candara, 'Trebuchet MS', sans-serif; color: var(--ink);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(ellipse at 85% 5%, rgba(203,230,80,.19), transparent 29rem), linear-gradient(135deg,#f4f6f0,#edf3ef 56%,#e8f0ec); }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+
+    /* TOPBAR */
+    .topbar { min-height: 68px; padding: 0 4vw; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid rgba(20,39,34,.13); background: rgba(255,255,255,.88); backdrop-filter: blur(12px); position: sticky; top: 0; z-index: 10; }
+    .brand { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+    .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; color: var(--lime); background: var(--ink); border-radius: 9px 9px 9px 3px; font: 500 11px Consolas, monospace; }
+    .brand strong { display: block; font-size: 13px; }
+    .brand small { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; }
+    .nav-links { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+    .nav-btn { padding: 6px 12px; border-radius: 4px; border: 1px solid var(--line); background: white; text-decoration: none; color: var(--ink); font-size: 11px; font-weight: 700; }
+    .nav-btn:hover { background: var(--paper); }
+    .nav-btn.active { background: var(--ink); color: var(--lime); border-color: var(--ink); }
+
+    /* MAIN CONTAINER */
+    main { max-width: 1200px; margin: 0 auto; padding: 28px 4vw 60px; }
+    .header-box { margin-bottom: 24px; }
+    .header-box h1 { margin: 0 0 6px; font-size: 26px; }
+    .header-box p { margin: 0; color: var(--muted); font-size: 12px; }
+
+    /* GRID */
+    .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 860px) { .config-grid { grid-template-columns: 1fr; } }
+
+    /* CARD PANEL */
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 22px; box-shadow: var(--shadow); }
+    .panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; border-bottom: 1px solid #edf2ee; padding-bottom: 12px; }
+    .panel-header h2 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .badge-tag { font: 600 9px Consolas, monospace; padding: 3px 8px; border-radius: 4px; }
+    .b-safe { background: #dcfce7; color: #166534; }
+    .b-blue { background: #e0f2fe; color: #0369a1; }
+    .b-purple { background: #ede9fe; color: #6b21a8; }
+
+    /* FORM STYLES */
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 11px; font-weight: 700; color: var(--ink); margin-bottom: 5px; }
+    .form-group small { display: block; font-size: 10px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+    .form-control { width: 100%; min-height: 34px; padding: 6px 10px; border: 1px solid #cfdad3; border-radius: 4px; background: #fafcfa; font-size: 11px; color: var(--ink); }
+    .form-control:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgba(20,125,98,.12); }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    /* TOGGLE SWITCH */
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; background: #f8faf8; border: 1px solid #e2ebe4; border-radius: 6px; margin-bottom: 10px; }
+    .toggle-label { font-size: 11px; font-weight: 600; }
+    .toggle-desc { font-size: 9px; color: var(--muted); margin-top: 2px; }
+
+    /* PLAYBOOK LIST */
+    .playbook-item { padding: 12px; border: 1px solid #e1e9e3; border-radius: 6px; margin-bottom: 10px; background: #fafcfa; }
+    .pb-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .pb-name { font-size: 12px; font-weight: 700; color: var(--ink); }
+    .pb-id { font: 700 9px Consolas, monospace; color: var(--blue); }
+    .pb-desc { font-size: 10px; color: var(--muted); line-height: 1.4; margin: 0 0 6px; }
+    .pb-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+    .pb-tag { font: 600 8px Consolas, monospace; background: #edf2ee; padding: 2px 5px; border-radius: 3px; color: #40554c; }
+
+    /* ACTIONS FOOTER */
+    .footer-bar { margin-top: 24px; padding: 16px 22px; background: white; border: 1px solid var(--line); border-radius: 8px; display: flex; align-items: center; justify-content: space-between; box-shadow: var(--shadow); }
+    .btn-save { padding: 10px 24px; background: var(--green); color: white; border: none; border-radius: 5px; font-weight: 700; font-size: 12px; transition: background .15s; }
+    .btn-save:hover { background: var(--green-dark); }
+    .btn-test { padding: 8px 14px; background: white; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; font-weight: 600; }
+    .btn-test:hover { background: var(--paper); }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark">SOAR</span>
+      <span><strong>SOC-AIsoar-HybridRAG</strong><small>Cấu hình Trí tuệ Nhân tạo &amp; Playbook</small></span>
+    </a>
+    <div class="nav-links">
+      <a href="/" class="nav-btn">01 / Dữ liệu Log</a>
+      <a href="/soc1" class="nav-btn">02 / Bảng SOC1 Analyst</a>
+      <a href="/config" class="nav-btn active">03 / Cấu hình SOAR</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="header-box">
+      <h1>⚙️ Bảng Điều Khiển Cấu Hình SOAR Agent</h1>
+      <p>Quản lý luồng nhận cảnh báo Wazuh Realtime, Cơ sở tri thức Đồ thị Neo4j (GraphRAG), và Danh mục Playbook tự động.</p>
+    </div>
+
+    <div class="config-grid">
+
+      <!-- KHỐI 1: WAZUH REALTIME INGESTION -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>📡 Luồng Cảnh Báo Realtime Wazuh</h2>
+          <span class="badge-tag b-blue">HTTP WEBHOOK</span>
+        </div>
+        
+        <div class="form-group">
+          <label>Endpoint Webhook nhận Alert</label>
+          <input type="text" class="form-control" value="http://127.0.0.1:8765/api/webhook/wazuh" readonly style="background:#eef2ee; font-family:Consolas, monospace;">
+          <small>Cấu hình trong file <code>/var/ossec/etc/ossec.conf</code> của Wazuh Manager để đẩy alert realtime.</small>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Ngưỡng Rule Level tối thiểu</label>
+            <input type="number" id="wazuh_level" class="form-control" value="7" min="1" max="15">
+            <small>Chỉ xử lý alert có độ nghiêm trọng ≥ mức này.</small>
+          </div>
+          <div class="form-group">
+            <label>Cửa sổ Khử trùng lặp (Giây)</label>
+            <input type="number" id="wazuh_dedup" class="form-control" value="300" min="10" max="3600">
+            <small>Gộp các cảnh báo cùng mẫu trong khoảng thời gian.</small>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Nhóm Luật Wazuh được phân tích (Rule Groups)</label>
+          <input type="text" id="wazuh_groups" class="form-control" value="web, attack, sysmon, authentication_failed">
+          <small>Phân tách bằng dấu phẩy. Các log không khớp nhóm sẽ được bỏ qua an toàn.</small>
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-label">Bật Webhook Trực tiếp</div>
+            <div class="toggle-desc">Sẵn sàng nhận alert từ Wazuh Integration Daemon</div>
+          </div>
+          <input type="checkbox" id="wazuh_enabled" checked style="width:18px;height:18px;">
+        </div>
+      </section>
+
+      <!-- KHỐI 2: NEO4J KNOWLEDGE BASE -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>🧠 Cơ Sở Tri Thức Neo4j (GraphRAG)</h2>
+          <span class="badge-tag b-purple">KNOWLEDGE GRAPH</span>
+        </div>
+
+        <div class="form-group">
+          <label>Độ sâu Tra cứu Đồ thị (Max Graph Hops)</label>
+          <select id="neo4j_hops" class="form-control">
+            <option value="1">1 Hop (Thực thể trực tiếp: IP, Process)</option>
+            <option value="2" selected>2 Hops (Liên kết Kỹ thuật ATT&CK &amp; Chiến thuật)</option>
+            <option value="3">3 Hops (Mở rộng: Kịch bản, Công cụ, Mitigation)</option>
+          </select>
+          <small>Số bước duyệt đồ thị tri thức để làm giàu bối cảnh (Evidence) cho AI Agent.</small>
+        </div>
+
+        <div class="form-group">
+          <label>Nhãn Tri thức Đồ thị Kích hoạt</label>
+          <input type="text" id="neo4j_labels" class="form-control" value="Technique, AttackTactic, Tool, AttackScenario" readonly style="background:#eef2ee; font-family:Consolas, monospace;">
+          <small>Tự động đối chiếu các thực thể này khi nhận diện cảnh báo mới.</small>
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-label">Bật Duyệt Đồ Thị Thời Gian Thực</div>
+            <div class="toggle-desc">Chỉ dùng cho alert live khi SOAR_ENABLE_LIVE_ENRICHMENT=true; alert mock luôn xử lý offline.</div>
+          </div>
+          <input type="checkbox" id="neo4j_live" checked style="width:18px;height:18px;">
+        </div>
+
+        <div style="margin-top: 15px;">
+          <button type="button" class="btn-test" id="btn-check-neo4j" onclick="testNeo4jLive()">🔍 Kiểm tra kết nối Neo4j Live</button>
+          <span id="neo4j-status-text" style="font-size:10px; margin-left:8px; color:var(--muted);"></span>
+        </div>
+      </section>
+
+      <!-- KHỐI 3: SOAR AI AGENT & SAFETY GATE -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>🤖 AI Agent &amp; Khóa An Toàn</h2>
+          <span class="badge-tag b-safe">ADVISORY ONLY</span>
+        </div>
+
+        <div class="form-group">
+          <label>Mô hình AI Phân tích (LLM Model)</label>
+          <select id="agent_model" class="form-control">
+            <option value="models/gemini-3.5-flash" selected>Google Gemini 3.5 Flash (Tối ưu tốc độ &amp; độ chính xác)</option>
+            <option value="models/gemini-3.1-flash-lite">Google Gemini 3.1 Flash Lite (Tiết kiệm tài nguyên)</option>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Nhiệt độ Sáng tạo (Temperature)</label>
+            <input type="number" id="agent_temp" class="form-control" value="0.1" step="0.05" min="0" max="1">
+            <small>Nhiệt độ thấp (0.1) giúp phán đoán chặt chẽ, tránh ảo giác.</small>
+          </div>
+          <div class="form-group">
+            <label>Số Bằng Chứng Tối Đa (Max Evidence)</label>
+            <input type="number" id="agent_evidence" class="form-control" value="5" min="1" max="20">
+            <small>Số node tri thức Neo4j tối đa nạp vào prompt.</small>
+          </div>
+        </div>
+
+        <div class="toggle-row" style="border-left: 3px solid #166534; background: #f0fdf4;">
+          <div>
+            <div class="toggle-label" style="color: #166534;">Chế độ An toàn Cố định (Advisory-Only)</div>
+            <div class="toggle-desc">KHÔNG tự ý Block IP hoặc Kill Process. Luôn đóng vai trò cố vấn và chuyển quyền duyệt cho SOC1.</div>
+          </div>
+          <input type="checkbox" checked disabled style="width:18px;height:18px;">
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-label">Bắt buộc Con người Phê duyệt (Human-in-the-Loop)</div>
+            <div class="toggle-desc">Mọi kiến nghị hành động ngăn chặn đều phải có Analyst click duyệt</div>
+          </div>
+          <input type="checkbox" id="hitl_required" checked style="width:18px;height:18px;">
+        </div>
+      </section>
+
+      <!-- KHỐI 4: QUẢN LÝ SOAR PLAYBOOKS -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>📋 Danh Mục Playbook Xử Lý</h2>
+          <span class="badge-tag b-blue">MODULAR DAG</span>
+        </div>
+
+        <p style="font-size: 11px; color: var(--muted); margin-top:0;">Các kịch bản phản ứng sự cố tự động. Cắm sẵn Action Plugins sẵn sàng cho việc tích hợp Firewall/EDR sau này:</p>
+
+        <div class="playbook-item">
+          <div class="pb-head">
+            <span class="pb-name">Web Application Attack Triage</span>
+            <span class="pb-id">PB-WEB-001</span>
+          </div>
+          <p class="pb-desc">Phân tích Path Traversal, SQLi, LFI từ Web log, đối chiếu ATT&CK T1190 và kiến nghị chặn IP nguồn.</p>
+          <div class="pb-tags">
+            <span class="pb-tag">T1190</span>
+            <span class="pb-tag">Initial Access</span>
+            <span class="pb-tag" style="color:#b91c1c;">&rarr; Khuyến nghị: BLOCK IP</span>
+          </div>
+        </div>
+
+        <div class="playbook-item">
+          <div class="pb-head">
+            <span class="pb-name">Webshell &amp; Malicious Process Spawn</span>
+            <span class="pb-id">PB-HOST-002</span>
+          </div>
+          <p class="pb-desc">Phát hiện cmd/powershell sinh ra từ web server, đối chiếu ATT&CK T1505.003 và kiến nghị tiêu diệt tiến trình.</p>
+          <div class="pb-tags">
+            <span class="pb-tag">T1505.003</span>
+            <span class="pb-tag">T1059</span>
+            <span class="pb-tag" style="color:#b91c1c;">&rarr; Khuyến nghị: KILL PROCESS</span>
+          </div>
+        </div>
+
+        <div class="playbook-item">
+          <div class="pb-head">
+            <span class="pb-name">Standard Incident Triage &amp; L1 Case Workspace</span>
+            <span class="pb-id">PB-GEN-000</span>
+          </div>
+          <p class="pb-desc">Quy trình xử lý sự cố tiêu chuẩn: Chuẩn hóa, tra cứu tri thức GraphRAG và khởi tạo Hồ sơ Sự cố L1 cho Analyst xử lý trực tiếp.</p>
+          <div class="pb-tags">
+            <span class="pb-tag">Generic</span>
+            <span class="pb-tag" style="color:#0284c7;">&rarr; Khuyến nghị: INVESTIGATE</span>
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- ACTIONS BAR -->
+    <div class="footer-bar">
+      <div>
+        <strong style="font-size: 13px;">Trạng Thái Cấu Hình:</strong>
+        <span id="save-status" style="font-size: 11px; color: var(--green); margin-left: 8px;">Đã tải cấu hình hiện tại</span>
+      </div>
+      <button type="button" class="btn-save" onclick="saveConfig()">💾 Lưu Cấu Hình SOAR</button>
+    </div>
+  </main>
+
+  <script>
+    function loadConfig() {
+      fetch('/api/soar/config')
+        .then(function(res) { return res.json(); })
+        .then(function(data) {
+          if (data.wazuh) {
+            document.getElementById('wazuh_level').value = data.wazuh.min_rule_level || 7;
+            document.getElementById('wazuh_dedup').value = data.wazuh.deduplication_window_seconds || 300;
+            document.getElementById('wazuh_groups').value = (data.wazuh.enabled_groups || []).join(', ');
+            document.getElementById('wazuh_enabled').checked = data.wazuh.webhook_enabled !== false;
+          }
+          if (data.agent) {
+            document.getElementById('agent_model').value = data.agent.model || 'models/gemini-3.5-flash';
+            document.getElementById('agent_temp').value = data.agent.temperature || 0.1;
+            document.getElementById('agent_evidence').value = data.agent.max_evidence_refs || 5;
+            document.getElementById('hitl_required').checked = data.agent.human_in_the_loop_required !== false;
+          }
+          if (data.neo4j_kb) {
+            document.getElementById('neo4j_hops').value = data.neo4j_kb.max_graph_hops || 2;
+            document.getElementById('neo4j_live').checked = data.neo4j_kb.live_traversal_enabled !== false;
+          }
+          document.getElementById('save-status').textContent = 'Sẵn sàng';
+        })
+        .catch(function(err) {
+          document.getElementById('save-status').textContent = 'Chưa tải được cấu hình từ server';
+        });
+    }
+
+    function saveConfig() {
+      var groups = document.getElementById('wazuh_groups').value.split(',').map(function(s){ return s.trim(); }).filter(Boolean);
+      var payload = {
+        wazuh: {
+          min_rule_level: parseInt(document.getElementById('wazuh_level').value, 10),
+          deduplication_window_seconds: parseInt(document.getElementById('wazuh_dedup').value, 10),
+          enabled_groups: groups,
+          webhook_enabled: document.getElementById('wazuh_enabled').checked
+        },
+        agent: {
+          model: document.getElementById('agent_model').value,
+          temperature: parseFloat(document.getElementById('agent_temp').value),
+          max_evidence_refs: parseInt(document.getElementById('agent_evidence').value, 10),
+          human_in_the_loop_required: document.getElementById('hitl_required').checked,
+          advisory_only_mode: true
+        },
+        neo4j_kb: {
+          max_graph_hops: parseInt(document.getElementById('neo4j_hops').value, 10),
+          live_traversal_enabled: document.getElementById('neo4j_live').checked
+        }
+      };
+
+      var btn = document.querySelector('.btn-save');
+      btn.disabled = true;
+      btn.textContent = 'Đang lưu...';
+
+      fetch('/api/soar/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        btn.disabled = false;
+        btn.textContent = '💾 Lưu Cấu Hình SOAR';
+        document.getElementById('save-status').textContent = '✓ Đã cập nhật cấu hình SOAR thành công!';
+        setTimeout(function(){ document.getElementById('save-status').textContent = 'Sẵn sàng'; }, 3000);
+      })
+      .catch(function(e){
+        btn.disabled = false;
+        btn.textContent = '💾 Lưu Cấu Hình SOAR';
+        alert('Lỗi lưu cấu hình: ' + e.message);
+      });
+    }
+
+    function testNeo4jLive() {
+      var txt = document.getElementById('neo4j-status-text');
+      txt.textContent = 'Đang kiểm tra kết nối Neo4j...';
+      fetch('/api/graph/check-live', {method: 'POST'})
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+          if(d.connected) {
+            txt.innerHTML = '<span style="color:#15803d; font-weight:bold;">✓ Kết nối OK! (' + (d.counts ? d.counts.nodes : 0) + ' nodes, ' + (d.counts ? d.counts.relationships : 0) + ' quan hệ)</span>';
+          } else {
+            txt.innerHTML = '<span style="color:#b91c1c;">✗ Không kết nối được: ' + (d.detail || 'Lỗi') + '</span>';
+          }
+        })
+        .catch(function(err){
+          txt.innerHTML = '<span style="color:#b91c1c;">Lỗi: ' + err.message + '</span>';
+        });
+    }
+
+    loadConfig();
+  </script>
+</body>
+</html>

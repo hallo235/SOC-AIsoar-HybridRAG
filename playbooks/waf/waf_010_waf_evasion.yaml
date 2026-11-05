@@ -1,0 +1,91 @@
+playbook_id: "WAF-010"
+name: "WAF Evasion & Obfuscated Rule Bypass Defense"
+purpose: "Phát hiện, phân tích và ngăn chặn các kỹ thuật né tránh WAF tinh vi như phân mảnh request (Chunked Transfer), thao tác Header (HTTP Parameter Pollution), Obfuscation đa tầng, và biến thể ký tự Unicode/URL."
+severity: "HIGH"
+
+trigger_conditions:
+  rule_ids: ["100220", "31110", "949110", "920270", "920271", "920272"]
+  keywords: ["waf evasion", "rule bypass", "chunked transfer", "parameter pollution", "unicode bypass", "anomaly score exceeded", "multiple attacks"]
+  regex_patterns:
+    - "(?i)(transfer-encoding\\s*:\\s*chunked.*content-length)"
+    - "(?i)(/\\*!\\d+.*\\*/|/\\*\\*/|%00|%0a|%0d)"
+    - "TX:BLOCKING_INBOUND_ANOMALY_SCORE >= 5"
+
+required_alert_fields:
+  - "alert_id"
+  - "timestamp"
+  - "rule_id"
+  - "src_ip"
+  - "url_path"
+  - "full_log"
+
+detection_logic:
+  description: "Phát hiện các kỹ thuật làm méo mó cấu trúc HTTP (HTTP Request Smuggling, Chèn null byte %00, Che dấu payload qua chú thích SQL inline /*!50000...*/, Double URL encode) nhằm vượt qua bộ phân tích cú pháp của WAF."
+  criticality_factors:
+    - "Điểm số Anomaly Score của ModSecurity tích lũy vượt ngưỡng tối đa (Total Score >= 10)"
+    - "Nhiều luật bảo mật khác nhau bị vi phạm đồng thời trong cùng một phiên kết nối"
+    - "Đầu nhận backend (NodeJS/Tomcat/IIS) giải mã dữ liệu khác với WAF (Parser Desynchronization)"
+
+analysis_steps:
+  - step_id: "S1"
+    name: "Phân tích Kỹ thuật Né tránh (Evasion Technique Identification)"
+    action: "Trích xuất kỹ thuật cụ thể: Thao tác Header, Mã hóa phức hợp, hay Chia nhỏ gói tin HTTP."
+  - step_id: "S2"
+    name: "Đánh giá Điểm dị thường Anomaly Score"
+    action: "Kiểm tra ModSecurity Inbound Anomaly Score: xác định các quy tắc con đã đóng góp điểm và hành động đã áp dụng (Access denied with code 403)."
+  - step_id: "S3"
+    name: "Truy vấn Graph RAG"
+    action: "Kiểm tra xem IP này có thực hiện các request thăm dò bypass liên tục trước đó hay không."
+  - step_id: "S4"
+    name: "Kiểm tra Tính nhất quán Phân tích (Parser Consistency)"
+    action: "Đánh giá xem backend web server có nhận và giải mã payload thành công hay không."
+
+evidence_requirements:
+  - "Payload thô và chuỗi header HTTP đầy đủ"
+  - "Điểm số Anomaly Score từ luật 949110"
+  - "Danh sách toàn bộ WAF Rule IDs bị kích hoạt trong phiên"
+  - "Mã trạng thái phản hồi và thời gian trễ của máy chủ"
+
+false_positive_checks:
+  - "Ứng dụng chuyên biệt sử dụng Transfer-Encoding hợp lệ trong tải tệp lớn theo luồng"
+  - "Dữ liệu nhị phân mã hóa đặc thù của giao thức ứng dụng nội bộ"
+
+mitre_attack:
+  tactic: "Defense Evasion"
+  tactic_id: "TA0005"
+  technique: "Impair Defenses"
+  technique_id: "T1562"
+  sub_techniques: ["T1562.001", "T1027"]
+
+recommended_actions:
+  - action: "INVESTIGATE"
+    target: "src_ip"
+    description: "Đưa IP nguồn vào diện giám sát đặc biệt và phân tích sâu các gói tin liên quan."
+    requires_approval: false
+    risk: "LOW"
+  - action: "BLOCK_IP"
+    target: "src_ip"
+    description: "Đề xuất chặn IP nguồn nếu Anomaly Score vượt ngưỡng chặn nghiêm ngặt (Score >= 10)."
+    requires_approval: true
+    risk: "LOW"
+  - action: "TIGHTEN_NORMALIZATION_RULES"
+    target: "rule_id"
+    description: "Bật cơ chế chuẩn hóa URL nghiêm ngặt tại Reverse Proxy (bỏ qua double slashes, giải mã Unicode trước khi chuyển tiếp)."
+    requires_approval: true
+    risk: "LOW"
+
+escalation_conditions:
+  - "Phát hiện payload né tránh thành công WAF và ứng dụng phản hồi mã 200 thực thi."
+  - "Tấn công HTTP Request Smuggling làm lộ thông tin request của người dùng khác."
+
+verification_steps:
+  - "Xác minh các request mang định dạng né tránh đều bị chặn tại lớp WAF với mã 403."
+  - "Kiểm tra tính đồng bộ giữa reverse proxy và backend web server."
+
+closure_criteria:
+  - "Cấu hình chuẩn hóa WAF đã được củng cố."
+  - "IP nghi vấn đã bị kiểm soát."
+  - "Hồ sơ sự cố hoàn tất."
+
+audit_requirements:
+  - "Lưu lại toàn bộ raw HTTP headers và Anomaly Score breakdown vào báo cáo kiểm toán."

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>SOC-AIsoar-HybridRAG | Security Operations Platform</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="SOC-AIsoar-HybridRAG home">
+      <span class="brand-mark">SOAR</span>
+      <span><strong>SOC-AIsoar-HybridRAG</strong><small>Security Operations Platform</small></span>
+    </a>
+    <div class="top-status"><span class="status-dot"></span><span>NEO4J LIVE &amp; SOAR REALTIME PIPELINE</span></div>
+    <nav class="dashboard-nav" role="tablist" aria-label="Dashboards">
+      <button class="nav-tab active" data-tab="ingestion" role="tab" aria-selected="true">01 / Ingestion &amp; Knowledge</button>
+      <button class="nav-tab" data-tab="monitor" role="tab" aria-selected="false">02 / Alert Monitor <span id="queue-count" class="count-pill">0</span></button>
+      <a href="/soc1" class="nav-tab" style="display:inline-flex;align-items:center;text-decoration:none;color:#147d62;font-weight:bold;">03 / SOC1 Board &rarr;</a>
+      <a href="/config" class="nav-tab" style="display:inline-flex;align-items:center;text-decoration:none;color:#7c3aed;font-weight:bold;">04 / Cấu hình SOAR ⚙️</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="ingestion" class="dashboard active" role="tabpanel">
+      <div class="page-heading">
+        <div><p class="eyebrow">CONTROL ROOM / 01</p><h1>Ingestion &amp; Knowledge Base</h1><p class="lede">Nạp và bóc tách dữ liệu cảnh báo Wazuh WAF thật, đối chiếu Đồ thị tri thức MITRE ATT&amp;CK và đẩy vào SOAR Orchestrator.</p></div>
+        <div class="mode-stamp"><span>GRAPH DB</span><strong>NEO4J LIVE</strong><span>PIPELINE</span><strong>SOAR AGENT</strong></div>
+      </div>
+
+      <div class="workspace-grid">
+        <section class="panel source-panel">
+          <div class="panel-heading"><div><p class="eyebrow">01 / SOURCE</p><h2>Chọn Dataset cảnh báo</h2></div><button id="refresh-catalog" class="icon-button" title="Làm mới danh mục" aria-label="Làm mới danh mục">↻</button></div>
+          <label for="dataset-select">Tệp và thư mục dữ liệu đã cấu hình</label>
+          <select id="dataset-select"><option value="">Đang tải danh mục...</option></select>
+          <div class="upload-rule"><span class="rule-number">HOẶC</span><label for="file-upload">Tải lên tệp JSON / JSONL / ZIP hoặc tài liệu tri thức</label><input id="file-upload" type="file" accept=".zip,.json,.jsonl,.ndjson,.txt,.md,application/json,text/plain,text/markdown"></div>
+          <details class="mapping-details">
+            <summary>Field mapping <span class="subtle">WFA / Wazuh defaults</span></summary>
+            <textarea id="mapping-input" rows="8" spellcheck="false" aria-label="Declarative field mapping">{
+  "event_id": "EventID",
+  "timestamp": "TimeCreated",
+  "hostname": "Hostname",
+  "pid": ["ProcessID", "ProcessId"],
+  "path": "Application",
+  "protocol": "Protocol",
+  "src_ip": "SourceAddress",
+  "dst_ip": "DestAddress",
+  "dst_port": "DestPort",
+  "direction": "Direction",
+  "src_port": "SourcePort"
+}</textarea>
+          </details>
+          <div class="button-row"><button id="dry-run" class="button button-primary">Chạy kiểm tra (Dry-run)</button><button id="mock-ingest" class="button button-accent" disabled>Xác nhận nạp vào SOAR</button></div>
+          <p class="microcopy">Hỗ trợ tệp ZIP log Wazuh thật (datatest.zip), sự kiện an ninh WAF và tài liệu tri thức ATTT.</p>
+        </section>
+
+        <section class="panel result-panel">
+          <div class="panel-heading"><div><p class="eyebrow">02 / VALIDATION</p><h2>Kết quả xác thực (Dry-run)</h2></div><span id="dry-status" class="tag tag-neutral">CHỜ DỮ LIỆU</span></div>
+          <div id="dry-summary" class="summary-grid"><div><strong>--</strong><span>Bản ghi</span></div><div><strong>--</strong><span>Hợp lệ</span></div><div><strong>--</strong><span>Số Nodes dự kiến</span></div><div><strong>--</strong><span>Số Edges dự kiến</span></div></div>
+          <div class="run-line"><span>MÃ PHIÊN</span><code id="run-id">Chưa bắt đầu</code></div>
+          <div id="dry-messages" class="message-stack"><p class="empty-state">Chọn một nguồn dữ liệu và bấm "Chạy kiểm tra" để xem trước.</p></div>
+          <div class="preview-wrap"><div class="section-label">XEM TRƯỚC BẢN GHI ĐÃ XỬ LÝ <span>TỐI ĐA 5 BẢN GHI / ĐÃ ẨN DỮ LIỆU NHẠY CẢM</span></div><pre id="record-preview" class="code-preview">Chưa có bản ghi xem trước.</pre></div>
+        </section>
+
+        <section class="panel graph-panel">
+          <div class="panel-heading"><div><p class="eyebrow">03 / CƠ SỞ TRI THỨC ĐỒ THỊ</p><h2>Neo4j Live Status</h2></div><span id="graph-tag" class="tag tag-success" style="background:#0e4429;color:#3fb950;border:1px solid #238636;">NEO4J LIVE GRAPH</span></div>
+          <div class="graph-counts"><div><strong id="node-count">0</strong><span>Nodes</span></div><div><strong id="relationship-count">0</strong><span>Relationships</span></div></div>
+          <div id="graph-schema" class="schema-list"></div>
+          <div class="button-row"><button id="refresh-graph" class="button button-secondary">Làm mới trạng thái Neo4j</button><button id="check-live-neo4j" class="button button-outline">Kiểm tra kết nối Live</button></div>
+          <p id="live-neo4j-result" class="microcopy">Kết nối trực tiếp tới cơ sở dữ liệu đồ thị Neo4j (208 Nodes, 322 Relationships, 10 Labels).</p>
+        </section>
+
+        <section class="panel knowledge-panel">
+          <div class="panel-heading"><div><p class="eyebrow">04 / RETRIEVAL CONFIG</p><h2>Nguồn tri thức GraphRAG</h2></div><span class="tag tag-success" style="background:#0e4429;color:#3fb950;border:1px solid #238636;">GRAPHRAG ACTIVE</span></div>
+          <div class="config-grid">
+            <label>Graph source<select id="graph-source"><option value="existing_graph_rag">Existing Graph RAG</option></select></label>
+            <label>Vector store<select id="vector-store"><option value="./chroma_db">Existing Chroma · ./chroma_db</option></select></label>
+            <label>Embedding model<select id="embedding-model"><option value="models/gemini-embedding-2">models/gemini-embedding-2</option><option value="models/gemini-embedding-001">models/gemini-embedding-001</option></select></label>
+            <label>Embedding provider<input id="embedding-provider" type="text" readonly></label>
+            <label>Chunk size<input id="chunk-size" type="number" min="100" max="5000" step="50"></label>
+            <label>Chunk overlap<input id="chunk-overlap" type="number" min="0" max="4999" step="10"></label>
+            <label>Include globs<input id="knowledge-include" type="text" placeholder="*.md, *.txt"></label>
+            <label>Exclude globs<input id="knowledge-exclude" type="text" placeholder="**/.git/**, **/secrets/**"></label>
+          </div>
+          <label for="knowledge-sources">Nguồn tri thức được phê duyệt (Project paths)</label>
+          <textarea id="knowledge-sources" rows="2" spellcheck="false"></textarea>
+          <div class="knowledge-footer"><span id="index-status" class="microcopy">Cơ sở tri thức ATTT Neo4j Graph + ChromaDB (embeddings: gemini).</span><button id="save-knowledge" class="button button-secondary">Lưu cấu hình</button></div>
+          <div class="retrieval-row"><input id="retrieval-question" type="text" maxlength="1000" placeholder="Thử nghiệm truy vấn tri thức đối chiếu Graph & Document..."><button id="test-retrieval" class="button button-primary">Thử truy vấn</button></div>
+          <div id="retrieval-results" class="retrieval-results"><p class="empty-state">Bằng chứng và nguồn đối chiếu sẽ xuất hiện ở đây.</p></div>
+        </section>
+
+        <section class="panel knowledge-dry-run-panel">
+          <div class="panel-heading"><div><p class="eyebrow">05 / KỊCH BẢN TẤN CÔNG ATTT</p><h2>Structured source dry-run</h2></div><span class="tag tag-neutral">MITRE ATT&amp;CK &amp; ATOMIC</span></div>
+          <div class="config-grid">
+            <label>Nguồn tri thức chuẩn<select id="kb-source-id"><option value="">Tải các nguồn chuẩn hóa...</option></select></label>
+            <label>Đường dẫn tệp / thư mục metadata<input id="kb-source-path" type="text" placeholder="data/knowledge_sources/..." autocomplete="off"></label>
+          </div>
+          <div class="button-row"><button id="kb-dry-run" class="button button-primary">Xác thực kịch bản mẫu</button><span id="kb-source-status" class="microcopy">104 kịch bản tấn công Atomic Red Team &amp; ATT&amp;CK mapping có sẵn trong dự án.</span></div>
+          <div class="preview-wrap"><div class="section-label">ƯỚC TÍNH ENTITY / RELATIONSHIP <span>CƠ SỞ TRI THỨC MITRE ATT&amp;CK</span></div><pre id="kb-dry-result" class="code-preview">Chọn một nguồn tri thức để xem thống kê các Techniques và Tactics.</pre></div>
+        </section>
+
+        <section class="panel webhook-panel">
+          <div class="panel-heading"><div><p class="eyebrow">06 / INGESTION ENDPOINT</p><h2>Wazuh REST Webhook</h2></div><span class="tag tag-success" style="background:#0e4429;color:#3fb950;border:1px solid #238636;">LIVE WEBHOOK ACTIVE</span></div>
+          <label for="webhook-payload">Dữ liệu Alert Wazuh mẫu từ datatest.zip (JSON)</label>
+          <textarea id="webhook-payload" rows="12" spellcheck="false">{
+  "id": "1792089207.3744181",
+  "timestamp": "2026-10-16T01:33:27.011+0700",
+  "source_type": "wazuh",
+  "source_mode": "dataset_replay",
+  "dataset_id": "datatest",
+  "rule": {
+    "id": "100201",
+    "description": "WAF: SQL Injection từ 192.168.100.10",
+    "level": 8,
+    "mitre": {
+      "id": ["T1190"],
+      "tactic": ["Initial Access"],
+      "technique": ["Exploit Public-Facing Application"]
+    }
+  },
+  "agent": {
+    "id": "000",
+    "name": "wazuh-server"
+  },
+  "data": {
+    "srcip": "192.168.100.10",
+    "url": "/?id=1%27%20OR%20%271%27=%271",
+    "modsec_msg": "SQL Injection Attack Detected via libinjection"
+  }
+}</textarea>
+          <div class="button-row"><button id="send-webhook" class="button button-primary">🚀 Bắn Alert vào SOAR Pipeline (Webhook)</button><span class="microcopy">POST /api/webhook/wazuh</span></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="monitor" class="dashboard" role="tabpanel" hidden>
+      <div class="page-heading">
+        <div><p class="eyebrow">CONTROL ROOM / 02</p><h1>Alert Monitor &amp; Live Stream</h1><p class="lede">Theo dõi cảnh báo đã chuẩn hóa, kết quả phân tích AI &amp; SOAR và luồng sự kiện thời gian thực.</p></div>
+        <div id="ws-status" class="connection-state disconnected"><span class="status-dot"></span><span>CONNECTING</span></div>
+      </div>
+      <div class="monitor-grid">
+        <section class="panel queue-panel"><div class="panel-heading"><div><p class="eyebrow">01 / LIVE QUEUE</p><h2>Hàng đợi Cảnh Báo</h2></div><button id="sync-alerts" class="button button-outline">Đồng bộ lịch sử</button></div><div id="alert-queue" class="alert-queue"><p class="empty-state">Đang chờ sự kiện cảnh báo từ hệ thống...</p></div></section>
+        <section class="panel detail-panel"><div class="panel-heading"><div><p class="eyebrow">02 / INVESTIGATION</p><h2>Chi tiết Cảnh Báo</h2></div><span id="analysis-status" class="tag tag-neutral">CHƯA CHỌN CẢNH BÁO</span></div><div id="alert-detail" class="detail-content"><p class="empty-state">Chọn một cảnh báo từ hàng đợi để kiểm tra các trường dữ liệu.</p></div></section>
+        <section class="panel notification-panel"><div class="panel-heading"><div><p class="eyebrow">03 / EVENT STREAM</p><h2>Thông báo Sự Kiện</h2></div><span class="tag tag-success" style="background:#0e4429;color:#3fb950;border:1px solid #238636;">SOAR PIPELINE</span></div><div id="notifications" class="notifications"><p class="empty-state">Chưa nhận được sự kiện mới.</p></div></section>
+      </div>
+    </section>
+  </main>
+  <footer><span>SIGNAL DESK / SOC-AIsoar-HybridRAG</span><span>NEO4J LIVE GRAPH (208 NODES) &middot; WAZUH REAL LOGS &middot; HUMAN-IN-THE-LOOP SAFEGUARD</span></footer>
+  <script src="/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+playbook_id: "WAF-006"
+name: "Directory Traversal & Path Manipulation Defense"
+purpose: "Phát hiện và ngăn chặn các hành vi sử dụng ký tự leo thư mục (../, ..\\, url-encoded, double-encoded) nhằm thoát khỏi web root để duyệt cây thư mục máy chủ."
+severity: "HIGH"
+
+trigger_conditions:
+  rule_ids: ["100206", "31105", "930100", "930110"]
+  keywords: ["directory traversal", "path traversal", "../", "..\\", "%2e%2e%2f", "%252e%252e", "c:\\boot.ini"]
+  regex_patterns:
+    - "(\\.\\./){2,}|(\\.\\.\\\\){2,}"
+    - "(%2e%2e%2f|%2e%2e/|%2e%2e\\\\|%252e%252e%252f)"
+    - "(?i)(c:%5c|c:\\\\boot\\.ini|/usr/local/|/var/log/)"
+
+required_alert_fields:
+  - "alert_id"
+  - "timestamp"
+  - "rule_id"
+  - "src_ip"
+  - "url_path"
+
+detection_logic:
+  description: "Phát hiện chuỗi ký tự leo thang thư mục dưới nhiều dạng mã hóa (URL encode, Double URL encode, Unicode bypass) trong URI đường dẫn tĩnh hoặc tham số động."
+  criticality_factors:
+    - "Yêu cầu nhắm tới file hệ thống Windows (boot.ini, win.ini) hoặc Linux (hosts, fstab)"
+    - "Request trả về HTTP Status 200 kèm danh sách file trong thư mục"
+    - "WAF báo Anomaly Score vượt ngưỡng"
+
+analysis_steps:
+  - step_id: "S1"
+    name: "Phân tích Kỹ thuật Mã hóa (Encoding Analysis)"
+    action: "Giải mã các chuỗi mã hóa %2e%2e%2f, %252e%252e, %c0%af để xác định đường dẫn thực sự mà kẻ tấn công muốn tiếp cận."
+  - step_id: "S2"
+    name: "Kiểm tra Cấu hình Web Server"
+    action: "Kiểm tra xem tính năng Directory Browsing (Listing) trên Nginx/IIS/Apache có bị bật nhầm hay không."
+  - step_id: "S3"
+    name: "Xác minh Phản hồi Thực tế"
+    action: "Kiểm tra log phản hồi xem có tệp hoặc thư mục nào bị liệt kê hay trả về mã lỗi 403/404."
+  - step_id: "S4"
+    name: "Truy vấn Graph RAG"
+    action: "Kiểm tra các sự kiện mạng và quan hệ của tiến trình web server với các thư mục bên ngoài web root."
+
+evidence_requirements:
+  - "Chuỗi URL path chứa ký tự traversal thô và dạng giải mã"
+  - "Mã trạng thái phản hồi HTTP và độ dài dữ liệu"
+  - "IP nguồn và User-Agent"
+
+false_positive_checks:
+  - "Ứng dụng tài liệu hợp lệ dùng tham số breadcrumbs hoặc navigation dạng path tương đối hợp lệ"
+  - "Tên tệp hợp lệ tình cờ chứa dấu hai chấm hoặc hai dấu chấm trong văn bản"
+
+mitre_attack:
+  tactic: "Discovery"
+  tactic_id: "TA0007"
+  technique: "File and Directory Discovery"
+  technique_id: "T1083"
+  sub_techniques: ["T1005"]
+
+recommended_actions:
+  - action: "BLOCK_IP"
+    target: "src_ip"
+    description: "Đề xuất chặn IP nguồn nếu thực hiện quét leo thư mục liên tục trên các endpoint hệ thống."
+    requires_approval: true
+    risk: "LOW"
+  - action: "DISABLE_DIRECTORY_LISTING"
+    target: "host"
+    description: "Tắt tính năng Directory Browsing (Options -Indexes trong Apache, autoindex off trong Nginx)."
+    requires_approval: false
+    risk: "LOW"
+  - action: "CANONICALIZE_PATHS"
+    target: "url_path"
+    description: "Kiến nghị đội dev sử dụng hàm chuẩn hóa đường dẫn tuyệt đối (realpath/Path.GetFullPath) và kiểm tra tiền tố bắt buộc."
+    requires_approval: false
+    risk: "LOW"
+
+escalation_conditions:
+  - "Phát hiện nội dung thư mục nội bộ hoặc tệp hệ thống bị lộ ra ngoài với mã phản hồi 200."
+
+verification_steps:
+  - "Gửi request kiểm thử lại với các biến thể mã hóa khác nhau để đảm bảo WAF chặn 100% tại Phase 1/Phase 2."
+
+closure_criteria:
+  - "WAF chặn hoàn toàn các nỗ lực traversal."
+  - "Cấu hình web server được rà soát an toàn."
+  - "Biên bản kiểm toán hoàn tất."
+
+audit_requirements:
+  - "Lưu vết chuỗi traversal thô và địa chỉ IP vào audit log."

@@ -1,0 +1,80 @@
+version: "2.0"
+category: "Web Application Firewall (WAF) Incident Response"
+maintainer: "SOC Architecture & Engineering Team"
+updated_at: "2026-11-04T23:55:00Z"
+safety_policy:
+  mode: "ADVISORY"
+  allow_auto_blocking: false
+  require_human_approval: true
+  audit_logging: true
+
+playbooks:
+  - id: "WAF-001"
+    name: "SQL Injection Incident Triage & Advisory Defense"
+    file: "waf_001_sql_injection.yaml"
+    severity: "CRITICAL"
+    mitre_techniques: ["T1190", "T1059"]
+    target_action: "BLOCK_IP"
+
+  - id: "WAF-002"
+    name: "Cross-Site Scripting (XSS) Investigation & Remediation"
+    file: "waf_002_xss.yaml"
+    severity: "HIGH"
+    mitre_techniques: ["T1189", "T1059.007"]
+    target_action: "BLOCK_IP"
+
+  - id: "WAF-003"
+    name: "Remote Code Execution (RCE) Triage & Containment"
+    file: "waf_003_rce.yaml"
+    severity: "CRITICAL"
+    mitre_techniques: ["T1190", "T1059"]
+    target_action: "ISOLATE_HOST"
+
+  - id: "WAF-004"
+    name: "Local File Inclusion (LFI) & Sensitive File Access"
+    file: "waf_004_lfi.yaml"
+    severity: "HIGH"
+    mitre_techniques: ["T1055", "T1083"]
+    target_action: "BLOCK_IP"
+
+  - id: "WAF-005"
+    name: "HTTP Flood & Application Layer DoS Defense"
+    file: "waf_005_http_flood.yaml"
+    severity: "HIGH"
+    mitre_techniques: ["T1498", "T1499"]
+    target_action: "RATE_LIMIT"
+
+  - id: "WAF-006"
+    name: "Directory Traversal & Path Manipulation Defense"
+    file: "waf_006_directory_traversal.yaml"
+    severity: "HIGH"
+    mitre_techniques: ["T1083", "T1005"]
+    target_action: "BLOCK_IP"
+
+  - id: "WAF-007"
+    name: "Malicious File Upload & Web Shell Defense"
+    file: "waf_007_file_upload.yaml"
+    severity: "CRITICAL"
+    mitre_techniques: ["T1505.003", "T1105"]
+    target_action: "ISOLATE_FILE"
+
+  - id: "WAF-008"
+    name: "Web Vulnerability Scanner & Reconnaissance"
+    file: "waf_008_scanner_recon.yaml"
+    severity: "MEDIUM"
+    mitre_techniques: ["T1595", "T1592"]
+    target_action: "MONITOR"
+
+  - id: "WAF-009"
+    name: "Web Authentication Brute-Force & Credential Abuse"
+    file: "waf_009_authentication_attack.yaml"
+    severity: "HIGH"
+    mitre_techniques: ["T1110", "T1078"]
+    target_action: "BLOCK_IP"
+
+  - id: "WAF-010"
+    name: "WAF Evasion & Obfuscated Rule Bypass Defense"
+    file: "waf_010_waf_evasion.yaml"
+    severity: "HIGH"
+    mitre_techniques: ["T1562.001", "T1027"]
+    target_action: "INVESTIGATE"

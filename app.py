@@ -2,12 +2,14 @@
 import streamlit as st
 import os
 import json
+from pathlib import Path
 from dotenv import load_dotenv
 from neo4j import GraphDatabase
 from langchain_chroma import Chroma
 from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from base_rag import query_base_rag
 
 # Tải cấu hình bảo mật từ .env
 load_dotenv()
@@ -37,16 +39,16 @@ MERGE (src_ip:IPAddress {ip: row.src_ip, source: row.source})
 MERGE (dst_ip:IPAddress {ip: row.dst_ip, source: row.source})
 MERGE (dst_port:Port {number: row.dst_port, protocol: row.protocol, source: row.source})
 
-CREATE (e:NetworkConnection {
-    timestamp: row.timestamp,
+MERGE (e:NetworkConnection {
     event_id: row.event_id,
-    direction: row.direction,
+    timestamp: row.timestamp,
     source: row.source
 })
-CREATE (p)-[:TRIGGERED]->(e)
-CREATE (e)-[:FROM_IP]->(src_ip)
-CREATE (e)-[:TO_IP]->(dst_ip)
-CREATE (e)-[:TO_PORT]->(dst_port)
+ON CREATE SET e.direction = row.direction
+MERGE (p)-[:TRIGGERED]->(e)
+MERGE (e)-[:FROM_IP]->(src_ip)
+MERGE (e)-[:TO_IP]->(dst_ip)
+MERGE (e)-[:TO_PORT]->(dst_port)
 """
 
 CYPHER_5158 = """
@@ -59,14 +61,14 @@ MERGE (h)-[:RUNS]->(p)
 MERGE (src_ip:IPAddress {ip: row.src_ip, source: row.source})
 MERGE (src_port:Port {number: row.src_port, protocol: row.protocol, source: row.source})
 
-CREATE (e:PortBind {
-    timestamp: row.timestamp,
+MERGE (e:PortBind {
     event_id: row.event_id,
+    timestamp: row.timestamp,
     source: row.source
 })
-CREATE (p)-[:TRIGGERED]->(e)
-CREATE (e)-[:ON_IP]->(src_ip)
-CREATE (e)-[:ON_PORT]->(src_port)
+MERGE (p)-[:TRIGGERED]->(e)
+MERGE (e)-[:ON_IP]->(src_ip)
+MERGE (e)-[:ON_PORT]->(src_port)
 """
 
 
@@ -100,62 +102,122 @@ def query_vector_db(question):
         return f"Lỗi truy xuất Vector DB: {e}"
 
 
-def generate_cypher_query(question):
-    cypher_prompt_template = """Bạn là một chuyên gia cơ sở dữ liệu Neo4j chuyên phân tích log an toàn thông tin.
-    Nhiệm vụ của bạn là dịch câu hỏi của người dùng thành một câu truy vấn Cypher duy nhất dựa trên cấu trúc đồ thị (Schema) sau:
+def generate_cypher_query(question, uploaded_source: str = ""):
+    # Xây source_hint riêng rồi nối chuỗi — tránh .format() parse {name,source} trong schema
+    if uploaded_source:
+        source_hint = (
+            f"\n    FILE LOG ĐANG ĐIỀU TRA: '{uploaded_source}'\n"
+            f"    - Hỏi về 'file vừa tải lên / log mới / vừa nạp' → WHERE n.source = '{uploaded_source}'\n"
+            f"    - Hỏi chung không đề cập file → WHERE n.source <> 'historical_dataset'\n"
+        )
+    else:
+        source_hint = ""
 
-    Nodes và thuộc tính:
-    - Host {{name, source}} (ví dụ: source = 'historical_dataset' hoặc tên file log như 'test_sample_log.json' / 'user_upload')
-    - Process {{pid, path, name, source}}
-    - IPAddress {{ip, source}}
-    - Port {{number, protocol, source}}
-    - NetworkConnection {{timestamp, event_id, direction, source}}
-    - PortBind {{timestamp, event_id, source}}
-    - Technique {{id, title, source}}
-
-    Relationships:
-    - (h:Host)-[:RUNS]->(p:Process)
-    - (p:Process)-[:TRIGGERED]->(e:NetworkConnection)
-    - (p:Process)-[:TRIGGERED]->(e:PortBind)
-    - (p:Process)-[:ASSOCIATED_WITH_ATTACK]->(t:Technique)
-    - (e:NetworkConnection)-[:FROM_IP]->(src:IPAddress)
-    - (e:NetworkConnection)-[:TO_IP]->(dst:IPAddress)
-    - (e:NetworkConnection)-[:TO_PORT]->(dst_port:Port)
-    - (e:PortBind)-[:ON_IP]->(src_ip:IPAddress)
-    - (e:PortBind)-[:ON_PORT]->(src_port:Port)
-
-    QUY TẮC PHÂN TÁCH DỮ LIỆU BẮT BUỘC KHI DỊCH CYPHER:
-    1. Thuộc tính `source` dùng để phân biệt nguồn log:
-       - 'historical_dataset': Dữ liệu log lịch sử làm nền.
-       - Tên file JSON (ví dụ: 'test_sample_log.json') hoặc 'user_upload': Dữ liệu người dùng vừa tải lên để điều tra.
-    2. Khi người dùng hỏi về "file json vừa gửi", "file log mới tải lên", "dữ liệu vừa nạp":
-       BẮT BUỘC phải lọc các Node theo điều kiện: `WHERE n.source <> 'historical_dataset'` hoặc `WHERE n.source = 'user_upload'` (hoặc đúng tên file log nếu người dùng có đề cập).
-    3. Chỉ trả về duy nhất câu lệnh Cypher, không giải thích gì thêm, không bọc trong ký tự ```.
-
-    Câu hỏi của người dùng: {question}
-
-    Cypher Query:"""
+    # Dùng nối chuỗi để tránh .format() nhầm {name,source} trong schema
+    cypher_prompt_template = (
+        "Bạn là một chuyên gia Neo4j chuyên phân tích log an toàn thông tin.\n"
+        "Dịch câu hỏi thành MỘT câu Cypher duy nhất dựa trên Schema:\n\n"
+        "Nodes:\n"
+        "- Host (name, source)\n"
+        "- Process (pid, path, name, source)\n"
+        "- IPAddress (ip, source)\n"
+        "- Port (number, protocol, source)\n"
+        "- NetworkConnection (timestamp, event_id, direction, source)\n"
+        "- PortBind (timestamp, event_id, source)\n\n"
+        "Relationships:\n"
+        "- (h:Host)-[:RUNS]->(p:Process)\n"
+        "- (p:Process)-[:TRIGGERED]->(e:NetworkConnection)\n"
+        "- (p:Process)-[:TRIGGERED]->(e:PortBind)\n"
+        "- (e:NetworkConnection)-[:FROM_IP]->(src:IPAddress)\n"
+        "- (e:NetworkConnection)-[:TO_IP]->(dst:IPAddress)\n"
+        "- (e:NetworkConnection)-[:TO_PORT]->(dst_port:Port)\n"
+        "- (e:PortBind)-[:ON_IP]->(src_ip:IPAddress)\n"
+        "- (e:PortBind)-[:ON_PORT]->(src_port:Port)\n"
+        + source_hint +
+        "\nQUY TẮC:\n"
+        "1. KHÔNG dùng [:ASSOCIATED_WITH_ATTACK] hay Technique nếu không đề cập rõ.\n"
+        "2. Chỉ trả về câu Cypher, không giải thích, không bọc trong ```.\n\n"
+        "KHI HỎI 'ĐÁNG NGỜ' / 'NGUY HIỂM' / 'BẤT THƯỜNG':\n"
+        "→ Cổng nguy hiểm: 4444, 4445, 1337, 9999, 8080, 5555, 6666, 7777, 8888, 31337\n"
+        "→ Process từ thư mục tạm: path chứa 'temp', 'tmp', 'appdata'\n"
+        "→ Process bind port (PortBind) = dấu hiệu reverse shell\n\n"
+        "Ví dụ - 'IP đáng ngờ':\n"
+        "MATCH (p:Process)-[:TRIGGERED]->(nc:NetworkConnection)-[:TO_PORT]->(pt:Port)\n"
+        "WHERE pt.number IN ['4444','4445','1337','9999','8080','5555','6666','7777','8888','31337']\n"
+        "AND p.source <> 'historical_dataset'\n"
+        "MATCH (nc)-[:TO_IP]->(ip:IPAddress)\n"
+        "RETURN DISTINCT ip.ip, p.name, pt.number ORDER BY pt.number\n\n"
+        "Câu hỏi: {question}\n\n"
+        "Cypher Query:"
+    )
 
     prompt = ChatPromptTemplate.from_template(cypher_prompt_template)
     chain = prompt | llm | StrOutputParser()
     return chain.invoke({"question": question}).strip()
 
 
-def query_graph_db(cypher_query):
+def query_graph_db(cypher_query, uploaded_source: str = ""):
+    """
+    Chạy Cypher và tự động đảm bảo kết quả từ data mới (không phải historical).
+    Chiến lược:
+      1. Chạy Cypher gốc do LLM sinh
+      2. Nếu Cypher không có filter 'source' → chạy lại với WHERE source <> 'historical_dataset'
+      3. Nếu kết quả lọc có data → dùng kết quả lọc (ưu tiên data mới)
+    """
+    import re
+
+    def add_source_filter(cypher: str, condition: str) -> str:
+        """Thêm điều kiện source vào Cypher bằng cách tìm biến node đầu tiên."""
+        # Tìm tất cả biến node trong MATCH: (varname) hoặc (varname:Label)
+        node_vars = re.findall(r'\((\w+)(?::\w+)?\)', cypher)
+        # Loại bỏ biến rỗng và biến là keyword
+        node_vars = [v for v in node_vars if v and v not in ('n', 'e', 'r')]
+        var = node_vars[0] if node_vars else None
+        if not var:
+            return cypher  # không inject được, trả về nguyên gốc
+
+        src_cond = f"{var}.source {condition}"
+        if re.search(r'\bWHERE\b', cypher, re.IGNORECASE):
+            return re.sub(r'\bWHERE\b', f'WHERE {src_cond} AND ', cypher, count=1, flags=re.IGNORECASE)
+        else:
+            return re.sub(r'\bRETURN\b', f'WHERE {src_cond}\nRETURN', cypher, count=1, flags=re.IGNORECASE)
+
     graph_context = []
     driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
     try:
         with driver.session() as session:
-            result = session.run(cypher_query)
-            for record in result:
-                graph_context.append(str(record.data()))
+            # Nếu LLM quên filter source → tự inject "source <> 'historical_dataset'"
+            if "source" not in cypher_query.lower():
+                filtered_cypher = add_source_filter(
+                    cypher_query, "<> 'historical_dataset'"
+                )
+                try:
+                    rows = [str(r.data()) for r in session.run(filtered_cypher)]
+                    if rows:
+                        graph_context = rows
+                        driver.close()
+                        return graph_context
+                except Exception:
+                    pass  # fallback sang Cypher gốc
+
+            # Cypher đã có source filter hoặc inject thất bại → chạy gốc
+            graph_context = [str(r.data()) for r in session.run(cypher_query)]
+
     except Exception:
-        with driver.session() as session:
-            backup = session.run("MATCH (p:Process) RETURN p.name, p.pid LIMIT 3")
-            graph_context = [str(rec.data()) for rec in backup]
+        try:
+            with driver.session() as session:
+                backup = session.run(
+                    "MATCH (p:Process) WHERE p.source <> 'historical_dataset' "
+                    "RETURN p.name AS process, p.pid AS pid LIMIT 10"
+                )
+                graph_context = [str(rec.data()) for rec in backup]
+        except Exception:
+            graph_context = []
     finally:
         driver.close()
     return graph_context
+
+
 
 
 def send_batch(driver, event_id, batch):
@@ -261,9 +323,9 @@ def process_and_ingest_log(uploaded_file):
 # GIAO DIỆN WEB STREAMLIT UI
 # ==========================================
 
-st.set_page_config(page_title="SOC AI Assistant - Graph RAG", layout="wide", page_icon="🛡️")
+st.set_page_config(page_title="SOC-AIsoar-HybridRAG", layout="wide", page_icon="🛡️")
 
-st.title("🛡️ SOC AI Assistant - Hệ Thống Điều Tra Sự Cố An Toàn Thông Tin")
+st.title("🛡️ SOC-AIsoar-HybridRAG - Hệ Thống Điều Tra Sự Cố An Toàn Thông Tin")
 st.markdown("Hệ thống chatbot thông minh hỗ trợ điều tra vết log hệ thống kết hợp tri thức An toàn thông tin sử dụng kỹ thuật lai **Hybrid Graph RAG**.")
 
 with st.sidebar:
@@ -281,22 +343,51 @@ with st.sidebar:
 
     st.markdown("---")
 
-    # Nút bấm tiện ích reset database nếu muốn
-    if st.button("🧹 Reset/Xóa dữ liệu trên Neo4j"):
+    # Xóa chỉ dữ liệu người dùng upload (giữ lại historical)
+    if st.button("🧹 Xóa log vừa upload (giữ dữ liệu lịch sử)"):
         try:
+            uploaded_src = st.session_state.get("uploaded_source_name", "")
             driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
             with driver.session() as session:
-                session.run("MATCH (n) DETACH DELETE n")
+                if uploaded_src:
+                    # Xóa đúng file đang upload
+                    deleted = session.run(
+                        "MATCH (n) WHERE n.source = $src DETACH DELETE n RETURN count(n) AS cnt",
+                        src=uploaded_src
+                    ).single()
+                    st.success(f"✅ Đã xóa dữ liệu nguồn '{uploaded_src}' khỏi Neo4j!")
+                else:
+                    # Xóa tất cả trừ historical_dataset
+                    session.run(
+                        "MATCH (n) WHERE n.source <> 'historical_dataset' DETACH DELETE n"
+                    )
+                    st.success("✅ Đã xóa toàn bộ log upload, giữ lại dữ liệu lịch sử!")
             driver.close()
-            st.success("Đã dọn dẹp sạch sẽ Neo4j!")
+            st.session_state.pop("uploaded_source_name", None)
+            st.session_state.pop("uploaded_json_path", None)
         except Exception as ex:
-            st.error(f"Lỗi reset: {ex}")
+            st.error(f"Lỗi xóa: {ex}")
+
+    # Xóa toàn bộ (kể cả historical) — dùng khi muốn reset hoàn toàn
+    with st.expander("⚠️ Xóa toàn bộ Neo4j (kể cả dữ liệu lịch sử)"):
+        st.warning("Hành động này sẽ xóa **tất cả** dữ liệu trong Neo4j, bao gồm cả dữ liệu lịch sử nền!")
+        if st.button("🗑️ Xóa tất cả"):
+            try:
+                driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
+                with driver.session() as session:
+                    session.run("MATCH (n) DETACH DELETE n")
+                driver.close()
+                st.success("Đã xóa toàn bộ Neo4j!")
+                st.session_state.pop("uploaded_source_name", None)
+                st.session_state.pop("uploaded_json_path", None)
+            except Exception as ex:
+                st.error(f"Lỗi reset: {ex}")
 
     st.markdown("---")
 
     rag_mode = st.radio(
         "🎯 Chọn chế độ truy vấn:",
-        ("RAG Truyền thống (Chỉ Vector)", "Hybrid Graph RAG (Vector + Đồ thị)")
+        ("Base RAG (Vector + JSON)", "Hybrid Graph RAG (Cypher tự động)")
     )
 
     st.markdown("---")
@@ -308,11 +399,20 @@ with st.sidebar:
     )
 
     if uploaded_file is not None:
+        # Lưu file ra disk để base_rag đọc trực tiếp
+        tmp_dir = Path(".streamlit_uploads")
+        tmp_dir.mkdir(exist_ok=True)
+        saved_path = tmp_dir / uploaded_file.name
+        with open(saved_path, "wb") as f:
+            f.write(uploaded_file.getbuffer())
+        st.session_state["uploaded_json_path"]   = str(saved_path)
+        st.session_state["uploaded_source_name"] = uploaded_file.name  # dùng cho Graph RAG filter
+
         if st.button("🚀 Bắt đầu nạp dữ liệu lên Neo4j"):
             process_and_ingest_log(uploaded_file)
 
     st.markdown("---")
-    st.info("**Mẹo hỏi thử:**\n- *Có bao nhiêu địa chỉ IP trong file JSON mà tôi vừa tải lên?*\n- *Tiến trình powershell.exe trong file log mới đang kết nối tới IP nào?*")
+    st.info("**Mẹo hỏi thử:**\n- *Có bao nhiêu địa chỉ IP trong file JSON mà tôi vừa tải lên?*\n- *Tiến trình powershell.exe trong file log mới đang kết nối tới IP nào?*\n- *IP nào đáng ngờ nhất?*")
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -334,33 +434,23 @@ if user_query := st.chat_input("Nhập câu hỏi phân tích bảo mật tại 
         response_placeholder = st.empty()
         expander_data = {}
 
-        if rag_mode == "RAG Truyền thống (Chỉ Vector)":
-            with st.spinner("Đang tìm kiếm tài liệu hướng dẫn lý thuyết..."):
-                vector_results = query_vector_db(user_query)
-                if isinstance(vector_results, list):
-                    vector_context = "\n\n".join([doc["content"] for doc in vector_results])
-                    expander_data["📚 Tri thức lý thuyết tìm thấy (ChromaDB)"] = vector_context
-                else:
-                    vector_context = vector_results
+        if rag_mode == "Base RAG (Vector + JSON)":
+            json_path = st.session_state.get("uploaded_json_path", None)
+            with st.spinner("🔍 Đang đọc sự kiện thô từ ChromaDB + file JSON..."):
+                response, docs = query_base_rag(user_query, json_file_path=json_path)
 
-                rag_prompt_template = """Bạn là một trợ lý AI chuyên nghiệp về an toàn thông tin.
-                Hãy trả lời TRỰC TIẾP và NGẮN GỌN câu hỏi của người dùng dựa trên tài liệu lý thuyết dưới đây.
-
-                Ngữ cảnh tài liệu:
-                {context}
-
-                Câu hỏi: {question}
-
-                Trả lời:"""
-
-                prompt = ChatPromptTemplate.from_template(rag_prompt_template)
-                chain = prompt | llm | StrOutputParser()
-                response = chain.invoke({"context": vector_context, "question": user_query})
+            if docs:
+                expander_data["📚 Tài liệu ChromaDB tìm thấy"] = "\n\n".join(
+                    f"[{d.metadata.get('source','?')}] {d.page_content[:300]}" for d in docs
+                )
+            if json_path:
+                expander_data["📄 File JSON đang đọc"] = json_path
 
         else:
+            uploaded_source = st.session_state.get("uploaded_source_name", "")
             with st.spinner("Đang phân tích hành vi thực tế trên Đồ thị Log (Neo4j)..."):
-                cypher_query = generate_cypher_query(user_query)
-                graph_raw = query_graph_db(cypher_query)
+                cypher_query = generate_cypher_query(user_query, uploaded_source=uploaded_source)
+                graph_raw = query_graph_db(cypher_query, uploaded_source=uploaded_source)
                 graph_context = "\n".join(graph_raw) if graph_raw else "Không tìm thấy vết log tương ứng trên đồ thị."
 
                 expander_data["💻 Câu lệnh Cypher được sinh tự động"] = cypher_query
@@ -375,8 +465,8 @@ if user_query := st.chat_input("Nhập câu hỏi phân tích bảo mật tại 
                     vector_context = vector_results
 
             with st.spinner("Gemini đang tổng hợp câu trả lời..."):
-                final_prompt_template = """Bạn là một Chuyên gia An toàn thông tin.
-                Hãy dựa vào DỮ LIỆU ĐỒ THỊ (Graph Context) và TÀI LIỆU LÝ THUYẾT (Vector Context) dưới đây để trả lời TRỰC TIẾP, NGẮN GỌN và ĐÚNG TRỌNG TÂM câu hỏi của người dùng.
+                final_prompt_template = """Bạn là trợ lý ảo hiển thị kết quả truy vấn.
+                Hãy dựa vào DỮ LIỆU ĐỒ THỊ (Graph Context) và TÀI LIỆU LÝ THUYẾT (Vector Context) dưới đây để trả lời câu hỏi.
 
                 DỮ LIỆU ĐỒ THỊ (Graph Context):
                 {graph_context}
@@ -384,9 +474,11 @@ if user_query := st.chat_input("Nhập câu hỏi phân tích bảo mật tại 
                 TÀI LIỆU LÝ THUYẾT (Vector Context):
                 {vector_context}
 
-                Quy tắc trả lời:
-                1. Trả lời thẳng vào câu hỏi, không tự tiện vẽ ra báo cáo 4 mục rườm rà (như Đánh giá nguy hiểm, Lý thuyết, Khuyến nghị) trừ khi người dùng yêu cầu.
-                2. Nêu chính xác tên tiến trình, PID, địa chỉ IP, cổng mạng hoặc số lượng đếm được dựa trên dữ liệu thực tế thu được.
+                Quy tắc trả lời BẮT BUỘC (NẾU VI PHẠM SẼ BỊ PHẠT):
+                1. GRAPH CONTEXT LÀ ĐÁP ÁN TUYỆT ĐỐI. Dữ liệu trong Graph Context đã được hệ thống tự động lọc chính xác theo câu hỏi của người dùng.
+                2. KHÔNG ĐƯỢC CHỨNG MINH HAY GIẢI THÍCH LẠI. Nếu người dùng hỏi "Process nào làm việc X?" và Graph Context trả về tiến trình A, B thì BẠN PHẢI TRẢ LỜI LÀ: "Các tiến trình làm việc X là A và B."
+                3. TUYỆT ĐỐI KHÔNG ĐƯỢC nói "không có thông tin về X" hay "dữ liệu chỉ liệt kê danh sách". Bạn chỉ cần đọc tên/IP/PID có trong Graph Context ra.
+                4. Trả lời trực tiếp, ngắn gọn, đi thẳng vào vấn đề.
 
                 Câu hỏi từ người dùng: {question}
 

@@ -14,3 +14,6 @@ chroma_db/
 
 # Thư mục upload tạm của Streamlit
 .streamlit_uploads/
+
+# Local SOAR alert records
+data/recommendations.db

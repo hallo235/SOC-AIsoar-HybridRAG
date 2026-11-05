@@ -1,0 +1,97 @@
+playbook_id: "WAF-001"
+name: "SQL Injection Incident Triage & Advisory Defense"
+purpose: "Phân tích, đánh giá và đề xuất biện pháp ứng phó khi WAF phát hiện các mẫu tấn công tiêm mã SQL (SQLi)."
+severity: "CRITICAL"
+
+trigger_conditions:
+  rule_ids: ["100201", "31103", "942100", "942110", "942120"]
+  keywords: ["sqli", "sql injection", "union select", "select * from", "order by", "information_schema"]
+  regex_patterns:
+    - "(?i)(union\\s+select|select\\s+.*\\s+from|order\\s+by\\s+\\d+|information_schema)"
+    - "(?i)('\\s*or\\s*'1'='1|'\\s*or\\s*1=1|--\\s*$|/\\*.*\\*/)"
+    - "(?i)(benchmark\\s*\\(|sleep\\s*\\(|waitfor\\s+delay)"
+
+required_alert_fields:
+  - "alert_id"
+  - "timestamp"
+  - "rule_id"
+  - "src_ip"
+  - "url_path"
+  - "http_method"
+
+detection_logic:
+  description: "Phát hiện payload SQL injection thông qua query string, request body hoặc headers. Đối chiếu mã phản hồi HTTP."
+  criticality_factors:
+    - "HTTP Status = 200 (Yêu cầu có thể đã vượt qua WAF đến ứng dụng đích)"
+    - "Payload chứa từ khóa trích xuất dữ liệu: UNION SELECT, database(), user()"
+    - "Dấu hiệu Time-based injection: SLEEP(5), BENCHMARK()"
+
+analysis_steps:
+  - step_id: "S1"
+    name: "Xác thực WAF Rule Match"
+    action: "Kiểm tra rule ID và dữ liệu khớp trong trường full_log hoặc modsec_msg."
+  - step_id: "S2"
+    name: "Đối chiếu mã phản hồi HTTP"
+    action: "Kiểm tra http_status: nếu là 403 (WAF đã chặn), nếu là 200 (cần kiểm tra application log xem có rò rỉ dữ liệu)."
+  - step_id: "S3"
+    name: "Truy vấn Graph RAG"
+    action: "Kiểm tra IP nguồn có kết nối bất thường nào đến Database port (1433, 3306, 5432) hoặc các event liên quan trong đồ thị."
+  - step_id: "S4"
+    name: "Đánh giá mức độ khai thác thành công"
+    action: "Xác định xem payload chỉ là quét tự động hay đã trích xuất được bảng/cột cơ sở dữ liệu."
+
+evidence_requirements:
+  - "IP nguồn tấn công (data.srcip)"
+  - "Request URI và Parameter chứa payload (data.url)"
+  - "Chi tiết chữ ký ModSecurity (data.modsec_id, data.modsec_msg)"
+  - "Trạng thái xử lý của WAF (Access denied 403 vs 200 OK)"
+  - "Graph RAG context về Host và Database Process liên quan"
+
+false_positive_checks:
+  - "Tham số tìm kiếm hợp lệ chứa dấu nháy đơn hoặc từ khóa trùng tên cột (ví dụ: 'O'Reilly', 'select_all')"
+  - "Công cụ kiểm thử tải nội bộ hoặc scan đã được phê duyệt"
+  - "Địa chỉ IP nguồn thuộc dải quản trị nội bộ hoặc CDN Proxy"
+
+mitre_attack:
+  tactic: "Initial Access"
+  tactic_id: "TA0001"
+  technique: "Exploit Public-Facing Application"
+  technique_id: "T1190"
+  sub_techniques: ["T1059"]
+
+recommended_actions:
+  - action: "BLOCK_IP"
+    target: "src_ip"
+    description: "Đề xuất kiến nghị chặn IP nguồn trên WAF/Firewall trong thời gian 24h."
+    requires_approval: true
+    risk: "LOW"
+  - action: "HARDEN_WAF_RULE"
+    target: "rule_id"
+    description: "Kiến nghị bật chế độ Paranoia Level 2 cho OWASP CRS Rule REQUEST-942-APPLICATION-ATTACK-SQLI."
+    requires_approval: true
+    risk: "LOW"
+  - action: "NOTIFY_DEV_TEAM"
+    target: "url_path"
+    description: "Chuyển thông tin endpoint bị tiêm mã cho đội phát triển ứng dụng áp dụng Parameterized Queries / Prepared Statements."
+    requires_approval: false
+    risk: "LOW"
+
+escalation_conditions:
+  - "HTTP Status = 200 và response body chứa chuỗi lỗi SQL syntax (MySQL, PostgreSQL, MSSQL, Oracle)."
+  - "IP nguồn thực hiện liên tiếp trên 20 request SQLi trong vòng 5 phút (tấn công có chủ đích)."
+  - "Dữ liệu nhạy cảm nghi vấn bị trích xuất."
+
+verification_steps:
+  - "Xác nhận IP nguồn đã bị chặn ở mức WAF/Gateway."
+  - "Kiểm tra endpoint không còn phản hồi mã 200 đối với payload tương tự."
+  - "Đánh giá audit log của Database Server để kiểm tra truy vấn độc hại."
+
+closure_criteria:
+  - "IP nguồn đã được đưa vào danh sách kiểm soát hoặc chặn."
+  - "Không còn request SQLi nào từ nguồn này trong 2 giờ liên tiếp."
+  - "Hồ sơ sự cố (SOC Case) đã được Analyst ghi nhận kết luận và cập nhật audit trail."
+
+audit_requirements:
+  - "Ghi nhận mã hash SHA-256 của alert gốc."
+  - "Lưu vết toàn bộ quyết định phê duyệt (Analyst ID, Timestamp, Action)."
+  - "Lưu lại log kiểm toán vào bảng SQLite recommendations."
