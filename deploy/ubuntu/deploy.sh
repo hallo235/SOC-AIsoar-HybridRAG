@@ -47,8 +47,8 @@ current_tls() { [ -f "${NGINX_SITE}" ] && awk -v k="$1" '$1 == k { sub(/;$/, "",
 TLS_CERT="$(env_val SOAR_TLS_CERT)"; TLS_CERT="${TLS_CERT:-$(current_tls ssl_certificate)}"
 TLS_KEY="$(env_val SOAR_TLS_KEY)";   TLS_KEY="${TLS_KEY:-$(current_tls ssl_certificate_key)}"
 cp "${APP_DIR}/deploy/ubuntu/nginx-soar.conf" "${RENDERED_NGINX}"
-[ -n "${TLS_CERT}" ] && sed -i -E "s#^(\s*ssl_certificate)\s+[^;]+;# ${TLS_CERT};#" "${RENDERED_NGINX}"
-[ -n "${TLS_KEY}" ]  && sed -i -E "s#^(\s*ssl_certificate_key)\s+[^;]+;# ${TLS_KEY};#" "${RENDERED_NGINX}"
+[ -n "${TLS_CERT}" ] && sed -i -E "s#^(\s*ssl_certificate)\s+[^;]+;#\1 ${TLS_CERT};#" "${RENDERED_NGINX}"
+[ -n "${TLS_KEY}" ]  && sed -i -E "s#^(\s*ssl_certificate_key)\s+[^;]+;#\1 ${TLS_KEY};#" "${RENDERED_NGINX}"
 echo "TLS certificate for nginx: $(awk '$1 == "ssl_certificate" { print $2; exit }' "${RENDERED_NGINX}")"
 require_tls_files "${RENDERED_NGINX}" || exit 1
 
