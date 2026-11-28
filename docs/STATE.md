@@ -51,6 +51,7 @@ The single failure is pre-existing and unrelated: `test_mission4d_live_intellige
 `SOAR_POSTGRES_INTEGRATION_TESTS`, 2 real-Wazuh tests (BLOCKED).
 
 ## 6. Production and infrastructure
+- **2026-11-28 14:13–14:19 UTC — Wazuh → SOAR realtime path VERIFIED (owner + partner, live infrastructure):** tailnet (via DERP) + TCP 443 + TLS against the lab CA (`Verify return code: 0`) + token/HMAC (`202 Accepted`) → durable queue → worker → one recommendation per Wazuh event id (37 at 14:13–14:15, 107 in the console at 14:19; SQLi T1190, XSS T1059, scanner T1595; < 1 s receive→recommendation) → console over WebSocket (`REALTIME`). **LIVE confirmed ~14:30 UTC:** after the partner switched the sender to `source_mode=live`, 90 live queue rows → 90 live recommendations (1:1); console badge `WAZUH: RECEIVING` (evidence-based, UI-06) and `REALTIME`. Open: rotate the webhook key (exposed in a chat).
 - **2026-11-28 staging deploy VERIFIED (owner-run):** release `64cf494f0057` (`VERSION.json`) on `/opt/soc-aisoar`; `soar_db` at `d3f5a7b9c1e2`; liveness/readiness 200; HTTPS 303 to login; `soar-api`/`soar-worker` active; backup `soar_db_backup_20261128_093746Z.sql.gz` restore-tested. Wazuh push/pull still BLOCKED (W-01/W-02); demo-password rotation (A-04) still open.
 | Item | Status |
 |---|---|

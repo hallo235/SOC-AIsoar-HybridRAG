@@ -208,3 +208,22 @@ Committing these is part of A-01 (owner decision).
   `deploy.sh`'s single liveness probe 2 s after restart (API needs ~4 s) — fixed to poll up to 90 s (commit 15).
   Left on the VM by design: `/opt/releases/*`, `/opt/soc-aisoar-code-pre-20261128T093738Z.tgz`, `.env.bak.*`, scratch
   DB `soar_restore_check_20261128t093738z` (owner may drop it). Next: A-04 rotation, push permission, W-01/W-02.
+- **Pushed 2026-11-28:** `origin/release/2026-11-28-baseline` = `9d5faa4230fc9d2f569a09df7bcf1037b18e42c4` (ls-remote
+  verified; gitleaks on `origin/main..tip` clean). `main` is unchanged — merge via PR after review. Work should now
+  continue on the release branch (the local `docs/documentation-consolidation` branch keeps the 18 unpushed commits
+  that contain tailnet identifiers; never push it).
+- **Realtime integration session 2026-11-28 (owner-run commands, read-only diagnosis first):** root causes fixed in order —
+  wazuh01 offline (lab powered off) → nginx served the old self-signed cert because `deploy.sh` overwrote the site config
+  (restored to the lab-CA leaf; `deploy.sh` now keeps `SOAR_TLS_CERT/KEY`, commits `2abbbb0`/`57a8ec8`) → 401 because the
+  webhook key was regenerated at deploy (SOAR now uses the sender's key, fp `6517b3e0ccf1`; the partner also corrected the
+  sender's auth headers) → console WebSocket closed for proxied clients (fixed `952a653`, hot-patched on the VM, file sha256
+  `d48fb00f…`). Evidence: `soar_ingest_queue` rows PROCESSED with one `rec-<wazuh event id>` each; console 107 alerts, REALTIME.
+- **Open:** sender label `simulation` (partner decides); rotate the webhook key (exposed in chat); sender retries on 401
+  (should not); webhook rejection reasons are logged at INFO and not visible in journald; console alert-id column
+  truncates ids (`rec-1795875339.1`); retry/DLQ and failure-injection tests not run on live infrastructure; the 132 old
+  alerts lost on 2026-11-27 (pre-fix) are still in `soar_ingest_queue` and can be replayed with approval.
+- **Live label confirmed:** partner sender now sends `{"source":"wazuh","source_mode":"live","alert":{…}}` signed over the
+  exact bytes; 15-minute window: queue `live=90`, recommendations `live 90` (plus 106 earlier `simulation`). Header badge
+  fixed to read `/api/v1/integrations/health` (commit `db01b9f`, hot-patched `soc1.html` sha256 `07ab1efa…`).
+  Next: webhook key rotation (both sides, no key in chat/history); L1 dashboard counters show 0 while the queue has
+  hundreds of NEW alerts (display bug); sender should not retry on 401.
