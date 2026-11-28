@@ -37,7 +37,20 @@ require_tls_files() {
     fi
 }
 # <<< tls-preflight
-require_tls_files "${APP_DIR}/deploy/ubuntu/nginx-soar.conf" || exit 1
+# TLS-02 (2026-11-28): the repo template points at /etc/letsencrypt/live/soc/. A deploy must NEVER silently swap
+# the certificate a Wazuh sender trusts: use SOAR_TLS_CERT/SOAR_TLS_KEY from .env, else keep the paths of the site
+# config already installed, else the template default. The rendered config is what gets checked and installed.
+NGINX_SITE=/etc/nginx/sites-available/soar.conf
+RENDERED_NGINX=$(mktemp /tmp/soar-nginx.XXXXXX.conf)
+env_val() { grep -E "^$1=" "${ENV_FILE}" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
+current_tls() { [ -f "${NGINX_SITE}" ] && awk -v k="$1" '$1 == k { sub(/;$/, "", $2); print $2; exit }' "${NGINX_SITE}" || true; }
+TLS_CERT="$(env_val SOAR_TLS_CERT)"; TLS_CERT="${TLS_CERT:-$(current_tls ssl_certificate)}"
+TLS_KEY="$(env_val SOAR_TLS_KEY)";   TLS_KEY="${TLS_KEY:-$(current_tls ssl_certificate_key)}"
+cp "${APP_DIR}/deploy/ubuntu/nginx-soar.conf" "${RENDERED_NGINX}"
+[ -n "${TLS_CERT}" ] && sed -i -E "s#^(\s*ssl_certificate)\s+[^;]+;# ${TLS_CERT};#" "${RENDERED_NGINX}"
+[ -n "${TLS_KEY}" ]  && sed -i -E "s#^(\s*ssl_certificate_key)\s+[^;]+;# ${TLS_KEY};#" "${RENDERED_NGINX}"
+echo "TLS certificate for nginx: $(awk '$1 == "ssl_certificate" { print $2; exit }' "${RENDERED_NGINX}")"
+require_tls_files "${RENDERED_NGINX}" || exit 1
 
 # 2. Ensure application user and directories
 echo "[2/7] Verifying service user and permissions..."
@@ -113,10 +126,17 @@ systemctl restart soar-api.service soar-worker.service
 
 # 7. Configure Nginx reverse proxy
 echo "[7/7] Configuring Nginx..."
-cp "${APP_DIR}/deploy/ubuntu/nginx-soar.conf" /etc/nginx/sites-available/soar.conf
-ln -sf /etc/nginx/sites-available/soar.conf /etc/nginx/sites-enabled/
-nginx -t
+NGINX_BACKUP=""
+if [ -f "${NGINX_SITE}" ]; then NGINX_BACKUP="${NGINX_SITE}.bak.$(date -u +%Y%m%dT%H%M%SZ)"; cp -p "${NGINX_SITE}" "${NGINX_BACKUP}"; fi
+cp "${RENDERED_NGINX}" "${NGINX_SITE}"
+ln -sf "${NGINX_SITE}" /etc/nginx/sites-enabled/
+if ! nginx -t; then
+    echo "nginx -t failed — restoring the previous site config (${NGINX_BACKUP:-none})"
+    [ -n "${NGINX_BACKUP}" ] && cp -p "${NGINX_BACKUP}" "${NGINX_SITE}"
+    exit 1
+fi
 systemctl reload nginx
+rm -f "${RENDERED_NGINX}"
 
 echo "=========================================================="
 echo " Deployment Successfully Finished! Verifying health..."
