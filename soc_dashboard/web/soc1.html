@@ -865,6 +865,22 @@
     .ai-usage-note { font-size:10px; color:var(--text-muted); margin-top:10px; }
     .ai-usage-st { font-family:var(--font-mono); font-size:10px; padding:1px 6px; border-radius:3px; border:1px solid; }
     .ai-usage-st.is-ok { color:var(--status-ok); } .ai-usage-st.is-hit { color:#38bdf8; } .ai-usage-st.is-bad { color:var(--status-warn); }
+    /* Command palette (UI-08): Ctrl+K / "/" */
+    .cmdk-backdrop { position:fixed; inset:0; background:rgba(2,6,23,.6); backdrop-filter:blur(2px); z-index:9999; display:flex; justify-content:center; align-items:flex-start; padding-top:12vh; }
+    .cmdk-backdrop[hidden] { display:none; }
+    .cmdk { width:min(680px, 92vw); background:var(--bg-panel, #0f172a); border:1px solid rgba(148,163,184,.25); border-radius:12px; box-shadow:0 24px 60px rgba(0,0,0,.5); overflow:hidden; }
+    .cmdk-input-row { display:flex; align-items:center; gap:10px; padding:12px 14px; border-bottom:1px solid rgba(148,163,184,.15); }
+    .cmdk-input-row input { flex:1; background:transparent; border:0; outline:0; color:var(--text-main); font-size:14px; }
+    .cmdk kbd { font-family:var(--font-mono); font-size:10px; padding:1px 5px; border:1px solid rgba(148,163,184,.35); border-radius:4px; color:var(--text-muted); margin:0 2px; }
+    .cmdk-list { list-style:none; margin:0; padding:6px; max-height:52vh; overflow-y:auto; }
+    .cmdk-group { font-size:10px; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); padding:8px 10px 4px; }
+    .cmdk-item { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:8px; cursor:pointer; font-size:13px; color:var(--text-main); }
+    .cmdk-item .cmdk-meta { margin-left:auto; font-family:var(--font-mono); font-size:11px; color:var(--text-muted); white-space:nowrap; }
+    .cmdk-item[aria-selected="true"] { background:rgba(56,189,248,.14); outline:1px solid rgba(56,189,248,.35); }
+    .cmdk-item mark { background:transparent; color:#38bdf8; font-weight:700; }
+    .cmdk-empty { padding:18px; text-align:center; color:var(--text-muted); font-size:12px; }
+    .cmdk-foot { display:flex; gap:16px; padding:8px 14px; border-top:1px solid rgba(148,163,184,.15); font-size:11px; color:var(--text-muted); }
+    .alert-id-cell { white-space:nowrap; font-size:11px; }
     /* Incidents & attack chains (COR-01) */
     .inc-layout { display:grid; grid-template-columns:minmax(420px, 1.1fr) minmax(360px, 1fr); gap:14px; margin-top:14px; }
     @media (max-width: 1100px) { .inc-layout { grid-template-columns:1fr; } }
@@ -889,6 +905,19 @@
   </style>
 </head>
 <body>
+<div id="cmdk" class="cmdk-backdrop" hidden>
+  <div class="cmdk" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="cmdk-input-row">
+      <svg class="soc-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/></svg>
+      <input id="cmdk-input" type="text" autocomplete="off" spellcheck="false"
+             placeholder="Search alerts by ID, IP, host, attack, MITRE… or type a page name"
+             role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list">
+      <kbd>Esc</kbd>
+    </div>
+    <ul id="cmdk-list" class="cmdk-list" role="listbox"></ul>
+    <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>Enter</kbd> open</span><span><kbd>Ctrl</kbd>+<kbd>K</kbd> or <kbd>/</kbd> toggle</span></div>
+  </div>
+</div>
 
 <!-- TOPBAR -->
 <header class="soc-topbar">
@@ -2141,7 +2170,7 @@ steps:
         </div>
         <div class="kpi-card">
           <div class="kpi-title">Pending L2 Escalations</div>
-          <div class="kpi-val">0</div>
+          <div class="kpi-val" id="l1-kpi-escalations">0</div>
           <div class="kpi-sub">Awaiting Senior Review</div>
         </div>
       </div>
@@ -2836,11 +2865,14 @@ steps:
   };
 
   function renderMyDashboard() {
-    const assigned = appState.recommendations.filter(r => r.assigned_to || r.owner_label);
-    const unassigned = appState.recommendations.filter(r => !r.assigned_to && !r.owner_label);
-    if ($('l1-kpi-assigned')) $('l1-kpi-assigned').textContent = assigned.length;
-    if ($('l1-kpi-unassigned')) $('l1-kpi-unassigned').textContent = unassigned.length;
-    if ($('l1-kpi-cases')) $('l1-kpi-cases').textContent = appState.recommendations.length;
+    // UI-07: whole-table counts from /api/v1/overview/metrics (SQL GROUP BY), not the loaded page.
+    const m = appState.metrics || {};
+    const sc = m.status_counts || {};
+    const set = (id, v) => { const el = $(id); if (el) el.textContent = (v == null ? '—' : Number(v).toLocaleString('en-US')); };
+    set('l1-kpi-assigned', sc.ACKNOWLEDGED);
+    set('l1-kpi-unassigned', sc.NEW);
+    set('l1-kpi-cases', sc.IN_REVIEW);
+    set('l1-kpi-escalations', m.pending_approvals);
   }
 
   /* THEME TOGGLE */
@@ -2901,7 +2933,7 @@ steps:
 
     try {
       // 4N.32: bản summary (~vài KB/bản ghi thay vì ~78 KB); chi tiết tải lười khi mở hồ sơ.
-      const res = await apiFetch('/api/v1/recommendations?view=summary&limit=200');
+      const res = await apiFetch('/api/v1/recommendations?view=summary&limit=500');
       if (!res || !res.ok) return;
       const data = await res.json();
       appState.recommendations = data.recommendations || [];
@@ -2910,6 +2942,7 @@ steps:
       }
       // Bộ đếm dùng tổng thật từ server (trước đây = độ dài trang, bị chặn ở 100).
       const totalAvail = (data.total_available != null) ? data.total_available : appState.recommendations.length;
+      appState.totalAvailable = totalAvail;
       $('nav-count-alerts').textContent = totalAvail;
       $('nav-count-cases').textContent = totalAvail;
 
@@ -2917,6 +2950,7 @@ steps:
       renderQueueTable();
       renderInvestigationWorkspace();
       renderCasesView();
+      renderMyDashboard();
     } catch(err) {
       console.error("Error loading recommendations:", err);
     }
@@ -2952,6 +2986,7 @@ steps:
       if (!res || !res.ok) return;
       const m = await res.json();
       $('kpi-active-alerts').textContent = m.active_alerts;
+      appState.metrics = m;
       $('kpi-crit-count').textContent = `${m.severity_counts.CRITICAL || 0} CRIT`;
       $('kpi-high-count').textContent = `${m.severity_counts.HIGH || 0} HIGH`;
       $('kpi-mtta').textContent = (m.mtta != null) ? m.mtta : '— (chưa đo)';
@@ -2969,7 +3004,7 @@ steps:
         tbody.innerHTML = critHigh.map(r => `
           <tr onclick="selectAndInvestigate(${jsArg(r.recommendation_id)})">
             <td><span class="badge-sev ${r.severity}">${esc(r.severity)}</span></td>
-            <td><code>${esc(r.recommendation_id.substring(0, 16))}</code></td>
+            <td><code class="alert-id-cell" title="${esc(r.recommendation_id)}">${esc(r.recommendation_id)}</code></td>
             <td>${esc(r.host || 'ecommerce-prod')}</td>
             <td><strong style="color:var(--sev-critical);font-family:var(--font-mono);">${esc(r.source_ip || r.target || '–')}</strong></td>
             <td>${esc(r.attack_type || 'generic')}</td>
@@ -3011,7 +3046,10 @@ steps:
       );
     }
 
-    $('queue-count-label').textContent = `${list.length} of ${appState.recommendations.length} alerts`;
+    const total = appState.totalAvailable || appState.recommendations.length;
+    $('queue-count-label').textContent = total > appState.recommendations.length
+      ? `${list.length} shown · ${appState.recommendations.length} most recent of ${total}`
+      : `${list.length} of ${total} alerts`;
     const tbody = $('queue-tbody');
     if (!list.length) {
       tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:40px;color:var(--text-muted);">No alerts match the active filters.</td></tr>`;
@@ -3025,7 +3063,7 @@ steps:
       return `
         <tr class="${r.recommendation_id === appState.selectedRecId ? 'selected' : ''}" onclick="selectAndInvestigate(${jsArg(r.recommendation_id)})">
           <td><span class="badge-sev ${r.severity}">${esc(r.severity)}</span></td>
-          <td><code>${esc(r.recommendation_id.substring(0, 16))}</code></td>
+          <td><code class="alert-id-cell" title="${esc(r.recommendation_id)}">${esc(r.recommendation_id)}</code></td>
           <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">${fmtTs(r.timestamp)}</td>
           <td>${esc(r.host || 'unknown')}</td>
           <td><strong style="color:var(--sev-critical);font-family:var(--font-mono);">${esc(r.source_ip || r.target || '–')}</strong></td>
@@ -3795,6 +3833,91 @@ steps:
   if (aiUsageDays) aiUsageDays.addEventListener('change', loadAiUsage);
   const aiUsageRefresh = $('btn-refresh-ai-usage');
   if (aiUsageRefresh) aiUsageRefresh.addEventListener('click', loadAiUsage);
+  /* UI-08: command palette — fuzzy search over loaded alerts (ID, IP, host, attack, MITRE, rule) and pages.
+     Pure client side over data the user can already see; every value is escaped. */
+  const cmdk = { el: $('cmdk'), input: $('cmdk-input'), list: $('cmdk-list'), items: [], idx: 0 };
+  function cmdkScore(hay, q) {
+    hay = String(hay || '').toLowerCase();
+    if (!q) return 0;
+    const i = hay.indexOf(q);
+    if (i === 0) return 100; if (i > 0) return 60 - Math.min(i, 40);
+    let pos = 0;                                  // subsequence match ("sqli" -> "sql injection")
+    for (const ch of q) { pos = hay.indexOf(ch, pos); if (pos < 0) return -1; pos++; }
+    return 10;
+  }
+  function cmdkHighlight(text, q) {
+    const t = String(text || ''); const i = q ? t.toLowerCase().indexOf(q) : -1;
+    if (i < 0) return esc(t);
+    return esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length));
+  }
+  function cmdkPages() {
+    return Array.from(document.querySelectorAll('.nav-item[data-view]'))
+      .filter((a) => a.offsetParent !== null || a.closest('#main-soc-sidebar'))
+      .map((a) => ({ kind: 'page', view: a.dataset.view, label: (a.textContent || '').trim().replace(/\s+/g, ' ') }))
+      .filter((p, i, arr) => p.label && arr.findIndex((x) => x.view === p.view) === i);
+  }
+  function cmdkRender() {
+    const q = cmdk.input.value.trim().toLowerCase();
+    const pages = cmdkPages().map((p) => ({ ...p, score: q ? cmdkScore(p.label, q) : 1 })).filter((p) => p.score >= 0);
+    const alerts = q ? (appState.recommendations || []).map((r) => {
+      const fields = [r.recommendation_id, r.alert_id, r.source_ip, r.target, r.host, r.attack_type, r.rule_id,
+                      (r.mitre_techniques || []).join(' '), r.severity, r.status];
+      const score = Math.max(...fields.map((f) => cmdkScore(f, q)));
+      return { kind: 'alert', rec: r, score };
+    }).filter((a) => a.score >= 0).sort((a, b) => b.score - a.score).slice(0, 30) : [];
+    pages.sort((a, b) => b.score - a.score);
+    cmdk.items = [...alerts, ...pages.slice(0, q ? 6 : 12)];
+    cmdk.idx = Math.min(cmdk.idx, Math.max(0, cmdk.items.length - 1));
+    if (!cmdk.items.length) { cmdk.list.innerHTML = `<li class="cmdk-empty">No match in the ${(appState.recommendations || []).length} loaded alerts or pages.</li>`; return; }
+    let html = ''; let group = '';
+    cmdk.items.forEach((it, i) => {
+      const g = it.kind === 'alert' ? `Alerts (${alerts.length}${alerts.length === 30 ? '+' : ''})` : 'Go to';
+      if (g !== group) { html += `<li class="cmdk-group" role="presentation">${esc(g)}</li>`; group = g; }
+      const sel = i === cmdk.idx ? 'true' : 'false';
+      if (it.kind === 'alert') {
+        const r = it.rec;
+        html += `<li class="cmdk-item" role="option" id="cmdk-opt-${i}" aria-selected="${sel}" data-i="${i}">`
+          + `<span class="badge-sev ${esc(r.severity)}">${esc(r.severity)}</span>`
+          + `<span>${cmdkHighlight(r.attack_type || 'alert', q)} · ${cmdkHighlight(r.source_ip || r.target || '–', q)} → ${cmdkHighlight(r.host || '?', q)}</span>`
+          + `<span class="cmdk-meta">${cmdkHighlight(r.recommendation_id, q)}</span></li>`;
+      } else {
+        html += `<li class="cmdk-item" role="option" id="cmdk-opt-${i}" aria-selected="${sel}" data-i="${i}">`
+          + `<span>${cmdkHighlight(it.label, q)}</span><span class="cmdk-meta">page</span></li>`;
+      }
+    });
+    cmdk.list.innerHTML = html;
+    cmdk.input.setAttribute('aria-activedescendant', `cmdk-opt-${cmdk.idx}`);
+    const cur = $(`cmdk-opt-${cmdk.idx}`); if (cur) cur.scrollIntoView({ block: 'nearest' });
+  }
+  function cmdkOpen(prefill) {
+    if (!cmdk.el) return;
+    cmdk.el.hidden = false; cmdk.idx = 0;
+    cmdk.input.value = prefill || ''; cmdkRender(); cmdk.input.focus();
+  }
+  function cmdkClose() { if (cmdk.el) cmdk.el.hidden = true; }
+  function cmdkChoose(i) {
+    const it = cmdk.items[i]; if (!it) return;
+    cmdkClose();
+    if (it.kind === 'alert') selectAndInvestigate(it.rec.recommendation_id);
+    else switchView(it.view);
+  }
+  if (cmdk.el) {
+    cmdk.input.addEventListener('input', () => { cmdk.idx = 0; cmdkRender(); });
+    cmdk.input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); cmdk.idx = Math.min(cmdk.idx + 1, cmdk.items.length - 1); cmdkRender(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); cmdk.idx = Math.max(cmdk.idx - 1, 0); cmdkRender(); }
+      else if (e.key === 'Enter') { e.preventDefault(); cmdkChoose(cmdk.idx); }
+      else if (e.key === 'Escape') { e.preventDefault(); cmdkClose(); }
+    });
+    cmdk.list.addEventListener('click', (e) => { const li = e.target.closest('.cmdk-item'); if (li) cmdkChoose(Number(li.dataset.i)); });
+    cmdk.el.addEventListener('mousedown', (e) => { if (e.target === cmdk.el) cmdkClose(); });
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); cmdk.el.hidden ? cmdkOpen($('global-search') ? $('global-search').value : '') : cmdkClose(); }
+    }, true);
+    const gs = $('global-search');
+    if (gs) gs.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); cmdkOpen(gs.value); } });
+  }
+
   /* UI-06: header Wazuh badge from evidence (/api/v1/integrations/health), never a static claim. */
   async function refreshWazuhBadge() {
     const label = $('wazuh-status-label');
@@ -4218,8 +4341,7 @@ steps:
       if (sidebar) sidebar.classList.toggle('collapsed');
     } else if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
       e.preventDefault();
-      const search = $('global-search');
-      if (search) search.focus();
+      if (typeof cmdkOpen === 'function') cmdkOpen(''); else { const search = $('global-search'); if (search) search.focus(); }
     } else if (e.key === 'Escape') {
       closeSocModal();
     }

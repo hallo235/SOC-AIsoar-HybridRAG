@@ -390,5 +390,10 @@ def correlation_id_from(headers: Any) -> Optional[str]:
 
 
 def log_event(**fields: Any) -> None:
-    """Metadata only — never the payload. Mọi giá trị qua safe_log_value (event_id do client cung cấp)."""
-    logger.info("webhook %s", " ".join(f"{k}={safe_log_value(v)}" for k, v in fields.items() if v is not None))
+    """Metadata only — never the payload. Mọi giá trị qua safe_log_value (event_id do client cung cấp).
+    OBS-01: rejections (status >= 400) are WARNING — under uvicorn only WARNING+ of app loggers reaches journald, so the
+    INFO line made a 401 undiagnosable on the server (2026-11-28 Wazuh integration)."""
+    msg = " ".join(f"{k}={safe_log_value(v)}" for k, v in fields.items() if v is not None)
+    status = fields.get("status")
+    level = logging.WARNING if isinstance(status, int) and status >= 400 else logging.INFO
+    logger.log(level, "webhook %s", msg)

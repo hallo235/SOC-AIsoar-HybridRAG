@@ -224,6 +224,18 @@ def cmd_reset_password(args):
         print(f"[+] Đã đặt lại mật khẩu cho '{user.username}' (mọi phiên đã bị thu hồi).")
 
 
+def cmd_set_roles(args):
+    """Thay toàn bộ vai trò của một tài khoản (ví dụ SENIOR_SOC_ANALYST cho người duyệt Four-Eyes)."""
+    roles = [r.strip().upper() for r in args.roles.split(",") if r.strip()]
+    with get_iam_db() as db:
+        user = _user_by_name(db, args.username)
+        success, err = RBACService.assign_roles_to_user(db, user.id, roles)
+        if not success:
+            print(f"[-] {err}", file=sys.stderr)
+            sys.exit(1)
+        print(f"[+] '{user.username}' roles -> {roles}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="SOC-AI-SOAR IAM Management CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -263,6 +275,10 @@ def main():
     rp.add_argument("--username", required=True, help="Tên đăng nhập")
     rp.add_argument("--no-force-change", action="store_true", help="Không buộc đổi mật khẩu ở lần đăng nhập sau")
 
+    sr = subparsers.add_parser("set-roles", help="Thay vai trò của tài khoản (phân tách dấu phẩy)")
+    sr.add_argument("--username", required=True)
+    sr.add_argument("--roles", required=True, help="Ví dụ: SENIOR_SOC_ANALYST")
+
     # list-users
     subparsers.add_parser("list-users", help="Liệt kê danh sách người dùng")
 
@@ -283,6 +299,7 @@ def main():
         "disable-user": lambda a: cmd_set_status(a, "DISABLED"),
         "enable-user": lambda a: cmd_set_status(a, "ACTIVE"),
         "reset-password": cmd_reset_password,
+        "set-roles": cmd_set_roles,
         "create-admin": cmd_create_admin,
         "create-user": cmd_create_user,
         "list-users": cmd_list_users,

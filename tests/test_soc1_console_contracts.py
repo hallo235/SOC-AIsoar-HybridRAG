@@ -94,3 +94,31 @@ def test_wazuh_badge_is_evidence_based_not_static():
     assert "async function refreshWazuhBadge" in SCRIPT and "setInterval(refreshWazuhBadge" in SCRIPT
     block = SCRIPT[SCRIPT.index("async function refreshWazuhBadge"):SCRIPT.index("setInterval(refreshWazuhBadge")]
     assert "/api/v1/integrations/health" in block and "RECEIVING" in block
+
+
+def test_l1_kpis_come_from_server_metrics_and_rerender_after_load():
+    """UI-07: the L1 KPI cards were only rendered before data arrived (always 0) and 'Open Cases' counted every alert."""
+    block = SCRIPT[SCRIPT.index("function renderMyDashboard"):SCRIPT.index("/* THEME TOGGLE */")]
+    assert "appState.metrics" in block and "sc.NEW" in block and "m.pending_approvals" in block
+    assert "renderCasesView();\r\n      renderMyDashboard();" in SCRIPT or "renderCasesView();\n      renderMyDashboard();" in SCRIPT
+    assert 'id="l1-kpi-escalations"' in HTML
+
+
+def test_queue_shows_full_ids_and_honest_window():
+    assert "recommendation_id.substring(0, 16)" not in SCRIPT
+    assert "limit=500" in SCRIPT and "most recent of" in SCRIPT
+
+
+def test_command_palette_wired_and_escaped():
+    """UI-08: Ctrl+K / '/' palette; alert fields are attacker-controlled, so every rendered value goes through esc()."""
+    assert 'id="cmdk"' in HTML and 'role="listbox"' in HTML
+    block = SCRIPT[SCRIPT.index("const cmdk = {"):SCRIPT.index("/* UI-06")]
+    assert "e.key.toLowerCase() === 'k'" in block and "ArrowDown" in block and "Escape" in block
+    hl = block[block.index("function cmdkHighlight"):block.index("function cmdkPages")]
+    assert hl.count("esc(") == 4 and "innerHTML" not in hl
+    assert "selectAndInvestigate(it.rec.recommendation_id)" in block
+
+
+def test_command_palette_markup_precedes_the_script():
+    """Found in a real browser: markup placed after the inline script made $('cmdk') null, so Ctrl+K did nothing."""
+    assert HTML.index('id="cmdk"') < HTML.index("const cmdk = {")
