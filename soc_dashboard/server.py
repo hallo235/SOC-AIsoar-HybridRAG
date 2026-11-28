@@ -825,7 +825,11 @@ class DashboardService:
             is_local = client == "testclient" or __import__("ipaddress").ip_address(client).is_loopback
         except ValueError:
             is_local = False
-        if not is_local:
+        # UI-05: behind Nginx with --proxy-headers the client is the browser's real IP, so a loopback-only rule closed
+        # every console WebSocket (1008 -> "RECONNECTING") while HTTP worked. Same rule as HTTP (_client_is_local):
+        # remote peers only with SOC_ALLOW_REMOTE=true, and then a valid session token is always required.
+        remote_allowed = os.getenv("SOC_ALLOW_REMOTE", "false").lower() in ("true", "1", "yes")
+        if not is_local and not remote_allowed:
             await websocket.close(code=1008)
             return
 
@@ -840,7 +844,7 @@ class DashboardService:
             if auth_header.lower().startswith("bearer "):
                 raw_token = auth_header[7:].strip()
 
-        if raw_token or is_iam_strict():
+        if raw_token or is_iam_strict() or not is_local:
             if not raw_token:
                 await websocket.close(code=1008)
                 return
