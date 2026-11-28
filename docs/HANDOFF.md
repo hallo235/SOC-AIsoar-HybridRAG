@@ -1,0 +1,181 @@
+# HANDOFF — cross-session / cross-agent continuity
+
+**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-11-27 by the lead agent (Claude Opus 5.5)
+**Handoff status:** D-01 documentation consolidation — DONE pending owner review (TASKS status `REVIEW`); validation in §6;
+next agent continues with the "Exact next action" (§7). A handoff is navigation, not proof: re-check git state and files.
+
+## 1. Context
+| Item | Value |
+|---|---|
+| Previous role | lead agent / documentation architect (Mission 4N.41) |
+| Current task | D-01 in [TASKS.md](TASKS.md) |
+| Branch | `docs/documentation-consolidation` (created from `feature/wazuh-live-integration` @ `274bd76`) |
+| Commit | `0c385b7` docs consolidation (+ a follow-up commit that only records this SHA) on top of `274bd76`; `main` = `af33651`; nothing pushed |
+| Working tree | ~290 pre-existing uncommitted paths from earlier missions (baseline list in the session scratchpad; regenerate with `git status -s`) plus the items in §3 |
+
+## 2. What was done
+1. Inventory of 882 Markdown files. 1,006 files were moved in total (Markdown plus evidence JSON/PNG/TXT next to them):
+   89 tracked (moved with `git mv`) + 917 untracked.
+2. Archive: every file under `docs/` except `docs/infrastructure/tailscale/` (read by `scripts/tailscale/*` and
+   `tests/test_mission4n39_tailscale_package.py`), plus `reports/technical_audit/`, moved to `docs/archive/<original path>`;
+   `docs/archive/MANIFEST.csv` maps old → new; tracked files moved with `git mv`. 554 relative links rewritten;
+   unresolved links before = after = 124 (all pre-existing, inside archived files).
+3. New canonical set: `CLAUDE.md`, `AGENTS.md` (pointer keeping §2.x anchors; old v2.2.0 archived locally, untracked
+   because it names infrastructure hosts), `docs/PROJECT.md`, `STATE.md`, `TASKS.md`, this file,
+   `docs/architecture/{ARCHITECTURE,DATA_FLOW}.md`, `docs/operations/{RUNBOOK,DEPLOYMENT}.md`,
+   `docs/integrations/WAZUH.md`, `docs/security/SECURITY.md`, `docs/decisions/ADR.md` (28 ADRs merged from three series).
+4. Agents: `.claude/agents/` — backend-api, db-queue, wazuh-integration, hybrid-rag, ai-analyst, soc-frontend, security,
+   qa, reviewer (no agent definitions existed before).
+5. Validators (`scripts/documentation/*.py`) point at the new canonical set; the Gemini check no longer treats the folder
+   name `reports/gemini-model-migration` as a model ID.
+6. Doc-path pointers in code updated (comments/docstrings/`--help` only): `soar/cli.py` epilog → RUNBOOK;
+   `tests/test_hybrid_rag_and_grounding.py`, `soar/hybrid_rag.py`, `soc_ui.py`, `tests/conftest.py` → `docs/archive/…`;
+   `soar/ai_analyst.py` + `soar/prompts/investigation_v3.py` → the 4N.33 evidence folder (the cited report never existed).
+
+## 3. Files changed but deliberately NOT committed (they carry earlier uncommitted work by others)
+`README.md` (doc section and badges rewritten on top of pre-existing edits) · `scripts/documentation/*.py` (untracked) ·
+`soar/hybrid_rag.py`, `soar/ai_analyst.py`, `soc_ui.py`, `tests/conftest.py` (pre-existing modifications) ·
+`soar/prompts/investigation_v3.py` (untracked) · all untracked files under `docs/archive/` (917 files, incl.
+`AGENTS_v2.2.0.md`). Tracked archived docs are committed with their HEAD content; their link rewrites remain unstaged.
+Committing these is part of A-01 (owner decision).
+
+## 5. Known problems and warnings
+- 124 pre-existing broken links inside `docs/archive/` (historical; not fixed on purpose).
+- Old scripts still write into pre-archive paths (TASKS A-11): `scripts/continuous_evaluation.py`,
+  `scripts/capture_mission_4n8*_screenshots.py`, `scripts/verify_real_browser_workflow_trace.py`.
+- `docs/archive/` is mostly untracked: a fresh clone has the canonical docs but not the archive. Back-up tarball of the
+  pre-consolidation tree exists only in the session scratchpad (not durable).
+- **Prohibited:** deleting `docs/archive/`, committing `docs/archive/AGENTS_v2.2.0.md`, pushing, deploying, editing
+  production or the partner lab, disabling TLS verification, removing `tests/conftest.py` guards.
+
+## 6. Final validation run (2026-11-27, actual results)
+| Check | Command | Result |
+|---|---|---|
+| Doc drift validators | `python scripts/documentation/run_all_checks.py` | 4/4 PASS (links, source refs, Gemini IDs, metadata) |
+| Relative links, whole repo (excl. `data/`) | link-resolution script over all `*.md` | 863 files; 124 unresolved = exactly the 124 broken before the move (13 in `reports/academic` build-time figures, 111 in `docs/archive`); 0 in canonical docs |
+| Secrets | `gitleaks dir <path>` for every new/changed doc path + grep for the Neo4j host | no leaks |
+| Test suite | `python -m pytest -rs -q` (no PostgreSQL URL) | 1188 passed, 1 failed (pre-existing vmrun cp1258 test), 27 skipped |
+| Synthetic handoff test | fresh agent with only CLAUDE.md, STATE, HANDOFF, TASKS, WAZUH.md | answered all 8 questions correctly; confidence 4/5; its 12 findings were fixed (empty §6, verified-commit ambiguity, SEC-03 double meaning, W-04→W-01 order, lead vs specialist role, SEC-01 acceptance, file counts, hostname rule) except: commit SHA needs `git log`, scratchpad artefacts are not durable, staging-vs-production identity is an open owner question |
+
+## 7. Exact next action
+1. Owner: review branch `docs/documentation-consolidation` (one docs commit) and decide whether to merge it into
+   `feature/wazuh-live-integration`.
+2. Agent without owner input: **SEC-01** (remove plaintext demo credentials from `soc_dashboard/web/login.html`), owner
+   `soc-frontend`; then **AI-01**.
+3. Owner + partner: W-01/W-02 (Wazuh push to :443 with token; Indexer D1–D4), then W-04 deployment and W-03 live tests.
+
+## 8. References
+[../CLAUDE.md](../CLAUDE.md) · [STATE.md](STATE.md) · [TASKS.md](TASKS.md) · [integrations/WAZUH.md](integrations/WAZUH.md) ·
+[operations/DEPLOYMENT.md](operations/DEPLOYMENT.md) · `docs/archive/MANIFEST.csv`
+
+## 9. Session 2026-11-28 — W-06 (uncommitted, awaiting owner diff review)
+- **Branch/commit unchanged:** `docs/documentation-consolidation` @ `8eacc1f`; nothing committed, pushed or deployed.
+- **Done:** raw Wazuh webhook envelope (ADR-29) and Python-3.10-safe timestamp parsing (ADR-30). New: `soar/ingest_envelope.py`,
+  `soar/timestamps.py`, `tests/test_raw_wazuh_webhook_ingestion.py`, `tests/test_raw_wazuh_webhook_pg.py`,
+  `tests/test_wazuh_timestamp_parsing.py`. Edited: `soc_dashboard/server.py`, `soc_dashboard/webhook_guard.py`,
+  `soar/orchestrator.py`, `soar/ingestion.py`, `soar/schemas.py`, `soar/durable_queue.py`, `soar/persistence/store.py`,
+  `soar/wazuh_indexer/puller.py`, `soar/correlation.py`, `soar/canonical_event.py`, two existing tests (contract updates).
+  Several of these files already carried uncommitted work from earlier missions.
+- **Tests (2026-11-28, pre-commit review):** full suite with isolated PostgreSQL — 1321 passed, 1 failed (vmrun cp1258:
+  environment — the test itself decodes real `vmrun list` output with the cp1258 locale; not a regression), 7 skipped.
+- **Incident:** an ad-hoc probe run outside pytest wrote demo rows (16 queue, 8 alerts/cases/recommendations, 48 case tasks,
+  5 approvals; all `simulation`, none executed) into the developer's LOCAL PostgreSQL from `.env` (loopback, not production).
+  Not cleaned up — owner decides. Rule: run probes only through pytest (conftest isolates the DB).
+- **Next:** owner reviews diff → commit on a feature branch → deploy per DEPLOYMENT.md; confirm Ubuntu `python3 --version`.
+
+## 10. Session 2026-11-28 — W-07 (uncommitted, awaiting owner approval)
+- **M1 fixed:** `soar/ingest_envelope.py:effective_source_mode(..., is_mock=)` — a mock queue record never yields `live`
+  (envelope metadata or alert claim); callers `soar/orchestrator.py`, `soc_dashboard/server.py`. Tests:
+  `tests/test_w07_envelope_trust_boundary.py` (18). Mutation check against the old logic was blocked by the permission
+  classifier — not performed.
+- **Python 3.10 (real CPython 3.10.22 via uv, isolated venv in the session scratchpad):** timestamp tests 77/77; PostgreSQL +
+  timestamp + W-07 suites 144/144; full suite 1315 passed, 2 failed, 30 skipped (no PG URL). New failure on 3.10 only:
+  `test_non_rfc5280_leaf_without_aki_is_rejected` — Python 3.10/OpenSSL 1.1.1 does not enable `VERIFY_X509_STRICT` by
+  default (TASKS W-08).
+- **Python 3.13 full suite with isolated PostgreSQL:** 1339 passed, 1 failed (vmrun cp1258, environment), 7 skipped.
+- **A-01 inventory:** `docs/review/A01_BASELINE_INVENTORY.md`.
+- **New risk (code reading, not executed):** orchestrator `seen_alerts` is filled before persistence; a retry in the same
+  worker process after a post-ingestion failure returns DUPLICATE and the worker marks the item PROCESSED without a
+  recommendation (TASKS Q-01).
+
+## 11. Session 2026-11-28 — Batch 1 of the master directive (uncommitted)
+- **Doc paths:** the directive's `docs/engineering/{PROJECT_STATE,ARCHITECTURE_MAP,DECISIONS}.md` and `docs/deployment/*`
+  map to the canonical `docs/STATE.md`, `docs/architecture/`, `docs/decisions/ADR.md`, `docs/operations/` (ADR-28); no
+  duplicate copies were created.
+- **Done:** Q-01 (`soar/orchestrator.py`: memory dedup only a fast path; store decides), W-08
+  (`soar/wazuh_indexer/client.py`: explicit `VERIFY_X509_STRICT`/`PARTIAL_CHAIN`), SEC-01 (`soc_dashboard/web/login.html`:
+  quick-select removed; pre-edit copy only in the session scratchpad).
+- **Tests:** 3.13 + isolated PG full suite 1343 passed / 1 failed (vmrun, environment) / 7 skipped; Python 3.10.22 targeted
+  196 passed / 1 failed (AKI test: OpenSSL 1.1.1 in the uv build — environment, see W-08).
+- **Next batch (no owner input needed):** AI-01 (live Gemini path through schema validation/budget/cache), W-09 code part
+  (sync path: after durable commit answer 202 `QUEUED_FOR_WORKER` instead of 500 — contract change, ADR first),
+  SEC-02/03/04, then release-from-commit packaging (`git archive <sha>`) for DEPLOYMENT.md.
+- **Blocked on owner:** A-01 baseline commits (nothing is deployable from git before it), commit/push approval, W-01…W-04,
+  A-02…A-04, Phase 1 Ubuntu output (Python + OpenSSL version, worker status, queue/DLQ state).
+
+## 12. Overnight sprint 2026-11-28 (all uncommitted; nothing staged/committed/pushed/deployed)
+- **Done (with tests):** W-08 + ADR-31 (STRICT set, PARTIAL_CHAIN cleared; 3 intermediate-chain tests); SEC-05 (scripts use
+  `scripts/_demo_credentials.py`, archives redacted, hash guard test); SEC-02/03/04 (`iam_guard.py`, `server.py`,
+  `tests/test_sec02_04_auth_hardening.py`); Q-01 extra evidence (restart, barrier race, lease expiry); W-09 code + ADR-32
+  (`tests/test_w09_sync_processing_failure.py`); AI-01 + ADR-33 (`soar/ai_analyst.py`,
+  `tests/test_ai01_direct_client_governance.py`); release builder `scripts/release/build_release.py` (+ tests; gate fails on
+  HEAD until A-01).
+- **Tests:** Python 3.13.2 + isolated PG: 1391 passed / 1 failed (vmrun, environment) / 7 skipped. Python 3.10.22 (uv,
+  OpenSSL 1.1.1w) + isolated PG: 1390 passed / 2 failed (vmrun; AKI test = OpenSSL 1.1.1 limitation) / 7 skipped.
+- **Not started this sprint:** frontend workstream (no frontend build tooling exists: static HTML/JS, verified with
+  `node --check` only for login.html), Neo4j/vector-store audit, RAG evaluation set, AI-02/03/04, RAG-01, observability
+  dashboards, integration health beyond 4N.39/4N.40, `docs/deployment/*` (canonical: `docs/operations/`).
+- **Next:** owner review → A-01 baseline commits → `build_release.py <sha>` → Phase 1 Ubuntu baseline → deploy plan.
+
+## 13. Engineering marathon v2 2026-11-28 (all uncommitted; nothing staged/committed/pushed/deployed/migrated in prod)
+- **Done (with tests):** AI-02/03/04 + ADR-34 (`soar/model_router.py`, `soar/ai_cache.py`, `soar/ai_analyst.py`,
+  `tests/test_ai02_03_04_single_flight_and_degradation.py`); RAG-01 (`soar/hybrid_rag.py`,
+  `tests/test_rag01_evidence_category.py`); AI-05 persisted usage — `soar_ai_usage` model + migration `d3f5a7b9c1e2`,
+  `soar/ai_usage_store.py`, `GET /api/v1/ai/usage` (`soc_dashboard/routes/ai_routes.py`), circuit-breaker status fix in
+  `soar/token_budget.py` (`tests/test_ai_usage_persistence.py`, migration verified on isolated PG 18); PI-01 legacy-prompt
+  delimiter sanitising (`tests/test_prompt_delimiter_injection.py`); UI-01/02/03 + *AI Usage & Cost* view + removal of
+  fabricated hash/version fallbacks in `soc_dashboard/web/soc1.html`, simulator response flags in `soc_dashboard/server.py`
+  (`tests/test_soc1_console_contracts.py`, `node --check`).
+- **Changed existing tests (contract change, ADR-34):** head assertions in `tests/test_release_builder.py` and
+  `tests/test_mission4n40_pg_checkpoints.py` (`c9e2a4f6b8d1` → `d3f5a7b9c1e2`).
+- **Not visually verified:** console changes were checked statically and by `node --check` only (running the app would
+  touch the real local data stores).
+- **Owner decisions:** `soar_ai_usage` retention (proposed 90 days, operator job); migration `d3f5a7b9c1e2` joins the
+  A-01 baseline.
+- **Tests (final, isolated PG 18 `soar_4n40_ephemeral`):** Python 3.13.2 — 1433 passed / 1 failed (`vmrun` cp1258, environment) /
+  7 skipped. Python 3.10.22 (uv, OpenSSL 1.1.1w) — 1432 passed / 2 failed (`vmrun`; AKI test = OpenSSL 1.1.1 limitation) /
+  7 skipped. Docs validators pass; gitleaks on the 21 changed files: no leaks. Two existing assertions updated as
+  intended contract changes: `tests/test_gemini_catalog_remediation.py` (degraded placeholder abstains) and
+  `tests/test_ai01_direct_client_governance.py` (`SUCCESS` status).
+- **Next:** owner review of ADR-34 → A-01 baseline (now incl. `soar/ai_usage_store.py`, migration `d3f5a7b9c1e2`) →
+  `build_release.py <sha>` → Phase 1 Ubuntu baseline. Engineering backlog: transparent factorised risk score, correlation
+  engine review, RAG evaluation set, browser-level check of the console (isolated data dirs), Neo4j/vector audit.
+
+## 14. Product completion & reliability marathon v3 2026-11-28 (all uncommitted; nothing staged/committed/pushed/deployed/migrated in prod)
+- **Branch/HEAD:** `docs/documentation-consolidation` @ `8eacc1f`; 0 staged; Alembic single head `d3f5a7b9c1e2` (no new migration).
+- **Independent review of v2 → fixes (with tests):** AI-06 breaker state machine (`soar/token_budget.py`,
+  `tests/test_ai06_circuit_breaker.py`); AI-05 follow-up — SQL aggregation, UTC day on PostgreSQL, per-call rows gated by
+  `alert.read`, routed-path request id/retries (`soar/ai_usage_store.py`, `soar/ai_analyst.py`,
+  `soc_dashboard/routes/ai_routes.py`); SEC-06 cache invalidation needs `system.configure`; PI-02 data-path injection
+  hardening (`soar/prompts/templates.py`, `soar/prompts/investigation_v3.py`, forced approval flags in
+  `soar/ai_analyst.py`; `tests/test_pi02_injection_data_path.py`); RAG-03 epistemic split (`soar/ai_analyst.py`,
+  `soar/analyst_schemas.py`, `soar/orchestrator.py`; `tests/test_rag03_epistemic_split.py`). ADR-35.
+- **New capability:** COR-01 incident correlation + attack chain (`soar/incident_correlation.py`,
+  `soc_dashboard/routes/incidents.py`, console view in `soc_dashboard/web/soc1.html`; `tests/test_cor01_incident_correlation.py`);
+  APR-01 approval decisions final in the database (`soar/approval_store.py`, `soar/persistence/store.py`,
+  `soar/recommendation/store.py`, 409 in `soc_dashboard/server.py`; `tests/test_apr01_approval_first_decision_wins.py`). ADR-36.
+- **Browser check (first one):** headless Edge via Playwright on a loopback stub API that serves the real `soc1.html`
+  with fixture JSON built by the real correlation engine — no project server, no `.env`, no database. Harness and
+  screenshots: scratchpad `ui_harness/` (not in the repo). Found and fixed: incidents filter/table layout; `LIVE`
+  WebSocket pill renamed `REALTIME` (UI-04). XSS payloads in alert fields stayed inert.
+- **Mutation checks:** UTC bucketing, sanitizer NFKC, forced `requires_approval`, RAG-03 split, APR-01 guard — each
+  reverted temporarily and the new tests failed; files restored.
+- **Ephemeral DB note:** the APR-01 PostgreSQL test leaves synthetic `apr01-*` rows in `soar_4n40_ephemeral` (isolated).
+- **Tests (final, isolated PG 18 `soar_4n40_ephemeral`):** Python 3.13.2 — 1509 passed / 1 failed (`vmrun` cp1258,
+  environment) / 7 skipped. Python 3.10.22 (OpenSSL 1.1.1w) — 1508 passed / 2 failed (`vmrun`; AKI test = OpenSSL 1.1.1
+  limitation) / 7 skipped. Docs validators pass; gitleaks on the 25 changed files: no leaks. No existing assertion was
+  changed this session.
+- **Owner decisions:** ADR-35/36 review; correlation defaults (30 min window, hub threshold 50); A-01 baseline now also
+  includes `soar/incident_correlation.py`, `soc_dashboard/routes/incidents.py` and the new tests.
+- **Next:** A-01 baseline → `build_release.py <sha>` → Phase 1 Ubuntu; then run COR-01 on real (live) alerts; per-alert
+  factorised risk in the rule engine; RAG evaluation set; per-model breakers if Free-Tier 429s are per model.

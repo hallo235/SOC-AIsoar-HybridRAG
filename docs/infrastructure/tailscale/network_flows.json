@@ -1,0 +1,63 @@
+{
+  "_comment": "Mission 4N.39 machine-readable flow matrix. Source of truth for TAILSCALE_ACCESS_POLICY.hujson (checked by scripts/tailscale/validate_policy.py) and for scripts/tailscale/soar_net_diag.{sh,ps1}. Ports derived from code: deploy/ubuntu/nginx-soar.conf (443/80), deploy/ubuntu/soar-api.service (8765 on 127.0.0.1 only), integrations/wazuh/custom-soar-integration.py (HTTPS POST), soar/adapters/wazuh_adapter.py (Wazuh API default 55000, probe only).",
+  "version": "4N.39",
+  "identities": {
+    "tag:soar": {"device": "SOAR Ubuntu VM", "owner": "SOAR owner", "required": true},
+    "tag:wazuh": {"device": "Wazuh manager VM", "owner": "infrastructure partner", "required": true},
+    "tag:waf": {"device": "WAF / vulnerable web app VM", "owner": "infrastructure partner", "required": false,
+                "note": "Not needed in the recommended design: WAF logs reach SOAR through the Wazuh agent on the WAF VM."},
+    "tag:windows-endpoint": {"device": "Windows Server / Windows 10 endpoints", "owner": "infrastructure partner", "required": false,
+                             "note": "Not needed: Sysmon/EDR events reach SOAR through the Wazuh agent -> manager on the partner LAN."},
+    "tag:linux-endpoint": {"device": "Linux test endpoints", "owner": "infrastructure partner", "required": false},
+    "tag:subnet-router": {"device": "none (Model B not selected)", "owner": "infrastructure partner", "required": false},
+    "group:soar-admins": {"device": "SOAR owner's users / dev workstation", "owner": "SOAR owner", "required": true},
+    "group:infra-partner": {"device": "partner's users", "owner": "infrastructure partner", "required": true}
+  },
+  "required_flows": [
+    {"id": "F1", "src": "tag:wazuh", "dst": "tag:soar", "proto": "tcp", "port": 443,
+     "purpose": "Wazuh integratord pushes alerts to POST /api/webhook/wazuh (Nginx -> 127.0.0.1:8765)",
+     "auth": "Bearer/X-SOC-Webhook-Key token + HMAC-SHA256 (X-SOC-Signature) + X-SOC-Timestamp anti-replay",
+     "encryption": "WireGuard (Tailscale) + TLS (Nginx; partner trusts SOAR cert via /var/ossec/etc/soar-ca.pem)",
+     "verify": "curl --cacert soar-ca.pem -sS -o /dev/null -w '%{http_code}' https://<soar-magicdns>/healthz   (from Wazuh VM)"},
+    {"id": "F2", "src": "group:soar-admins", "dst": "tag:soar", "proto": "tcp", "port": 22,
+     "purpose": "VS Code Remote SSH / administration (OpenSSH keys, not Tailscale SSH)",
+     "auth": "OpenSSH public key", "encryption": "WireGuard + SSH",
+     "verify": "ssh -o BatchMode=yes <user>@<soar-magicdns> true"},
+    {"id": "F3", "src": "group:soar-admins", "dst": "tag:soar", "proto": "tcp", "port": 443,
+     "purpose": "SOC web console and API", "auth": "SOAR IAM login (RBAC, Four-Eyes)", "encryption": "WireGuard + TLS",
+     "verify": "curl -k -sS -o /dev/null -w '%{http_code}' https://<soar-magicdns>/healthz"}
+  ],
+  "optional_flows": [
+    {"id": "O1", "src": "tag:soar", "dst": "tag:wazuh", "proto": "tcp", "port": 55000, "enabled": false,
+     "purpose": "Wazuh REST API (read-only API user) — today only the health probe would use it; no pull is implemented",
+     "requires": "partner approval + read-only Wazuh API account + SOAR_INTEGRATION_PROBES_ENABLED=true"},
+    {"id": "O2", "src": "group:infra-partner", "dst": "tag:soar", "proto": "tcp", "port": 443, "enabled": false,
+     "purpose": "Partner views the SOC console", "requires": "SOAR owner approval + an IAM account with a canonical role"}
+  ],
+  "must_be_denied": [
+    {"src": "tag:wazuh", "dst": "tag:soar", "proto": "tcp", "port": 22, "why": "no shell access for integration identity"},
+    {"src": "tag:wazuh", "dst": "tag:soar", "proto": "tcp", "port": 5432, "why": "PostgreSQL is local only"},
+    {"src": "tag:wazuh", "dst": "tag:soar", "proto": "tcp", "port": 8765, "why": "API is loopback only; Nginx is the entry"},
+    {"src": "tag:wazuh", "dst": "tag:soar", "proto": "tcp", "port": 7687, "why": "Neo4j Bolt never exposed"},
+    {"src": "tag:wazuh", "dst": "tag:soar", "proto": "tcp", "port": 8000, "why": "ChromaDB server port never exposed"},
+    {"src": "tag:soar", "dst": "tag:wazuh", "proto": "tcp", "port": 22, "why": "SOAR never administers partner hosts"},
+    {"src": "tag:soar", "dst": "tag:wazuh", "proto": "tcp", "port": 55000, "why": "O1 disabled until approved"},
+    {"src": "tag:soar", "dst": "tag:wazuh", "proto": "tcp", "port": 1514, "why": "agent channel belongs to the partner LAN"},
+    {"src": "tag:soar", "dst": "tag:windows-endpoint", "proto": "tcp", "port": 3389, "why": "no lateral access / no containment from SOAR"},
+    {"src": "tag:soar", "dst": "tag:windows-endpoint", "proto": "tcp", "port": 5985, "why": "no WinRM: containment is never executed"},
+    {"src": "tag:soar", "dst": "tag:waf", "proto": "tcp", "port": 443, "why": "no WAF rule pushing from SOAR"},
+    {"src": "tag:waf", "dst": "tag:soar", "proto": "tcp", "port": 443, "why": "WAF reaches SOAR only via Wazuh"},
+    {"src": "tag:windows-endpoint", "dst": "tag:soar", "proto": "tcp", "port": 443, "why": "endpoints reach SOAR only via Wazuh"},
+    {"src": "tag:linux-endpoint", "dst": "tag:soar", "proto": "tcp", "port": 443, "why": "endpoints reach SOAR only via Wazuh"},
+    {"src": "group:infra-partner", "dst": "tag:soar", "proto": "tcp", "port": 22, "why": "partner has no shell on SOAR"},
+    {"src": "group:infra-partner", "dst": "tag:soar", "proto": "tcp", "port": 443, "why": "O2 disabled until approved"},
+    {"src": "group:soar-admins", "dst": "tag:wazuh", "proto": "tcp", "port": 22, "why": "SOAR owner does not administer partner hosts"}
+  ],
+  "never_on_tailnet": [
+    {"service": "PostgreSQL", "port": 5432, "binding": "local socket / 127.0.0.1 on SOAR VM"},
+    {"service": "SOAR API (uvicorn)", "port": 8765, "binding": "127.0.0.1 (deploy/ubuntu/soar-api.service)"},
+    {"service": "Neo4j Aura", "port": 7687, "binding": "cloud, outbound TLS from SOAR over the Internet (not tailnet)"},
+    {"service": "ChromaDB", "port": null, "binding": "local files ./chroma_db (no server)"},
+    {"service": "Gemini API", "port": 443, "binding": "outbound Internet from SOAR (not tailnet)"}
+  ]
+}

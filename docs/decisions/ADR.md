@@ -1,0 +1,290 @@
+# ADR — architectural decision record
+
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-27
+Single register. Merged from three earlier series (originals archived): `docs/archive/ADR/ADR-00x` (IAM, 2026-11-07),
+`docs/archive/engineering/architecture_decisions/ADR-000x` (2026-11-18), `docs/archive/engineering/DECISIONS.md`
+(ADR-001…011, to 2026-11-25). "Formerly" lists the old IDs. Status: PROPOSED · ACCEPTED · SUPERSEDED · REJECTED.
+"Alternatives: not recorded" means the source ADR did not document them. Add new decisions at the end.
+
+| ID | Date | Title | Status |
+|---|---|---|---|
+| ADR-01 | 2026-11-07 | PostgreSQL is the authoritative store | ACCEPTED |
+| ADR-02 | 2026-11-07 | Argon2id password hashing | ACCEPTED |
+| ADR-03 | 2026-11-07 | Hybrid RBAC with permission catalog | ACCEPTED |
+| ADR-04 | 2026-11-07 | Authorization enforced in the backend | ACCEPTED |
+| ADR-05 | 2026-11-07 | Human-in-the-loop, Four-Eyes, `executed: false` | ACCEPTED |
+| ADR-06 | 2026-11-18 | Gemini only, graceful `AI_DEGRADED` degradation | ACCEPTED |
+| ADR-07 | 2026-11-18 | Dual graph in Neo4j (SKG + OSG) | ACCEPTED |
+| ADR-08 | 2026-11-18 | ChromaDB with direct SQLite reader fallback | ACCEPTED |
+| ADR-09 | 2026-11-18 | Hybrid RAG reciprocal rank fusion (RRF k=60) | SUPERSEDED by ADR-10 |
+| ADR-10 | undated (≤ 2026-11-25) | Trust-weighted evidence fusion | ACCEPTED |
+| ADR-11 | 2026-11-18 | PostgreSQL durable queue, SKIP LOCKED + fencing | ACCEPTED (amended by ADR-22) |
+| ADR-12 | 2026-11-18 | Five-tier data provenance | ACCEPTED (amended by ADR-24) |
+| ADR-13 | 2026-11-18 | Agent knowledge governance and drift detection | SUPERSEDED by ADR-28 |
+| ADR-14 | undated (≤ 2026-11-25) | Web console and CLI share one backend | ACCEPTED |
+| ADR-15 | undated (≤ 2026-11-25) | Uvicorn on loopback behind Nginx | ACCEPTED |
+| ADR-16 | 2026-11-25 | Write endpoints require write permissions | ACCEPTED |
+| ADR-17 | 2026-11-25 | Audit logs append-only in PostgreSQL | ACCEPTED (not applied to live DBs) |
+| ADR-18 | 2026-11-25 | Destructive scripts only on isolated databases | ACCEPTED |
+| ADR-19 | 2026-11-25 | Tailscale Model A, two tagged nodes | PROPOSED |
+| ADR-20 | 2026-11-25 | Integration status must be evidence-based | ACCEPTED |
+| ADR-21 | 2026-11-25 | Wazuh sender keeps TLS and never drops alerts silently | ACCEPTED |
+| ADR-22 | 2026-11-27 | One lease contract; fencing token mandatory | ACCEPTED |
+| ADR-23 | 2026-11-27 | Webhook: credential behind proxy, 202 only when durable | ACCEPTED |
+| ADR-24 | 2026-11-27 | `live` provenance only from authenticated explicit declarations | ACCEPTED |
+| ADR-25 | 2026-11-27 | Push on 443 via Nginx, pull from Indexer 9200; no 8443 listener | ACCEPTED |
+| ADR-26 | 2026-11-27 | Indexer client: stdlib, mandatory TLS verification, no relax flag | ACCEPTED |
+| ADR-27 | 2026-11-27 | Source-aware fingerprint with legacy lookup | ACCEPTED |
+| ADR-28 | 2026-11-27 | Canonical documentation and handoff system | ACCEPTED |
+
+---
+### ADR-01 — PostgreSQL is the authoritative store · 2026-11-07 · ACCEPTED · Formerly ADR-001 (IAM), ADR-0002
+**Context:** IAM and operational records were split across JSON files and SQLite. **Decision:** relational PostgreSQL
+(SQLAlchemy + Alembic) is the source of truth for IAM and all SOAR records; SQLite only for hermetic tests/dev.
+**Alternatives:** file stores, SQLite in production (rejected: no concurrency, constraints). **Consequences:** migrations
+must be applied per environment; Four-Eyes and audit rules can be enforced in the DB.
+
+### ADR-02 — Argon2id password hashing · 2026-11-07 · ACCEPTED · Formerly ADR-002 (IAM)
+**Context:** credentials need a modern memory-hard hash. **Decision:** Argon2id (RFC 9106, `argon2-cffi`) as the only scheme; constant-time
+comparison; bcrypt fallback only if `argon2-cffi` is unavailable. **Alternatives:** bcrypt/PBKDF2 only. **Consequences:** hashing cost tuned for the server.
+
+### ADR-03 — Hybrid RBAC with permission catalog · 2026-11-07 · ACCEPTED · Formerly ADR-003 (IAM)
+**Context:** roles alone were too coarse. **Decision:** roles map to codes in `soar/iam/permission_catalog.py` (aliases for
+legacy names). **Alternatives:** pure roles; ABAC (designed in 4N.6, not adopted). **Consequences:** 11 seeded roles today
+(5 canonical + 6 legacy, TASKS A-08).
+
+### ADR-04 — Authorization enforced in the backend · 2026-11-07 · ACCEPTED · Formerly ADR-004 (IAM); AGENTS.md §2.2
+**Decision:** every API route checks permissions server-side; the UI only reflects them. **Alternatives:** not recorded.
+**Consequences:** frontend changes can never widen access; tests must call the API.
+
+### ADR-05 — Human-in-the-loop, Four-Eyes, `executed: false` · 2026-11-07 · ACCEPTED · Formerly ADR-005 (IAM), ADR-0007, DECISIONS ADR-002
+**Context:** automated containment in a SOC can cause outages. **Decision:** recommendations never execute; approval needs a
+different, authorised person; enforced in `soar/approval_store.py` and DB CHECK `ck_soar_approvals_four_eyes` (4N.32),
+with approvals re-hydrated from the store before decisions. **Alternatives:** auto-response for high confidence (rejected).
+**Consequences:** response latency depends on humans; tests must use the real escalation flow.
+
+### ADR-06 — Gemini only, graceful degradation · 2026-11-18 · ACCEPTED · Formerly ADR-0001, ADR-0009, DECISIONS ADR-001; AGENTS.md §2.1
+**Decision:** Google Gemini is the sole LLM provider; model IDs only in `soar/gemini_models.py` (2026-11-26 migration:
+`gemini-3.5-flash-lite`, fallback `gemini-3.1-flash-lite`); on 429/503 use deterministic rules (`AI_DEGRADED`); no
+cross-provider fallback. **Alternatives:** OpenAI fallback (rejected). **Consequences:** Free Tier quotas limit live use.
+
+### ADR-07 — Dual graph in Neo4j · 2026-11-18 · ACCEPTED · Formerly ADR-0003
+**Decision:** SKG (curated ATT&CK/Sigma/NVD, read-only) and OSG (operational graph from alerts) in Neo4j Aura; READ
+sessions with timeouts; static mapping fallback. **Alternatives:** not recorded. **Consequences:** live graph state must be
+verified separately (NOT VERIFIED since 4N.35).
+
+### ADR-08 — ChromaDB resilience · 2026-11-18 · ACCEPTED · Formerly ADR-0004
+**Decision:** ChromaDB collection (3072-dim) with a direct read-only SQLite reader fallback. **Alternatives:** not recorded.
+**Consequences:** reader depends on Chroma's internal schema.
+
+### ADR-09 — RRF k=60 · 2026-11-18 · SUPERSEDED by ADR-10 · Formerly ADR-0005
+Recorded RRF as the fusion method; the code never used it in that form and 4N.32 adopted trust-weighted fusion.
+
+### ADR-10 — Trust-weighted evidence fusion · undated (≤ 2026-11-25) · ACCEPTED · Formerly DECISIONS ADR-003
+**Decision:** `score = origin_weight × relevance + corroboration`; unverified knowledge capped below direct telemetry; only
+verified evidence may add MITRE IDs. **Alternatives:** RRF (ADR-09). **Consequences:** knowledge never outranks logs.
+
+### ADR-11 — Durable queue · 2026-11-18 · ACCEPTED, amended by ADR-22 · Formerly ADR-0006
+**Decision:** `soar_ingest_queue` with `FOR UPDATE SKIP LOCKED`, leases, monotonic fencing token, bounded retries, DLQ.
+
+### ADR-12 — Five-tier provenance · 2026-11-18 · ACCEPTED, amended by ADR-24 · Formerly ADR-0008; AGENTS.md §2.3
+**Decision:** tiers in [../security/SECURITY.md](../security/SECURITY.md) §8; synthetic never labelled live.
+
+### ADR-13 — Agent knowledge governance · 2026-11-18 · SUPERSEDED by ADR-28 · Formerly ADR-0010
+Eight-tier authority model, canonical contract list and drift validators (`scripts/documentation/`). Validators remain;
+the document set changed.
+
+### ADR-14 — One backend for console and CLI · undated (≤ 2026-11-25) · ACCEPTED · Formerly DECISIONS ADR-004
+**Decision:** `soar` CLI and web console share business logic, models, RBAC and queue; CLI supports JSON output.
+
+### ADR-15 — Uvicorn on loopback behind Nginx · undated (≤ 2026-11-25) · ACCEPTED · Formerly DECISIONS ADR-005
+**Decision:** Uvicorn `127.0.0.1:8765` under systemd sandboxing; Nginx terminates TLS, rate-limits, redirects HTTP.
+4N.40 adds `--proxy-headers --forwarded-allow-ips 127.0.0.1` explicitly.
+
+### ADR-16 — Write endpoints require write permissions · 2026-11-25 · ACCEPTED · Formerly DECISIONS ADR-006
+**Decision:** `/api/v1/alerts/simulate` needs `case.create`; `PUT /api/knowledge/config` needs `knowledge.index`.
+
+### ADR-17 — Append-only audit logs · 2026-11-25 · ACCEPTED (code), not applied to live DBs · Formerly DECISIONS ADR-007
+**Decision:** triggers on `soar_audit_logs`/`iam_audit_logs` block UPDATE/DELETE (migration `b8d4f6a0c2e3`), with proven
+exceptions for FK `SET NULL` cascades. **Alternatives:** role grants only (rejected: depends on DB role setup).
+
+### ADR-18 — Destructive scripts only on isolated DBs · 2026-11-25 · ACCEPTED · Formerly DECISIONS ADR-008
+**Decision:** `scripts/_test_env_guard.py` requires DB names containing `ephemeral`/`_bench` or an explicit confirmation phrase.
+
+### ADR-19 — Tailscale Model A · 2026-11-25 · PROPOSED · Formerly DECISIONS ADR-009
+**Decision (proposed):** two tagged nodes (`tag:soar`, `tag:wazuh`) in a dedicated lab tailnet; grants
+`tag:wazuh → tag:soar:443`, admins → SOAR 22/443; 4N.40 adds the pull grant `tag:soar → tag:wazuh:9200`. No subnet routes.
+**Alternatives:** subnet router (Model B, rejected — `docs/infrastructure/tailscale/SUBNET_ROUTER_DESIGN.md`).
+**Consequences:** needs written approval from both owners.
+
+### ADR-20 — Evidence-based integration status · 2026-11-25 · ACCEPTED · Formerly DECISIONS ADR-010
+**Decision:** status comes from accepted events and real probes; TCP/VPN reachability is never reported as integration.
+
+### ADR-21 — Wazuh sender TLS + spool · 2026-11-25 · ACCEPTED · Formerly DECISIONS ADR-011
+**Decision:** CA-file trust, no remote plaintext, bounded spool + replay.
+
+### ADR-22 — One lease contract, fencing token mandatory · 2026-11-27 · ACCEPTED
+**Context:** stale workers could overwrite newer results (lost update reproduced on PostgreSQL 18) and `process_sync`
+ignored leases. **Decision:** every transition is one conditional `UPDATE … WHERE status='PROCESSING' AND
+lease_worker_id=? AND fencing_token=?`; worker id + token required; `process_sync` uses the same claim and refuses live
+leases; no RAM fallback in DB mode. **Alternatives:** optimistic version column; keep optional ownership (rejected).
+**Consequences:** callers must pass `fencing_token` (API change; all call sites and tests updated).
+
+### ADR-23 — Webhook acknowledgement and authentication · 2026-11-27 · ACCEPTED
+**Decision:** credential mandatory for proxied/remote requests (503 if not configured); 202 only after a durable commit;
+any persistence failure ⇒ 503; streamed size limit. **Alternatives:** keep localhost-only anonymous mode behind Nginx
+(rejected: Nginx connects from 127.0.0.1). **Consequences:** production must set `SOAR_WEBHOOK_TOKEN`.
+
+### ADR-24 — Authenticated live provenance · 2026-11-27 · ACCEPTED
+**Decision:** `source_mode` read from envelope or alert; `live` only when explicit, unambiguous and the request was
+authenticated; conflicts/unknown ⇒ non-live with reason in `_ingest_provenance` (excluded from fingerprints).
+
+### ADR-25 — Push 443, pull 9200, no 8443 · 2026-11-27 · ACCEPTED
+**Decision:** push via Nginx 443; pull from the Wazuh Indexer 9200 with a separate read-only account; Manager API stays
+disabled. **Alternatives:** new receiver on 0.0.0.0:8443 (rejected: bypasses Nginx/TLS policy).
+
+### ADR-26 — Indexer client TLS policy · 2026-11-27 · ACCEPTED
+**Decision:** stdlib `http.client`/`ssl` (no new dependency); CA mandatory, hostname check, TLS ≥ 1.2, Python 3.13 RFC 5280
+strict; no flag to relax or disable. **Consequences:** a non-conforming partner certificate must be reissued.
+
+### ADR-27 — Source-aware fingerprint · 2026-11-27 · ACCEPTED
+**Decision:** `wazuh-alert-v2` key (manager, agent, alert id, rule, UTC timestamp) before the legacy content hash; enqueue
+also matches legacy fingerprints. **Consequences:** push and pull of the same alert deduplicate; identical alerts without
+source IDs collapse (documented).
+
+### ADR-28 — Canonical documentation and handoff system · 2026-11-27 · ACCEPTED
+**Context:** ~880 Markdown files with three competing state/handoff sets and three ADR series. **Decision:** `CLAUDE.md`
+entry point; `docs/STATE.md`, `PROJECT.md`, `HANDOFF.md`, `TASKS.md`; one document per subject under `docs/<area>/`;
+history moved to `docs/archive/<original path>` with `MANIFEST.csv`; agent roles in `.claude/agents/`; validators point at
+the canonical set. **Alternatives:** keep files in place with an index (rejected: duplicate sources of truth).
+**Consequences:** code comments citing archived docs point to `docs/archive/…`; `AGENTS.md` keeps only §2 anchors.
+
+### ADR-29 — Raw Wazuh webhook envelope · 2026-11-28 · PROPOSED (uncommitted, owner review)
+**Context:** the webhook rejected authentic Wazuh JSON-decoder alerts (AWS CloudTrail, Office 365, K8s audit) with HTTP 400
+because the guard capped nesting at 8 levels, and it modified the received alert (`correlation_id`, `trace_id`,
+`_ingest_provenance` were written into it). **Decision:** the queue payload for webhook deliveries is an envelope in the
+existing `soar_ingest_queue.payload` column (no table, no migration): `{"_soar_envelope": "wazuh-raw/v1", "raw"` (received
+object, unmodified)`, "raw_alert_key", "raw_body_sha256", "normalized"` (from `soar.ingestion.normalize_wazuh_alert`, raw
+copies omitted)`, "normalization_error", "ingest", "_ingest_provenance"}`. Consumers use `soar/ingest_envelope.py`
+(`raw_alert_of`, `ingest_meta`, `event_id_of`); plain payloads (simulator, replay, Indexer pull) remain valid. Fingerprints
+are computed from `raw_alert_of(payload)`, so keys are unchanged. Guard limits: depth 32, key length 1024 (body size cap
+unchanged). The channel-resolved `source_mode` is stamped on the normalized alert when it is `live` or when the alert
+claims `live`; specific non-live labels (e.g. `dataset_replay`) are kept. **Alternatives:** new raw-event table (rejected:
+migration not needed); mutate payload as before (rejected: evidence not preserved). **Consequences:** queue rows hold the
+raw alert once plus a slimmed normalized copy; JSONB keeps values, not key order — byte-exactness via `raw_body_sha256`.
+
+### ADR-30 — Python-version-independent timestamp parsing · 2026-11-28 · PROPOSED (uncommitted, owner review)
+**Context:** production HTTP 500 `Invalid isoformat string: '2026-11-27T17:59:28.760+0000'`: `soar/persistence/store.py`
+called `datetime.fromisoformat()`, which accepts the Wazuh `+0000` offset only from Python 3.11 (dev machine 3.13).
+**Decision:** shared `soar/timestamps.py:parse_timestamp_utc` rewrites `Z`, `±hhmm`, `±hh` and 1–9 digit fractions to the
+grammar every Python accepts, returns aware UTC, raises `ValueError` when invalid; naive ⇒ UTC (existing convention). Used by
+the persistence store (invalid alert timestamp ⇒ `occurred_at` NULL + warning, never "now"), queue fingerprint
+normalisation, Indexer pull, correlation and canonical event. **Consequences:** fingerprints identical to Python 3.13
+results (golden-tested) except a lowercase `z` suffix (now normalised; Wazuh does not emit it); on 3.10 the `+0000`
+alerts now hash like their `Z` equivalents. Formats outside the Wazuh/ISO date-time grammar (e.g. basic `20261127T…`)
+still depend on the Python version. Verified with a Python 3.10 grammar emulation only — no real 3.10 interpreter.
+
+### ADR-31 — Indexer TLS flags independent of Python version (amends ADR-26) · 2026-11-28 · PROPOSED (uncommitted)
+**Context:** ADR-26 relied on Python 3.13 defaults; Python 3.10 does not set `VERIFY_X509_STRICT`, and 3.13 also sets
+`VERIFY_X509_PARTIAL_CHAIN`. **Decision:** `build_tls_context` sets `VERIFY_X509_STRICT` and clears
+`VERIFY_X509_PARTIAL_CHAIN` explicitly; CA, hostname and TLS ≥ 1.2 unchanged. Without partial chains an intermediate in
+`WAZUH_INDEXER_CA_CERT` is not a trust anchor: the bundle must contain the root (Wazuh's `root-ca.pem`).
+**Consequences:** same behaviour on every interpreter linked to OpenSSL ≥ 3.0; with OpenSSL 1.1.1 (e.g. the uv CPython
+3.10.22 build) a leaf without Authority Key Identifier is still accepted — OpenSSL limitation, host OpenSSL must be ≥ 3.0.
+Tests: valid chain, untrusted CA, hostname mismatch, missing AKI, chain via intermediate, intermediate-only bundle,
+server without intermediate (`tests/test_mission4n40_wazuh_indexer.py`).
+
+### ADR-32 — Synchronous webhook: 202 after a durable commit even if processing fails · 2026-11-28 · PROPOSED (uncommitted)
+**Context:** production runs the synchronous path (sender without `X-SOC-Delivery: async`). A processing failure after the
+durable commit returned 500; the sender retried and got `200 DUPLICATE` without reprocessing, so the 500 only produced
+noise while the queue row (FAILED/RETRY_PENDING) silently depended on the worker. **Decision:** when the queue item is
+durable, a processing exception answers `202 {"status":"ACCEPTED","mode":"QUEUED_FOR_WORKER","processing":"RETRY_SCHEDULED"}`
+with ingress/event id and the exception class only; non-durable stays 500; enqueue failure stays 503; duplicates stay
+200 and now include `queue_status`. HMAC, replay protection, raw evidence and the orchestrator-ERROR 400 are unchanged.
+**Consequences:** the sender stops retrying an alert that is already safe; recovery is the worker/DLQ, so `soar-worker`
+must run in production (W-09 operational part) and FAILED/DEAD_LETTER counts must be monitored.
+
+### ADR-33 — Governed direct Gemini path (AI-01) · 2026-11-28 · PROPOSED (uncommitted)
+**Context:** with an API key and live mode, `AIAnalyst.__init__` builds its own client, so production always took the
+direct-client path, which had no schema validation, token budget, usage telemetry or cache (only the never-used routed
+path had them). **Decision:** (1) every direct-client reply is checked against the model-side contract — a JSON object
+with at least one substantive analysis field; every supplied top-level field must match `INVESTIGATION_JSON_SCHEMA`
+type/enum; `severity_assessment` must be an object when present — reusing `gemini_provider.parse_and_validate_json`; a
+violation enters the existing JSON-repair retry, then degrades to `AI_DEGRADED`/`ERROR` (never a raw dict). No key is
+mandatory: partial answers are sanitised by `_build_result`, which abstains instead of fabricating missing values
+(4N.33 tests), and SOAR enforces `executed=False` / `requires_human_review` itself. (2) When the analyst
+owns the client (production) or the caller injects a cache/budget manager: budget check before the call (exhausted ⇒
+`AI_DEGRADED`, no model call), usage record (tokens, model, catalog cost estimate) after success, cache keyed by task,
+alert and prompt hash; degraded results are never cached. Injected test clients bypass the process-wide cache.
+**Not done:** single-flight coalescing (AI-03) and a concurrency slot on this path.
+
+### ADR-34 — AI single-flight ownership, abstaining degradation, persisted AI usage · 2026-11-28 · PROPOSED (uncommitted)
+**Context:** (a) the in-process single-flight let a follower that timed out call the model itself and then remove the
+leader's in-flight entry; the direct-client path (production) had none (ADR-33 "not done"). (b) The router's degraded
+placeholder asserted `SUSPICIOUS/MEDIUM/0.5` although no model answered, and the analyst built a verdict from it.
+(c) The cache key used the analyst's default model, not the model the router calls. (d) Token usage lived only in the
+memory of the process that called Gemini; in production that is `soar-worker`, so the API's usage figures were empty.
+**Decision:** (1) `AICache.acquire_inflight` returns an ownership token; only the owner's `finish_inflight` releases the
+entry; an entry older than `inflight_max_age_seconds` (120 s) is taken over. Both analyst paths use
+`_single_flight_enter`: a follower is served the leader's cached result, or — if the leader is still running after
+`single_flight_wait_seconds` (25 s) — gets deterministic `AI_DEGRADED` triage (`llm_error_kind=single_flight_timeout`,
+no model call). Cross-process duplicates of the *same alert* are already prevented by the queue lease/fencing (Q-01),
+so no database lock is held during a model call. (2) The degraded placeholder abstains (`INSUFFICIENT_EVIDENCE`,
+confidence 0.0, severity `UNKNOWN`); the analyst returns its evidence-grounded deterministic triage for any degraded
+router answer. (3) Cache key = model from `router.resolve_model_for_task`. (4) New table `soar_ai_usage` (migration
+`d3f5a7b9c1e2`, additive) records one row per model call or cache hit — ids, model, provider, token counts, catalog cost
+*estimate*, latency, status, `cache_hit` — never prompt or answer text. Writes are best-effort in their own session and
+never break an investigation. `GET /api/v1/ai/usage?days=N` (1–31, `platform.dashboard.read`) aggregates it; the SOC
+console shows it as *AI Usage* with an explicit "estimate, reconcile with Google Cloud billing" note.
+**Alternatives:** PostgreSQL advisory lock per cache key (holds a connection for the whole model call; rejected);
+shipping usage over the event bus (lost on restart). **Security:** no prompt/alert content stored; read needs an
+authenticated role. **Migration:** additive table, safe downgrade (drops only usage history). **Retention:** not
+automatic; proposed default 90 days via an operator job (owner decision).
+
+### ADR-35 — Circuit-breaker state machine, untrusted-data hardening, epistemic split, usage RBAC · 2026-11-28 · PROPOSED (uncommitted)
+**Context (independent review of marathon v2):** (a) the breaker had no half-open state — after the cooldown every
+concurrent caller probed the provider at once — and one global counter for all providers; the "global daily" token
+limit summed the in-memory record list, which ADR-34 bounded to 10 000 entries and never reset per day. (b) The prompt
+sanitizer missed full-width/zero-width/spaced/JSON-escaped delimiters; the compact and fast-triage prompts left
+host/IP/rule fields unsanitized; v3 evidence id/origin/class were not sanitized; the model could set
+`requires_approval=false` / `requires_human_review=false` on its own output. (c) `ContextEvidence.to_dict()` keeps
+`origin` in `metadata`, so the analyst's `authoritative_knowledge`/`correlations` were always empty in the pipeline, and
+every vector hit (curated or not) was called authoritative. (d) `/api/v1/ai/usage` loaded up to 50 000 ORM rows into
+Python and returned per-alert rows to roles without `alert.read`; `POST /api/ai/cache/invalidate` with an empty body
+wiped the whole cache for any authenticated user.
+**Decision:** (1) AI-06: breaker per provider family (`breaker_family`; the router's `deterministic_offline` answer is
+attributed to Gemini) with CLOSED → OPEN (cooldown) → HALF_OPEN; HALF_OPEN admits exactly one probe, taken only after
+every other budget check passed, released by the probe's outcome or after `circuit_breaker_probe_timeout_seconds`
+(120 s). Global daily limit = per-UTC-day counter. (2) PI-02: NFKC + invisible-character removal before delimiter
+escaping; every alert field of every prompt version sanitized; AI recommendations always `requires_approval=True` and
+results always `requires_human_review=True` (approval itself is still decided by the deterministic rule engine).
+(3) RAG-03: `_epistemic_category` derives the category from origin (top level or metadata) — never from a label in
+the evidence — and `AnalystResult.retrieved_inferences` (additive field) holds unverified retrieval; v3 evidence lines
+state `category=`. (4) AI-05 follow-up: usage aggregated in SQL (positional `GROUP BY`, UTC day via
+`timezone('UTC', …)` on PostgreSQL, p95 by `OFFSET`); per-call rows only with `alert.read` (`recent_redacted`
+otherwise); SEC-06: cache invalidation needs `system.configure`.
+**Contract impact:** additive response fields only (`retrieved_inferences`, `recent_redacted`); no schema/migration
+change; `BudgetConfig.circuit_breaker_probe_timeout_seconds` added with a default. **Residual:** breaker state is per
+process (API and worker each have one); per-model breakers were not introduced because a direct call may fall back
+between models inside one attempt.
+
+### ADR-36 — Evidence-based incident correlation; approval decisions are final in the database · 2026-11-28 · PROPOSED (uncommitted)
+**Context:** (a) correlation existed only as a brute-force counter; the console had no incident or attack-chain view.
+(b) Each API process keeps its own in-memory `ApprovalStore`; the persistence layer wrote `soar_approvals.status`
+(PostgreSQL) / the review JSON (SQLite) unconditionally, so two approvers in two processes could both see PENDING and
+the last writer silently replaced the first decision, and any stale review payload could move APPROVED back to PENDING.
+**Decision:** (1) COR-01: `soar/incident_correlation.py` links alerts that share a source IP, user or host within a
+sessionised window (default 30 min); every link records entity and Δt; `source_mode` is part of the key, so synthetic
+and live data never correlate; hub entities (> `hub_threshold`, default 50 alerts) do not link and are reported;
+the attack chain uses only `rule.mitre.tactic` reported by the detection, ordered by the ATT&CK tactic sequence
+(FORWARD / NON_MONOTONIC / SINGLE_STAGE / UNMAPPED); the incident risk is a sum of named factors with evidence ids
+(heuristic priority, not a probability). `GET /api/v1/incidents` (`alert.read`, hours 1–720, window 1–1440 min,
+limit ≤ 2000 recommendations) and the console view *Incidents & Attack Chains* (L1 and L2 workspaces). Read-only:
+nothing triggers a playbook. (2) APR-01: `guard_decision_transition` (soar/approval_store.py) — a persisted terminal
+decision (APPROVED/REJECTED/EXPIRED) is immutable; a different decision or decider raises
+`ApprovalAlreadyDecidedError`; a non-terminal payload keeps the stored decision. PostgreSQL takes
+`SELECT … FOR UPDATE` on the approval row, SQLite `BEGIN IMMEDIATE`. The decision API answers **409** and resyncs
+the process's in-memory record.
+**Contract impact:** new endpoint; `POST /api/v1/approvals/{id}/decision` may now return 409 (previously a false 200);
+no schema change. **Residual:** correlation reads at most 2000 recent recommendations per request (reported as
+`record_limit_reached`); entities are exact-match only (no CIDR/user aliasing); hub threshold is global.
