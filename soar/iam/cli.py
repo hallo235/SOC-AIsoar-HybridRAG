@@ -192,6 +192,38 @@ def cmd_unlock_user(args):
             sys.exit(1)
 
 
+def _user_by_name(db, username):
+    user = db.query(User).filter(User.username == username.strip().lower()).first()
+    if not user:
+        print(f"[-] Không tìm thấy người dùng '{username}'", file=sys.stderr)
+        sys.exit(1)
+    return user
+
+
+def cmd_set_status(args, status):
+    """A-04: vô hiệu hóa (thu hồi mọi phiên) hoặc kích hoạt lại tài khoản."""
+    with get_iam_db() as db:
+        user = _user_by_name(db, args.username)
+        success, err = RBACService.set_user_status(db, user.id, status)
+        if not success:
+            print(f"[-] {err}", file=sys.stderr)
+            sys.exit(1)
+        print(f"[+] '{user.username}' -> {status}" + (" (mọi phiên đã bị thu hồi)" if status == "DISABLED" else ""))
+
+
+def cmd_reset_password(args):
+    """A-04: đặt lại mật khẩu (nhập ẩn), thu hồi mọi phiên, mặc định buộc đổi lần đăng nhập sau."""
+    password = _prompt_password()
+    with get_iam_db() as db:
+        user = _user_by_name(db, args.username)
+        success, err = RBACService.admin_reset_password(db, user.id, password,
+                                                         must_change_password=not args.no_force_change)
+        if not success:
+            print(f"[-] {err}", file=sys.stderr)
+            sys.exit(1)
+        print(f"[+] Đã đặt lại mật khẩu cho '{user.username}' (mọi phiên đã bị thu hồi).")
+
+
 def main():
     parser = argparse.ArgumentParser(description="SOC-AI-SOAR IAM Management CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -223,6 +255,14 @@ def main():
     cu_parser.add_argument("--roles", default="TIER1_ANALYST", help="Danh sách vai trò (cách nhau dấu phẩy)")
     cu_parser.add_argument("--skip-must-change-pw", action="store_true", help="Không bắt buộc đổi mật khẩu lần đầu")
 
+    for name, help_text in (("disable-user", "Vô hiệu hóa tài khoản và thu hồi mọi phiên (A-04)"),
+                            ("enable-user", "Kích hoạt lại tài khoản")):
+        sp = subparsers.add_parser(name, help=help_text)
+        sp.add_argument("--username", required=True, help="Tên đăng nhập")
+    rp = subparsers.add_parser("reset-password", help="Đặt lại mật khẩu (nhập ẩn), thu hồi mọi phiên (A-04)")
+    rp.add_argument("--username", required=True, help="Tên đăng nhập")
+    rp.add_argument("--no-force-change", action="store_true", help="Không buộc đổi mật khẩu ở lần đăng nhập sau")
+
     # list-users
     subparsers.add_parser("list-users", help="Liệt kê danh sách người dùng")
 
@@ -240,6 +280,9 @@ def main():
         "check-db": cmd_check_db,
         "import-recommendations": cmd_import_recommendations,
         "bootstrap": cmd_bootstrap,
+        "disable-user": lambda a: cmd_set_status(a, "DISABLED"),
+        "enable-user": lambda a: cmd_set_status(a, "ACTIVE"),
+        "reset-password": cmd_reset_password,
         "create-admin": cmd_create_admin,
         "create-user": cmd_create_user,
         "list-users": cmd_list_users,

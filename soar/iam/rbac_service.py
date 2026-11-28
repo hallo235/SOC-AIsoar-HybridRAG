@@ -7,7 +7,7 @@ Cung cấp kiểm tra quyền hạt mịn, quản lý User/Role, và ngăn chặ
 from __future__ import annotations
 
 import logging
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 from sqlalchemy.orm import Session as DBSession
 
@@ -244,6 +244,81 @@ class RBACService:
             resource_id=user.id,
         )
 
+        return True, None
+
+    @staticmethod
+    def _revoke_sessions(db: DBSession, user_id: str) -> int:
+        return db.query(Session).filter(Session.user_id == user_id, Session.revoked_at.is_(None)).update(
+            {"revoked_at": utc_now()}, synchronize_session=False)
+
+    @classmethod
+    def set_user_status(cls, db: DBSession, user_id: str, status: str,
+                        actor_user_id: Optional[str] = None) -> Tuple[bool, Optional[str]]:
+        """A-04: DISABLE (and revoke every session) or re-ENABLE an account. The last active SUPER_ADMIN cannot be
+        disabled (lock-out guard); an actor cannot disable itself."""
+        status = str(status).upper()
+        if status not in ("ACTIVE", "DISABLED"):
+            return False, "status must be ACTIVE or DISABLED"
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            return False, "Người dùng không tồn tại."
+        if status == "DISABLED":
+            if actor_user_id and actor_user_id == user.id:
+                return False, "Không thể tự vô hiệu hóa tài khoản của chính mình."
+            if any(r.name == "SUPER_ADMIN" for r in user.roles):
+                other_admins = [u for u in db.query(User).filter(User.status == "ACTIVE", User.id != user.id).all()
+                                if any(r.name == "SUPER_ADMIN" for r in u.roles)]
+                if not other_admins:
+                    return False, "Không thể vô hiệu hóa SUPER_ADMIN đang hoạt động cuối cùng (tạo admin mới trước)."
+        previous = user.status
+        user.status = status
+        if status == "ACTIVE":
+            user.failed_login_attempts = 0
+            user.locked_until = None
+        user.updated_at = utc_now()
+        revoked = cls._revoke_sessions(db, user.id) if status == "DISABLED" else 0
+        IAMAuditLogger.log(
+            db,
+            action="USER_DISABLE" if status == "DISABLED" else "USER_ENABLE",
+            resource_type="iam_user",
+            result="SUCCESS",
+            actor_user_id=actor_user_id,
+            target_user_id=user.id,
+            resource_id=user.id,
+            metadata={"previous_status": previous, "sessions_revoked": revoked},
+        )
+        return True, None
+
+    @classmethod
+    def admin_reset_password(cls, db: DBSession, user_id: str, new_password: str,
+                             actor_user_id: Optional[str] = None,
+                             must_change_password: bool = True) -> Tuple[bool, Optional[str]]:
+        """A-04: operator-side password reset (e.g. after credentials were published). Enforces the complexity
+        policy, revokes every session and, by default, forces a change at next login."""
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            return False, "Người dùng không tồn tại."
+        ok, err = PasswordService.validate_complexity(new_password)
+        if not ok:
+            return False, err
+        if PasswordService.verify_password(new_password, user.password_hash):
+            return False, "Mật khẩu mới không được trùng với mật khẩu hiện tại."
+        user.password_hash = PasswordService.hash_password(new_password)
+        user.must_change_password = bool(must_change_password)
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        user.updated_at = utc_now()
+        revoked = cls._revoke_sessions(db, user.id)
+        IAMAuditLogger.log(
+            db,
+            action="USER_PASSWORD_RESET",
+            resource_type="iam_user",
+            result="SUCCESS",
+            actor_user_id=actor_user_id,
+            target_user_id=user.id,
+            resource_id=user.id,
+            metadata={"sessions_revoked": revoked, "must_change_password": bool(must_change_password)},
+        )
         return True, None
 
     @classmethod
