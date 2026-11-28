@@ -47,3 +47,25 @@ def test_gate_helpers_on_working_tree():
     m = _mod()
     assert m.missing_runtime_files(ROOT) == []
     assert m.alembic_heads(ROOT) == ["d3f5a7b9c1e2"]
+
+
+def test_archive_is_byte_exact_regardless_of_autocrlf():
+    """Git for Windows sets core.autocrlf=true system-wide; the release must still contain LF-only scripts."""
+    import io
+    import subprocess
+    import tarfile
+    m = _mod()
+    assert "core.autocrlf=false" in m.ARCHIVE_CMD and "core.eol=lf" in m.ARCHIVE_CMD
+    data = subprocess.run([*m.ARCHIVE_CMD, "HEAD", "deploy/ubuntu/soar-api.service"], cwd=ROOT, check=True,
+                          capture_output=True).stdout
+    script = tarfile.open(fileobj=io.BytesIO(data)).extractfile("deploy/ubuntu/soar-api.service").read()
+    assert b"\r" not in script
+
+
+def test_crlf_gate_flags_linux_scripts(tmp_path):
+    m = _mod()
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "ok.sh").write_bytes(b"#!/bin/bash\necho ok\n")
+    (tmp_path / "deploy" / "bad.sh").write_bytes(b"#!/bin/bash\r\necho bad\r\n")
+    (tmp_path / "alembic.ini").write_bytes(b"[alembic]\r\n")
+    assert m.crlf_files(tmp_path) == ["alembic.ini", "deploy/bad.sh"]

@@ -52,13 +52,27 @@ def resolve_commit(ref: str) -> str:
         raise SystemExit(f"commit not found: {ref}")
 
 
+# Byte-exact repository content: Git for Windows ships core.autocrlf=true system-wide and `git archive` applies it,
+# which turned every text file into CRLF and broke the shell scripts on Ubuntu (release 2026-11-28).
+ARCHIVE_CMD = ("git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "--format=tar")
+LF_ONLY_SUFFIXES = (".sh", ".service", ".conf", ".py", ".ini", ".mako", ".sql")
+
+
 def extract(sha: str, dest: Path) -> None:
-    data = subprocess.run(["git", "archive", "--format=tar", sha], cwd=REPO, check=True, capture_output=True).stdout
+    data = subprocess.run([*ARCHIVE_CMD, sha], cwd=REPO, check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
         for member in tar.getmembers():  # archive comes from our own repo, but never follow absolute/.. paths
             if member.name.startswith(("/", "..")) or ".." in Path(member.name).parts:
                 raise SystemExit(f"unsafe path in archive: {member.name}")
         tar.extractall(dest, filter="data")  # no links/devices/absolute paths (PEP 706)
+
+
+def crlf_files(tree: Path) -> List[str]:
+    """Files executed or parsed on Linux must not contain CR (bash fails with `$'\\r': command not found`)."""
+    candidates = [f for sub in ("deploy", "migrations", "soar", "soc_dashboard", "scripts") if (tree / sub).is_dir()
+                  for f in (tree / sub).rglob("*") if f.is_file() and f.suffix in LF_ONLY_SUFFIXES]
+    candidates += [tree / n for n in ("alembic.ini", "docker-entrypoint.sh", "quick_start.sh") if (tree / n).is_file()]
+    return sorted(f.relative_to(tree).as_posix() for f in candidates if b"\r" in f.read_bytes())[:50]
 
 
 def missing_runtime_files(tree: Path) -> List[str]:
@@ -103,11 +117,11 @@ def build(ref: str, out: Path, skip_import_check: bool = False) -> int:
         tree.mkdir()
         extract(sha, tree)
         report = {"commit": sha, "missing_runtime_files": missing_runtime_files(tree),
-                  "alembic_heads": alembic_heads(tree)}
+                  "alembic_heads": alembic_heads(tree), "crlf_files": crlf_files(tree)}
         if not skip_import_check and not report["missing_runtime_files"]:
             report["import_problems"] = import_problems(tree)
         ok = (not report["missing_runtime_files"] and len(report["alembic_heads"]) == 1
-              and not report.get("import_problems"))
+              and not report["crlf_files"] and not report.get("import_problems"))
         print(json.dumps(report, indent=2))
         if not ok:
             print("RELEASE GATE FAILED — no archive written", file=sys.stderr)
@@ -120,7 +134,8 @@ def build(ref: str, out: Path, skip_import_check: bool = False) -> int:
         with tarfile.open(archive, "w:gz") as tar:
             tar.add(tree, arcname=f"soc-aisoar-{sha[:12]}")
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        (out / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+        # bytes, not text mode: on Windows write_text turned "\n" into CRLF and `sha256sum -c` failed on Ubuntu
+        (out / f"{archive.name}.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
         print(f"release written: {archive} (sha256 {digest})")
     return 0
 
