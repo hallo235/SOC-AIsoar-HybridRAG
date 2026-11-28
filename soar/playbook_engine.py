@@ -9,6 +9,7 @@ Thiết kế theo mô hình Modular / Step-based DAG:
 from __future__ import annotations
 
 import abc
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -208,7 +209,7 @@ class BasePlaybook(abc.ABC):
         alert: NormalizedAlert,
         context: ContextResult | None = None,
         *,
-        allow_live: bool = True,
+        allow_live: bool = False,
     ) -> PlaybookExecutionResult:
         """Thực hiện tuần tự các bước của Playbook."""
         pass
@@ -249,7 +250,7 @@ class SQLInjectionPlaybook(BasePlaybook):
             "union select", "sql injection", "sqli", "select *", "drop table", "sleep(", "or '1'='1", "information_schema"
         ])
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
         evidence = context.evidence if context else []
@@ -332,6 +333,10 @@ class PathTraversalPlaybook(BasePlaybook):
         return "PB-WEB-LFI"
 
     @property
+    def waf_playbook_id(self) -> str:
+        return "WAF-004"
+
+    @property
     def name(self) -> str:
         return "Path Traversal & Local File Inclusion Triage"
 
@@ -347,11 +352,17 @@ class PathTraversalPlaybook(BasePlaybook):
         desc = (alert.description or "").lower()
         url = (alert.url_path or "").lower()
         raw = str(alert.raw_event).lower()
-        return any(k in desc or k in url or k in raw for k in [
-            "path traversal", "lfi", "rfi", "../", "..\\", "/etc/passwd", "win.ini", "boot.ini"
-        ])
+        if re.search(r"\b(path\s+traversal|lfi|rfi)\b", desc) or re.search(r"\b(path\s+traversal|lfi|rfi)\b", url):
+            return True
+        if any(k in url for k in ["../", "..\\", "/etc/passwd", "win.ini", "boot.ini"]):
+            return True
+        if any(k in desc for k in ["path traversal", "../", "..\\", "/etc/passwd", "win.ini", "boot.ini"]):
+            return True
+        if any(k in raw for k in ["../", "..\\", "/etc/passwd", "win.ini", "boot.ini"]):
+            return True
+        return False
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
         evidence = context.evidence if context else []
@@ -451,7 +462,7 @@ class CommandInjectionPlaybook(BasePlaybook):
             "command injection", "cmd injection", ";cat", "; cat", "| cat", ";id", "&& whoami", "| whoami", "; ping"
         ])
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
 
@@ -548,7 +559,7 @@ class XSSAttackPlaybook(BasePlaybook):
             "xss", "cross-site scripting", "<script>", "alert(", "onerror=", "onload="
         ])
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
 
@@ -612,6 +623,10 @@ class WebBruteForcePlaybook(BasePlaybook):
         return "PB-WEB-BRUTE"
 
     @property
+    def waf_playbook_id(self) -> str:
+        return "WAF-009"
+
+    @property
     def name(self) -> str:
         return "Web Authentication Brute-Force Triage"
 
@@ -626,12 +641,18 @@ class WebBruteForcePlaybook(BasePlaybook):
     def matches(self, alert: NormalizedAlert) -> bool:
         desc = (alert.description or "").lower()
         url = (alert.url_path or "").lower()
-        raw = str(alert.raw_event).lower()
-        return any(k in desc or k in url or k in raw for k in [
-            "brute force", "brute-force", "failed login", "authentication failed", "password spray"
-        ])
+        rule = str(getattr(alert, "rule_id", ""))
+        raw = str(getattr(alert, "raw_event", "")).lower()
+        # Lưu ý: rule 100210 trong lab thật là "anomaly score exceeded" (CRS 949110), KHÔNG phải brute force
+        # (xem datatest.zip/mau/samples/README.md) nên không được đưa vào danh sách này.
+        specific = ["brute force", "brute-force", "failed login", "authentication failed", "authentication failure", "password spray"]
+        return (
+            rule in ("31109", "30101")
+            or "authentication" in desc
+            or any(k in desc or k in url or k in raw for k in specific)
+        )
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
 
@@ -711,11 +732,28 @@ class WebshellExecutionPlaybook(BasePlaybook):
         proc = (alert.process or "").lower()
         desc = (alert.description or "").lower()
         raw = str(alert.raw_event).lower()
-        return any(k in proc or k in desc or k in raw for k in [
-            "powershell", "cmd.exe", "/bin/sh", "/bin/bash", "shell.php", "b374k", "c99", "webshell"
-        ])
+        cmd = (getattr(alert, "command_line", "") or "").lower()
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+        # Active response scripts and policy tests are not webshells
+        if "win-firewall-drop.cmd" in cmd or "win-firewall-drop.cmd" in raw or "wazuhar-" in cmd:
+            return False
+        if "__psscriptpolicytest_" in raw or "__psscriptpolicytest_" in cmd:
+            return False
+
+        # Match confirmed webshell artifacts or web server parentage
+        if any(k in desc or k in raw for k in ["shell.php", "b374k", "c99", "r57", "wso", "webshell", "web_shell"]):
+            return True
+
+        parent = (getattr(alert, "parent_process", "") or "").lower()
+        if proc in {"cmd.exe", "powershell.exe", "sh", "bash"} and any(w in parent for w in ["w3wp", "httpd", "nginx", "apache", "tomcat", "php-cgi"]):
+            return True
+
+        if "suspicious process" in desc and proc in {"cmd.exe", "powershell.exe", "sh", "bash"}:
+            return True
+
+        return False
+
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_proc = alert.process or "powershell.exe"
 
@@ -799,7 +837,7 @@ class WebAttackPlaybook(BasePlaybook):
         url = (alert.url_path or "").lower()
         return "web" in desc or bool(url)
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
 
@@ -869,7 +907,7 @@ class GenericIncidentPlaybook(BasePlaybook):
     def matches(self, alert: NormalizedAlert) -> bool:
         return True  # Fallback cho mọi alert
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = [
             PlaybookStepResult(
                 step_id="STEP-1",
@@ -939,7 +977,7 @@ class DirectoryTraversalPlaybook(BasePlaybook):
         rule = str(alert.rule_id)
         return rule in ("100206", "31105") or "directory traversal" in desc or ("../" in url and "boot.ini" in url)
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
         steps.append(PlaybookStepResult(step_id="STEP-1", name="Phân tích ký tự Traversal", status="COMPLETED", output={"target": alert.url_path}))
@@ -992,7 +1030,7 @@ class FileUploadPlaybook(BasePlaybook):
         rule = str(alert.rule_id)
         return rule in ("100207", "31108") or "file upload" in desc or ("upload" in url and any(ext in url for ext in [".php", ".jsp", ".aspx"]))
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
         steps.append(PlaybookStepResult(step_id="STEP-1", name="Phân tích tên tệp upload", status="COMPLETED", output={"url": alert.url_path}))
@@ -1044,7 +1082,7 @@ class HTTPFloodPlaybook(BasePlaybook):
         rule = str(alert.rule_id)
         return rule in ("100205", "31107") or "http flood" in desc or "rate limit" in desc or "flood" in desc
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
         steps.append(PlaybookStepResult(step_id="STEP-1", name="Đo lường tần suất request", status="COMPLETED", output={"rate": "high"}))
@@ -1098,7 +1136,7 @@ class WebScannerPlaybook(BasePlaybook):
         rule = str(alert.rule_id)
         return rule in ("100208", "31106") or any(k in desc or k in ua or k in url for k in ["nikto", "sqlmap", "acunetix", "nuclei", "gobuster", "dirbuster", "scanner"])
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
         steps.append(PlaybookStepResult(step_id="STEP-1", name="Nhận diện dấu vân tay Scanner", status="COMPLETED", output={"user_agent": alert.user_agent}))
@@ -1147,10 +1185,17 @@ class AuthenticationAttackPlaybook(BasePlaybook):
 
     def matches(self, alert: NormalizedAlert) -> bool:
         desc = (alert.description or "").lower()
-        rule = str(alert.rule_id)
-        return rule in ("100210", "31109") or "authentication failed" in desc or ("brute" in desc and "force" in desc)
+        rule = str(getattr(alert, "rule_id", ""))
+        raw = str(getattr(alert, "raw_event", "")).lower()
+        return (
+            rule in ("31109", "30101")
+            or "authentication" in desc
+            or "failed login" in desc
+            or "authentication_failed" in raw
+            or ("brute" in desc and "force" in desc)
+        )
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
         steps.append(PlaybookStepResult(step_id="STEP-1", name="Phân tích tần suất đăng nhập hỏng", status="COMPLETED", output={"user": alert.user}))
@@ -1203,7 +1248,7 @@ class WAFEvasionPlaybook(BasePlaybook):
         rule = str(alert.rule_id)
         return rule in ("100220", "31110", "949110") or "evasion" in desc or "bypass" in desc or "tấn công dồn dập" in desc or "anomaly score" in raw
 
-    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = True) -> PlaybookExecutionResult:
+    def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
         steps.append(PlaybookStepResult(step_id="STEP-1", name="Phân tích kỹ thuật né tránh WAF", status="COMPLETED", output={"anomaly_score": "exceeded"}))
@@ -1271,6 +1316,25 @@ class PlaybookEngine:
                     trace_id=str(alert.get("trace_id", "trace-unknown")),
                     correlation_id=str(alert.get("correlation_id", "trace-unknown")),
                 )
+        # 1. Evidence-based classification (CRS modsec_id > rule.groups > keyword).
+        #    Ưu tiên playbook cùng WAF ID mà matches() cũng đồng ý, để giữ đúng biến thể (vd PB-HOST-002 vs PB-WEB-UPLOAD).
+        try:
+            from .attack_classifier import classify_alert
+            cls = classify_alert(norm_alert)
+        except Exception:
+            cls = None
+        if cls is not None and cls.waf_playbook_id:
+            same_waf = [pb for pb in self.playbooks if pb.waf_playbook_id == cls.waf_playbook_id]
+            for pb in same_waf:
+                try:
+                    if pb.matches(norm_alert):
+                        return pb
+                except Exception:
+                    continue
+            if same_waf:
+                return same_waf[0]
+
+        # 2. Legacy matcher loop (giữ tương thích khi không có tín hiệu phân loại).
         for pb in self.playbooks:
             try:
                 if pb.matches(norm_alert):
@@ -1284,7 +1348,7 @@ class PlaybookEngine:
         alert: Any,
         context: Optional[ContextResult] = None,
         *,
-        allow_live: bool = True,
+        allow_live: bool = False,
     ) -> PlaybookExecutionResult:
         pb = self.select_playbook(alert)
         norm_alert = alert
@@ -1362,3 +1426,34 @@ class PlaybookEngine:
 
 
 playbook_engine = PlaybookEngine()
+
+
+def get_waf_manifest() -> Dict[str, Any]:
+    """Module-level helper to retrieve WAF manifest."""
+    return playbook_engine.get_waf_manifest()
+
+
+def get_waf_playbook_yaml(waf_id: str) -> Optional[Dict[str, Any]]:
+    """Module-level helper to retrieve YAML specification of a WAF playbook."""
+    return playbook_engine.get_waf_playbook_yaml(waf_id)
+
+
+def list_all_waf_playbooks() -> List[Dict[str, Any]]:
+    """Module-level helper to list all WAF playbooks."""
+    return playbook_engine.list_all_waf_playbooks()
+
+
+
+ENDPOINT_PLAYBOOK_MANIFEST = Path(__file__).resolve().parent.parent / "playbooks" / "endpoint" / "manifest.yaml"
+
+
+def list_endpoint_playbooks() -> List[Dict[str, Any]]:
+    """Mission 4N.33: danh mục playbook điều tra endpoint (DRAFT — không thực thi). Rỗng nếu thiếu manifest."""
+    try:
+        import yaml
+        data = yaml.safe_load(ENDPOINT_PLAYBOOK_MANIFEST.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return []
+    items = data.get("playbooks") or []
+    return [dict(pb, lifecycle_state=pb.get("lifecycle_state") or data.get("lifecycle_state") or "DRAFT")
+            for pb in items if isinstance(pb, dict) and pb.get("id")]

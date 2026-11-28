@@ -7,6 +7,7 @@ Bảo đảm dữ liệu tồn tại sau khi restart server, hỗ trợ Idempote
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,7 +24,9 @@ class RecommendationStore:
     def __init__(self, db_path: Optional[Path | str] = None):
         self._mem_conn: Optional[sqlite3.Connection] = None
         if db_path is None:
-            self.db_path = DEFAULT_DB_PATH
+            # SOAR_RECOMMENDATION_DB cho phép trỏ sang DB khác (vd DB tạm khi chạy UI test) mà không chạm DB thật.
+            env_path = os.getenv("SOAR_RECOMMENDATION_DB", "").strip()
+            self.db_path = Path(env_path) if env_path else DEFAULT_DB_PATH
         elif str(db_path) == ":memory:":
             self.db_path = ":memory:"
             self._mem_conn = sqlite3.connect(":memory:", check_same_thread=False)
@@ -92,6 +95,7 @@ class RecommendationStore:
         keys = row.keys() if hasattr(row, "keys") else []
         dataset_id = row["dataset_id"] if "dataset_id" in keys else None
         source_alert = json.loads(row["source_alert_json"])
+        playbook = json.loads(row["playbook_json"])
         if not dataset_id and isinstance(source_alert, dict):
             dataset_id = source_alert.get("dataset_id")
 
@@ -111,7 +115,17 @@ class RecommendationStore:
             "summary": row["summary"],
             "evidence": json.loads(row["evidence_json"]),
             "knowledge_references": json.loads(row["knowledge_refs_json"]),
-            "recommended_playbook": json.loads(row["playbook_json"]),
+            "recommended_playbook": playbook,
+            "rag_mode": playbook.get("rag_mode") if isinstance(playbook, dict) else None,
+            "ai_mode": playbook.get("ai_mode") if isinstance(playbook, dict) else None,
+            "hybrid_rag": playbook.get("hybrid_rag") if isinstance(playbook, dict) else None,
+            "playbook_recommendation": playbook.get("playbook_recommendation") if isinstance(playbook, dict) else None,
+            # Lưu kèm trong playbook_json (không đổi schema); None với bản ghi cũ.
+            "analysis": playbook.get("analysis") if isinstance(playbook, dict) else None,
+            "operational_graph": playbook.get("operational_graph") if isinstance(playbook, dict) else None,
+            "extracted_entities": playbook.get("extracted_entities") if isinstance(playbook, dict) else None,
+            "pipeline_stages": playbook.get("pipeline_stages") if isinstance(playbook, dict) else None,
+            "audit_trail": playbook.get("audit_trail") if isinstance(playbook, dict) else None,
             "proposed_actions": json.loads(row["proposed_actions_json"]),
             "execution_mode": row["execution_mode"],
             "status": row["status"],
@@ -143,6 +157,25 @@ class RecommendationStore:
             cursor.execute("SELECT * FROM recommendations WHERE alert_id = ?", (alert_id,))
             row = cursor.fetchone()
             return self._row_to_dict(row) if row else None
+
+    def get_approval(self, approval_id: str) -> Optional[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT * FROM recommendations WHERE analyst_review_json LIKE ?",
+                (f"%{approval_id}%",),
+            )
+            rows = cursor.fetchall()
+        for row in rows:
+            recommendation = self._row_to_dict(row)
+            approval = (recommendation.get("analyst_review") or {}).get("approval")
+            if approval and approval.get("approval_id") == approval_id:
+                return {
+                    **approval,
+                    "event_id": approval.get("event_id") or recommendation.get("alert_id"),
+                    "trace_id": approval.get("trace_id") or recommendation.get("correlation_id"),
+                }
+        return None
 
     def save_recommendation(self, rec: Dict[str, Any]) -> Dict[str, Any]:
         rec_id = rec.get("recommendation_id") or rec.get("correlation_id") or "rec-unknown"
@@ -196,7 +229,7 @@ class RecommendationStore:
             cols = [col[1] for col in cursor.fetchall()]
             if "dataset_id" in cols:
                 cursor.execute("""
-                    INSERT INTO recommendations (
+                    INSERT OR REPLACE INTO recommendations (
                         recommendation_id, correlation_id, alert_id, fingerprint,
                         source, source_mode, dataset_id, domain, attack_type, severity,
                         confidence, risk_score, summary, evidence_json,
@@ -231,7 +264,7 @@ class RecommendationStore:
                 ))
             else:
                 cursor.execute("""
-                    INSERT INTO recommendations (
+                    INSERT OR REPLACE INTO recommendations (
                         recommendation_id, correlation_id, alert_id, fingerprint,
                         source, source_mode, domain, attack_type, severity,
                         confidence, risk_score, summary, evidence_json,
@@ -295,6 +328,21 @@ class RecommendationStore:
             cursor.execute(query, params)
             return [self._row_to_dict(row) for row in cursor.fetchall()]
 
+    def aggregate_metrics(self) -> Dict[str, Any]:
+        """
+        Đếm bằng SQL (GROUP BY) trên toàn bảng — Mission 4N.32. Trước đây /api/v1/overview/metrics nạp
+        list_recommendations(limit=1000) rồi đếm trong Python: sai số khi > 1000 bản ghi và tốn bộ nhớ.
+        """
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            total = cur.execute("SELECT COUNT(*) FROM recommendations").fetchone()[0]
+            sev = dict(cur.execute("SELECT UPPER(severity), COUNT(*) FROM recommendations GROUP BY UPPER(severity)").fetchall())
+            st = dict(cur.execute("SELECT UPPER(status), COUNT(*) FROM recommendations GROUP BY UPPER(status)").fetchall())
+            pending = cur.execute(
+                "SELECT COUNT(*) FROM recommendations WHERE json_extract(analyst_review_json, '$.approval.status') = 'PENDING'"
+            ).fetchone()[0]
+        return {"total": int(total), "severity_counts": sev, "status_counts": st, "pending_approvals": int(pending)}
+
     def update_status(
         self,
         recommendation_id: str,
@@ -304,6 +352,7 @@ class RecommendationStore:
         tasks: Optional[List[Dict[str, Any]]] = None,
         verdict: Optional[str] = None,
         case_note: Optional[str] = None,
+        actor_user_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         current = self.get_recommendation(recommendation_id)
         if not current:
@@ -377,6 +426,93 @@ class RecommendationStore:
 
         return self.get_recommendation(recommendation_id)
 
+    def update_review(
+        self,
+        recommendation_id: str,
+        *,
+        status: str,
+        analyst_review: Dict[str, Any],
+        reviewed_by: Optional[str] = None,
+        actor_user_id: Optional[str] = None,
+        audit_action: str = "record_approval_decision",
+    ) -> Optional[Dict[str, Any]]:
+        current = self.get_recommendation(recommendation_id) or self.get_by_alert_id(recommendation_id)
+        if not current:
+            return None
+        recommendation_id = current["recommendation_id"]
+        now = utc_now_iso()
+        review = dict(analyst_review)
+        approval = review.get("approval")
+        if isinstance(approval, dict):
+            approval["executed"] = False
+        review["reviewed_by"] = reviewed_by or review.get("reviewed_by")
+        review["reviewed_at"] = now
+        from soar.approval_store import guard_decision_transition
+        with self._get_connection() as conn:
+            # APR-01: write lock first, then compare with the decision already stored (first decision wins).
+            if conn.in_transaction:
+                conn.commit()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute("SELECT analyst_review_json FROM recommendations WHERE recommendation_id = ?",
+                                   (recommendation_id,)).fetchone()
+                stored = json.loads(row[0]) if row and row[0] else {}
+                stored_approval = stored.get("approval") if isinstance(stored.get("approval"), dict) else {}
+                incoming = review.get("approval") if isinstance(review.get("approval"), dict) else {}
+                if stored_approval and incoming and stored_approval.get("approval_id") == incoming.get("approval_id"):
+                    if guard_decision_transition(incoming.get("approval_id"), stored_approval.get("status"),
+                                                 stored_approval.get("approver_user_id"), incoming.get("status"),
+                                                 incoming.get("approver_user_id")):
+                        review["approval"] = stored_approval  # keep the persisted decision verbatim
+                conn.execute(
+                    """
+                    UPDATE recommendations
+                    SET status = ?, analyst_review_json = ?, updated_at = ?
+                    WHERE recommendation_id = ?
+                    """,
+                    (status, json.dumps(review, ensure_ascii=False), now, recommendation_id),
+                )
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+        return self.get_recommendation(recommendation_id)
 
-# Singleton store instance for the application
-recommendation_store = RecommendationStore()
+
+class _LazyRecommendationStore:
+    """
+    Singleton khởi tạo lười: chỉ mở/khởi tạo persistence khi được dùng lần đầu.
+    Trước đây `RecommendationStore()` chạy ngay lúc import -> mọi `import soar...` (test, UI, health check) đều
+    mở DB thật ở chế độ ghi và chạy CREATE/ALTER. Đường dẫn được đọc tại lần dùng đầu (tôn trọng SOAR_RECOMMENDATION_DB).
+    """
+
+    def __init__(self) -> None:
+        self._store: Optional[Any] = None
+
+    def _get(self) -> Any:
+        if self._store is None:
+            if os.getenv("SOAR_RECOMMENDATION_DB", "").strip():
+                self._store = RecommendationStore()
+            else:
+                from soar.iam.db import engine
+
+                if engine.dialect.name == "postgresql":
+                    from soar.persistence.store import PostgresRecommendationStore
+
+                    self._store = PostgresRecommendationStore()
+                else:
+                    self._store = RecommendationStore()
+        return self._store
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._get(), name)
+
+    def __bool__(self) -> bool:  # `if self.recommendation_store:` không được kích hoạt mở DB
+        return True
+
+    def __repr__(self) -> str:
+        return f"<LazyRecommendationStore initialized={self._store is not None}>"
+
+
+# Singleton store instance for the application (lazy)
+recommendation_store = _LazyRecommendationStore()

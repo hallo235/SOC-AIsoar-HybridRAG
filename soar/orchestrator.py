@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import json
 import os
+import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
 from .ai_analyst import AIAnalyst
 from .analyst_schemas import AnalystResult
-from .approval_store import ApprovalRecord, ApprovalStore
+from .approval_store import SYSTEM_REQUESTER, ApprovalRecord, ApprovalStore
 from .audit import AuditTrail
 from .context_engine import ContextEngine, ContextEvidence, ContextResult
 from .config_store import config_manager
+from .ingest_envelope import effective_source_mode, ingest_meta, is_envelope, raw_alert_of
 from .ingestion import ingest_wazuh_alert
 from .playbook_engine import PlaybookEngine, PlaybookExecutionResult
 from .recommendation import RecommendationStore, recommendation_store as default_recommendation_store
@@ -40,6 +43,10 @@ class OrchestrationResult:
     errors: List[str] = field(default_factory=list)
     pipeline_stages: List[Dict[str, Any]] = field(default_factory=list)
 
+    @property
+    def message(self) -> str:
+        return "; ".join(self.errors) if self.errors else self.status
+
     def __post_init__(self):
         if self.case_result is None and self.thehive_result is not None:
             self.case_result = self.thehive_result
@@ -48,6 +55,46 @@ class OrchestrationResult:
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
+
+
+class _TimedStages(list):
+    """List các stage; ghi thời điểm bắt đầu để tính duration_ms (stage chạy tuần tự)."""
+
+    def append(self, item):  # type: ignore[override]
+        if isinstance(item, dict):
+            item["_started"] = time.perf_counter()
+        super().append(item)
+
+    def finalize(self) -> "_TimedStages":
+        end = time.perf_counter()
+        for idx, st in enumerate(self):
+            started = st.pop("_started", None)
+            if started is None:
+                continue
+            nxt = self[idx + 1].get("_started") if idx + 1 < len(self) else None
+            st["duration_ms"] = round(((nxt or end) - started) * 1000, 2)
+        return self
+
+
+def _jsonable(obj: Any) -> Any:
+    """Bản sao JSON-safe (None nếu không serialize được, vd MagicMock trong test)."""
+    try:
+        return json.loads(json.dumps(obj, ensure_ascii=False, default=str))
+    except Exception:
+        return None
+
+
+# Ánh xạ trạng thái stage của orchestrator sang thang trạng thái thống nhất của UI / pipeline trace.
+STAGE_STATUS_MAP = {
+    "COMPLETED": "SUCCESS",
+    "PENDING_APPROVAL": "SUCCESS",
+    "PARTIAL": "DEGRADED",
+    "NO_CONTEXT": "DEGRADED",
+    "DUPLICATE": "SKIPPED",
+    "SKIPPED": "SKIPPED",
+    "FAILED": "FAILED",
+    "IN_PROGRESS": "NOT_RUN",
+}
 
 
 class SOAROrchestrator:
@@ -64,6 +111,7 @@ class SOAROrchestrator:
         playbook_engine: Optional[PlaybookEngine] = None,
         recommendation_store: Optional[RecommendationStore] = None,
         live_enrichment_enabled: Optional[bool] = None,
+        hybrid_retriever: Any = None,
     ):
         if live_enrichment_enabled is None:
             live_enrichment_enabled = os.getenv("SOAR_ENABLE_LIVE_ENRICHMENT", "").strip().lower() in {"1", "true", "yes", "on"}
@@ -77,6 +125,10 @@ class SOAROrchestrator:
         self.playbook_engine = playbook_engine or PlaybookEngine()
         self.recommendation_store = recommendation_store if recommendation_store is not None else default_recommendation_store
         self.seen_alerts: Set[str] = set()
+        if hybrid_retriever is None:
+            from .hybrid_rag import HybridRAGRetriever
+            hybrid_retriever = HybridRAGRetriever()
+        self.hybrid_retriever = hybrid_retriever
 
     def orchestrate(
         self,
@@ -84,26 +136,103 @@ class SOAROrchestrator:
         source: str = "wazuh",
         source_mode: str = "simulation",
         is_mock: bool = False,
+        force: bool = False,
     ) -> OrchestrationResult:
         """Alias for process_raw_alert adhering to standard SOAR orchestrate convention."""
-        return self.process_raw_alert(raw_alert, source=source, is_mock=is_mock)
+        return self.process_raw_alert(raw_alert, source=source, is_mock=is_mock, force=force)
 
-    def process_raw_alert(self, raw_alert: Dict[str, Any], source: str = "wazuh", is_mock: bool = True) -> OrchestrationResult:
-        stages = []
+    def process_canonical_event(
+        self,
+        canonical_event: Any,
+        is_mock: bool = True,
+        force: bool = False,
+    ) -> OrchestrationResult:
+        """
+        Process a CanonicalSecurityEvent directly through the full SOAR orchestration pipeline.
+        Maintains complete state-machine lineage, OSG graph enrichment, Hybrid RAG evidence retrieval,
+        rule evaluation, AI analyst investigation, and recommendation creation.
+        """
+        if hasattr(canonical_event, "to_normalized_alert"):
+            normalized_dict = canonical_event.to_normalized_alert()
+            src = getattr(canonical_event, "source_product", "canonical")
+        else:
+            normalized_dict = canonical_event
+            src = "canonical"
+        return self.process_raw_alert(
+            raw_alert=normalized_dict,
+            source=src,
+            is_mock=is_mock,
+            force=force,
+        )
+
+    def process_raw_alert(self, raw_alert: Any, source: str = "wazuh", is_mock: bool = True, force: bool = False) -> OrchestrationResult:
+        stages = _TimedStages()
         errors = []
+
+        if hasattr(raw_alert, "to_normalized_alert"):
+            source = getattr(raw_alert, "source_product", source)
+            raw_alert = raw_alert.to_normalized_alert()
+
+        # ADR-29: payload từ webhook là envelope {raw, normalized, ingest}; xử lý alert gốc (không bị sửa) qua
+        # cùng adapter ingestion. Payload cũ (simulator, replay, Indexer pull) đi thẳng như trước.
+        envelope_meta: Dict[str, Any] = {}
+        if is_envelope(raw_alert):
+            envelope_meta = ingest_meta(raw_alert)
+            raw_alert = raw_alert_of(raw_alert)
+
+        if not isinstance(raw_alert, dict):
+            stages.append({"stage": "INGESTION", "status": "FAILED", "label": "Nhận & Chuẩn hóa Alert"})
+            return OrchestrationResult(
+                status="ERROR",
+                trace_id="unknown",
+                event_id="unknown",
+                alert={"unsupported_data": str(raw_alert)},
+                rule_decision={"verdict": "ERROR", "reason": "Alert payload must be a dictionary"},
+                errors=["Alert payload must be a dictionary"],
+                pipeline_stages=stages.finalize(),
+            )
 
         # Stage 1: Ingestion & Normalization
         stages.append({"stage": "INGESTION", "status": "IN_PROGRESS", "label": "Nhận & Chuẩn hóa Alert"})
-        ingest_res = ingest_wazuh_alert(raw_alert, source=source, is_mock=is_mock, seen_alerts=self.seen_alerts)
+        ingest_res = ingest_wazuh_alert(
+            raw_alert,
+            source=source,
+            is_mock=is_mock,
+            seen_alerts=self.seen_alerts if not force else None,
+            default_trace_id=envelope_meta.get("correlation_id"),
+            default_correlation_id=envelope_meta.get("correlation_id"),
+            # W-07: liveness comes only from the queue record (is_mock), never from envelope/alert content
+            source_mode=effective_source_mode(raw_alert, envelope_meta.get("source_mode"), is_mock=is_mock),
+        )
 
         fingerprint = ingest_res.get("fingerprint")
 
         raw_event_id = str(raw_alert.get("id") or raw_alert.get("alert_id") or raw_alert.get("event_id") or "unknown")
 
+        # Q-01: `seen_alerts` is filled during ingestion, before the recommendation is persisted. When a later step
+        # failed, a same-process retry would hit the memory set and be reported as DUPLICATE (the worker then marks the
+        # queue item PROCESSED with no recommendation). With a store configured, the persisted recommendation is the
+        # source of truth: a memory hit without a persisted recommendation is re-ingested and processed normally.
+        if not force and ingest_res.get("status") == "duplicate" and self.recommendation_store:
+            persisted = self.recommendation_store.get_by_fingerprint(fingerprint) if fingerprint else None
+            if not persisted and raw_event_id != "unknown":
+                persisted = self.recommendation_store.get_by_alert_id(raw_event_id)
+            if not persisted:
+                ingest_res = ingest_wazuh_alert(
+                    raw_alert,
+                    source=source,
+                    is_mock=is_mock,
+                    seen_alerts=None,
+                    default_trace_id=envelope_meta.get("correlation_id"),
+                    default_correlation_id=envelope_meta.get("correlation_id"),
+                    source_mode=effective_source_mode(raw_alert, envelope_meta.get("source_mode"), is_mock=is_mock),
+                )
+                fingerprint = ingest_res.get("fingerprint")
+
         # Check duplicate in memory or persistence store
-        is_dup = ingest_res.get("status") == "duplicate"
+        is_dup = (ingest_res.get("status") == "duplicate") if not force else False
         existing_rec = None
-        if not is_dup and self.recommendation_store:
+        if not force and not is_dup and self.recommendation_store:
             if fingerprint:
                 existing_rec = self.recommendation_store.get_by_fingerprint(fingerprint)
             if not existing_rec and raw_event_id != "unknown":
@@ -126,7 +255,7 @@ class SOAROrchestrator:
                 rule_decision={"verdict": "MONITOR", "reason": "Cảnh báo trùng lặp (Idempotent: Đã tiếp nhận trước đó)"},
                 recommendation=existing_rec,
                 errors=["Duplicate alert detected"],
-                pipeline_stages=stages,
+                pipeline_stages=stages.finalize(),
             )
 
         if ingest_res.get("status") != "accepted" or not ingest_res.get("normalized_alert"):
@@ -138,7 +267,7 @@ class SOAROrchestrator:
                 alert=raw_alert,
                 rule_decision={"verdict": "ERROR", "reason": "Lỗi schema alert"},
                 errors=ingest_res.get("errors", ["Invalid alert schema"]),
-                pipeline_stages=stages,
+                pipeline_stages=stages.finalize(),
             )
 
         stages[-1]["status"] = "COMPLETED"
@@ -154,6 +283,10 @@ class SOAROrchestrator:
         workflow.mark_received({"source": source})
         workflow.mark_normalized({"rule_id": alert_obj.rule_id})
 
+        # Entity Extraction & Resolution (Addendum: Alert-to-Knowledge Pipeline)
+        from soar.entity_extractor import extract_and_resolve_entities, operational_security_graph
+        extracted_entities = extract_and_resolve_entities(alert_obj)
+
         audit = AuditTrail(source=source)
         audit.add_record(trace_id=trace_id, event_id=event_id, actor="orchestrator", action="ingest_and_normalize", result="accepted")
 
@@ -163,6 +296,13 @@ class SOAROrchestrator:
             live_enrichment_allowed
             and config_manager.get_config().neo4j_kb.live_traversal_enabled
         )
+
+        # Operational Security Graph: Upsert Alert & Entities into Neo4j
+        osg_result = operational_security_graph.upsert_alert_graph(
+            alert=alert_obj,
+            entities=extracted_entities,
+            allow_live=live_graph_allowed,
+        )
         enrichment_label = (
             "Truy vấn bối cảnh Neo4j Graph"
             if live_graph_allowed
@@ -171,6 +311,7 @@ class SOAROrchestrator:
         stages.append({"stage": "GRAPH_ENRICHMENT", "status": "IN_PROGRESS", "label": enrichment_label})
         context_res: Optional[ContextResult] = None
         evidence = []
+        hybrid_res = None
         try:
             if live_graph_allowed:
                 context_res = self.context_engine.enrich(alert_obj)
@@ -182,27 +323,20 @@ class SOAROrchestrator:
                     limitations=["Live GraphRAG enrichment is disabled for mock/offline processing."],
                 )
             evidence = list(context_res.evidence or [])
-            from .knowledge_retriever import knowledge_retriever
-            kb_res = knowledge_retriever.retrieve_for_alert(
+            # Hybrid RAG: log evidence + vector (semantic/lexical) + graph (live/static) -> fusion
+            hybrid_res = self.hybrid_retriever.retrieve(
                 alert_obj,
-                allow_live=live_graph_allowed,
+                allow_live_graph=live_graph_allowed,
+                allow_semantic=live_enrichment_allowed,
             )
-            for kb_ev in kb_res.evidence:
-                evidence.append(ContextEvidence(
-                    evidence_id=kb_ev.evidence_id,
-                    source=kb_ev.source,
-                    entity_type=kb_ev.entity_type,
-                    entity_value=kb_ev.entity_value,
-                    relationship=kb_ev.relationship,
-                    description=kb_ev.description,
-                    retrieved_at=kb_ev.retrieved_at,
-                    confidence=str(kb_ev.confidence),
-                    metadata=kb_ev.metadata,
-                ))
+            evidence.extend(hybrid_to_context_evidence(hybrid_res))
             if context_res:
                 context_res.evidence = evidence
             stages[-1]["status"] = "COMPLETED" if evidence else "NO_CONTEXT"
+            stages[-1]["hybrid_status"] = hybrid_res.status
+            stages[-1]["retrievers"] = {r.name: r.status for r in hybrid_res.retrievers}
             workflow.mark_enriched({"evidence_count": len(evidence)})
+            workflow.mark_retrieved({"evidence_count": len(evidence)})
             audit.add_record(trace_id=trace_id, event_id=event_id, actor="context_engine", action="retrieve_graph_context", result=context_res.status if context_res else "SUCCESS", details={"evidence_count": len(evidence)})
         except Exception as exc:
             context_res = ContextResult(status="FAILED", trace_id=trace_id, correlation_id=trace_id, errors=[str(exc)])
@@ -218,6 +352,7 @@ class SOAROrchestrator:
 
         # Stage 4: AI Brain Reasoning (Advisory & Safe Fallback)
         stages.append({"stage": "AI_REASONING", "status": "IN_PROGRESS", "label": "Bộ não AI SOAR Phân tích"})
+        workflow.mark_investigating({"analysis_mode": "gemini" if live_enrichment_allowed else "deterministic_offline"})
         ai_res = None
         if live_enrichment_allowed:
             try:
@@ -243,7 +378,7 @@ class SOAROrchestrator:
                     details={"error": str(exc)},
                 )
         else:
-            stages[-1]["status"] = "PARTIAL"
+            stages[-1]["status"] = "SKIPPED"
             audit.add_record(
                 trace_id=trace_id,
                 event_id=event_id,
@@ -252,6 +387,33 @@ class SOAROrchestrator:
                 result="DISABLED",
                 details={"reason": "Live enrichment is disabled for mock/offline processing."},
             )
+        workflow.mark_analyzed({"status": stages[-1]["status"]})
+
+        # Kết quả phân tích được lưu kèm recommendation, ghi rõ chế độ (không trình bày offline như Gemini).
+        analysis_block: Dict[str, Any]
+        # Mission 4N.33: chỉ gắn nhãn "gemini" khi lượt gọi LLM THỰC SỰ thành công. Trước đây mọi kết quả có client
+        # đều được gắn "gemini" — kể cả khi Gemini lỗi (404/429/timeout) và nội dung là fallback tất định.
+        llm_ok = bool(ai_res is not None and (getattr(ai_res, "model_metadata", None) or {}).get("llm_succeeded"))
+        if ai_res is not None and getattr(self.ai_analyst, "client", None) is not None and llm_ok:
+            analysis_block = {"mode": "gemini", "result": _jsonable(ai_res.to_dict())}
+        elif ai_res is not None and getattr(ai_res, "status", None) == "AI_DEGRADED":
+            analysis_block = {
+                "mode": "ai_degraded",
+                "note": "Gemini không khả dụng; nội dung là phân tích xác định (rule/classifier). Cần phân tích lại khi AI khả dụng.",
+                "result": _jsonable(ai_res.to_dict()),
+            }
+        else:
+            try:
+                offline_res = ai_res if ai_res is not None else self.ai_analyst._build_offline_result(alert_obj, context_res)
+                analysis_block = {
+                    "mode": "deterministic_offline",
+                    "note": "Phân tích xác định (rule/classifier), KHÔNG phải kết quả LLM. Gemini không được gọi.",
+                    "result": _jsonable(offline_res.to_dict()),
+                }
+            except Exception as exc:
+                analysis_block = {"mode": "none", "error": f"{type(exc).__name__}: {exc}", "result": None}
+            if analysis_block.get("result") is None and analysis_block.get("mode") != "none":
+                analysis_block = {"mode": "none", "error": "Kết quả phân tích không serialize được.", "result": None}
 
         # Stage 5: Playbook Execution (Modular DAG Playbook)
         stages.append({"stage": "PLAYBOOK_EXECUTION", "status": "IN_PROGRESS", "label": "Thực thi SOAR Playbook"})
@@ -281,14 +443,19 @@ class SOAROrchestrator:
             or rule_dec.reason
         )
         rec_action = playbook_res.recommended_action if (playbook_res and playbook_res.recommended_action) else "MONITOR"
-        effective_action = rec_action if rec_action in ("BLOCK", "KILL", "ISOLATE") else rule_dec.verdict
+        if rule_dec.verdict == "MONITOR":
+            effective_action = "MONITOR"
+        elif rule_dec.verdict == "INVESTIGATE" and rule_dec.risk_score < 50:
+            effective_action = "INVESTIGATE"
+        else:
+            effective_action = rec_action if rec_action in ("BLOCK", "KILL", "ISOLATE") else rule_dec.verdict
         if effective_action == "THEHIVE":
             effective_action = "INVESTIGATE"
 
         effective_target = (playbook_res.target if (playbook_res and playbook_res.target) else None) or rule_dec.target or alert_obj.ip or alert_obj.host or "unknown"
         effective_reason = (playbook_res.summary if (playbook_res and playbook_res.summary) else None) or rule_dec.reason
 
-        if rule_dec.requires_approval or effective_action in ("BLOCK", "KILL", "INVESTIGATE"):
+        if rule_dec.verdict != "MONITOR" and not (rule_dec.verdict == "INVESTIGATE" and rule_dec.risk_score < 50) and (rule_dec.requires_approval or effective_action in ("BLOCK", "KILL", "INVESTIGATE")):
             approval_rec = self.approval_store.create_request(
                 event_id=event_id,
                 trace_id=trace_id,
@@ -296,8 +463,10 @@ class SOAROrchestrator:
                 target=effective_target,
                 reason=effective_reason,
                 risk_score=rule_dec.risk_score,
+                requested_by=SYSTEM_REQUESTER,
             )
             workflow.add_event("PENDING_APPROVAL", "WAITING", {"approval_id": approval_rec.approval_id, "action": effective_action})
+            workflow.mark_pending_human_approval({"approval_id": approval_rec.approval_id, "action": effective_action})
             audit.add_record(trace_id=trace_id, event_id=event_id, actor="orchestrator", action="create_approval_request", result="PENDING", details=approval_rec.to_dict())
             stages[-1]["status"] = "PENDING_APPROVAL"
             final_status = "PENDING_APPROVAL"
@@ -323,32 +492,32 @@ class SOAROrchestrator:
 
         # Build proposed actions (strictly advisory, executed: False)
         proposed_actions = []
-        if playbook_res and playbook_res.recommended_action and playbook_res.recommended_action != "NO_ACTION":
-            proposed_actions.append({
-                "action": playbook_res.recommended_action,
-                "target": playbook_res.target or alert_obj.src_ip or "unknown",
-                "reason": playbook_res.summary or rule_dec.reason,
-                "executed": False,
-                "status": "RECOMMENDED_ONLY",
-                "requires_approval": rule_dec.requires_approval or playbook_res.recommended_action in ("BLOCK", "KILL"),
-            })
-        elif rule_dec.verdict in ("BLOCK", "KILL", "ISOLATE"):
-            proposed_actions.append({
-                "action": rule_dec.verdict,
-                "target": rule_dec.target or alert_obj.src_ip or "unknown",
-                "reason": rule_dec.reason,
-                "executed": False,
-                "status": "RECOMMENDED_ONLY",
-                "requires_approval": rule_dec.requires_approval,
-            })
-        else:
+        if effective_action == "MONITOR":
             proposed_actions.append({
                 "action": "MONITOR",
-                "target": alert_obj.src_ip or "unknown",
-                "reason": rule_dec.reason or "Tiếp tục theo dõi lưu lượng",
+                "target": effective_target,
+                "reason": effective_reason or rule_dec.reason or "Ghi nhận log giám sát an toàn.",
                 "executed": False,
                 "status": "RECOMMENDED_ONLY",
                 "requires_approval": False,
+            })
+        elif effective_action in ("BLOCK", "KILL", "ISOLATE"):
+            proposed_actions.append({
+                "action": effective_action,
+                "target": effective_target,
+                "reason": effective_reason or rule_dec.reason,
+                "executed": False,
+                "status": "RECOMMENDED_ONLY",
+                "requires_approval": True,
+            })
+        else:
+            proposed_actions.append({
+                "action": effective_action,
+                "target": effective_target,
+                "reason": effective_reason or rule_dec.reason or "Tiếp tục theo dõi và rà soát hệ thống.",
+                "executed": False,
+                "status": "RECOMMENDED_ONLY",
+                "requires_approval": rule_dec.requires_approval,
             })
 
         # Knowledge references from graph context
@@ -408,7 +577,13 @@ class SOAROrchestrator:
 
         case_tasks = [
             {"task_id": "TSK-01", "title": "Tiếp nhận & Trích xuất IOCs (IP, URI, Rule)", "status": "COMPLETED", "completed_by": "SOAR Auto"},
-            {"task_id": "TSK-02", "title": "Đối chiếu GraphRAG & Tri thức MITRE ATT&CK", "status": "COMPLETED", "completed_by": "SOAR AI"},
+            {
+                "task_id": "TSK-02",
+                "title": "Đối chiếu Hybrid RAG (Log + Vector + Graph) & Tri thức MITRE ATT&CK",
+                "status": "COMPLETED" if (hybrid_res and hybrid_res.status == "SUCCESS") else ("PARTIAL" if hybrid_res and hybrid_res.status == "DEGRADED" else "PENDING"),
+                "completed_by": ("SOAR Hybrid RAG" if hybrid_res and hybrid_res.status in ("SUCCESS", "DEGRADED") else None),
+                "note": (f"hybrid_status={hybrid_res.status}; " + "; ".join(hybrid_res.status_reasons)) if hybrid_res else "Hybrid RAG không chạy được.",
+            },
             {"task_id": "TSK-03", "title": "Thẩm định tính hợp lệ (True Positive vs False Positive)", "status": "PENDING", "completed_by": None},
             {"task_id": "TSK-04", "title": "Đánh giá mức độ ảnh hưởng hệ thống (Impact Analysis)", "status": "PENDING", "completed_by": None},
             {"task_id": "TSK-05", "title": "Thực thi biện pháp ngăn chặn (Block IP / WAF Rule / Isolate)", "status": "PENDING", "completed_by": None},
@@ -430,7 +605,27 @@ class SOAROrchestrator:
             "verdict": None,
         }
 
+        # Explicit retrieval & AI mode classification (Mission 3 provenance standard)
+        rag_mode = "RETRIEVAL_UNAVAILABLE"
+        if hybrid_res:
+            if any(getattr(r, "method", "") in ("neo4j_parameterized", "semantic_embedding") and getattr(r, "status", "") == "SUCCESS" for r in getattr(hybrid_res, "retrievers", [])):
+                rag_mode = "REAL_RETRIEVAL"
+            elif hybrid_res.status in ("SUCCESS", "DEGRADED") and evidence:
+                rag_mode = "RULE_BASED_FALLBACK"
+            elif hybrid_res.status == "FAILED":
+                rag_mode = "RETRIEVAL_UNAVAILABLE"
+
+        ai_mode = "RULE_BASED_FALLBACK"
+        if analysis_block.get("mode") == "gemini":
+            ai_mode = "REAL_AI_ANALYSIS"
+        elif analysis_block.get("mode") == "none":
+            ai_mode = "AI_ANALYSIS_FAILED"
+
+        analysis_block["standard_status"] = ai_mode
+
         rec_payload = {
+            "rag_mode": rag_mode,
+            "ai_mode": ai_mode,
             "recommendation_id": f"rec-{event_id}",
             "correlation_id": trace_id,
             "alert_id": event_id,
@@ -438,7 +633,8 @@ class SOAROrchestrator:
             "source": source,
             "source_mode": alert_obj.source_mode,
             "dataset_id": getattr(alert_obj, "dataset_id", None) or raw_alert.get("dataset_id"),
-            "domain": "web_waf",
+            # Mission 4N.33: miền theo bằng chứng cấu trúc alert (trước đây hard-code "web_waf" cho mọi alert).
+            "domain": _recommendation_domain(alert_obj),
             "attack_type": attack_type,
             "severity": rule_dec.severity,
             "confidence": confidence_val,
@@ -462,24 +658,77 @@ class SOAROrchestrator:
                 "reviewed_at": None,
             },
             "source_alert": normalized_dict,
+            "hybrid_rag": hybrid_res.to_dict() if hybrid_res else {"status": "NOT_RUN"},
+            "playbook_recommendation": build_playbook_recommendation(alert_obj, playbook_res, hybrid_res),
+            "analysis": analysis_block,
+            "confidence_source": "ai_analyst" if (ai_res and getattr(ai_res, "confidence", None) is not None) else "rule_engine",
+            "extracted_entities": {k: [e.to_dict() for e in v] for k, v in extracted_entities.items()} if "extracted_entities" in locals() else {},
+            "operational_graph": osg_result if "osg_result" in locals() else {"status": "NOT_RUN"},
         }
 
-        saved_rec = None
-        if self.recommendation_store:
-            saved_rec = self.recommendation_store.save_recommendation(rec_payload)
-        else:
-            saved_rec = rec_payload
+        # Lưu kèm trong playbook_json (không đổi schema SQLite); store sẽ đưa lên top-level khi đọc.
+        if isinstance(rec_payload.get("recommended_playbook"), dict):
+            rec_payload["recommended_playbook"]["rag_mode"] = rag_mode
+            rec_payload["recommended_playbook"]["ai_mode"] = ai_mode
+            rec_payload["recommended_playbook"]["hybrid_rag"] = rec_payload["hybrid_rag"]
+            rec_payload["recommended_playbook"]["playbook_recommendation"] = rec_payload["playbook_recommendation"]
+            rec_payload["recommended_playbook"]["analysis"] = analysis_block
+            rec_payload["recommended_playbook"]["confidence_source"] = rec_payload["confidence_source"]
+            rec_payload["recommended_playbook"]["operational_graph"] = rec_payload.get("operational_graph")
+            rec_payload["recommended_playbook"]["extracted_entities"] = rec_payload.get("extracted_entities")
+            # Snapshot pipeline + audit tại thời điểm lưu (stage RECOMMENDATION_GENERATION đang chạy -> không đưa vào).
+            snapshot = []
+            for idx, st in enumerate(stages[:-1]):
+                item = {k: v for k, v in st.items() if k != "_started"}
+                if "_started" in st and "_started" in stages[idx + 1]:
+                    item["duration_ms"] = round((stages[idx + 1]["_started"] - st["_started"]) * 1000, 2)
+                snapshot.append(item)
+            rec_payload["recommended_playbook"]["pipeline_stages"] = _jsonable([
+                {**st, "normalized_status": STAGE_STATUS_MAP.get(str(st.get("status")), str(st.get("status")))}
+                for st in snapshot
+            ])
+            rec_payload["recommended_playbook"]["audit_trail"] = _jsonable(audit.to_dict())
 
         stages[-1]["status"] = "COMPLETED"
-        workflow.add_event("RECOMMENDATION_CREATED", "SUCCESS", {"recommendation_id": saved_rec.get("recommendation_id") if isinstance(saved_rec, dict) else None})
+        workflow.add_event(
+            "RECOMMENDATION_CREATED",
+            "SUCCESS",
+            {"recommendation_id": rec_payload["recommendation_id"]},
+        )
+        workflow.mark_completed({"recommendation_id": rec_payload["recommendation_id"], "final_status": final_status})
         audit.add_record(
             trace_id=trace_id,
             event_id=event_id,
             actor="recommendation_store",
             action="create_recommendation",
             result="SUCCESS",
-            details={"recommendation_id": saved_rec.get("recommendation_id") if isinstance(saved_rec, dict) else None},
+            details={"recommendation_id": rec_payload["recommendation_id"]},
         )
+
+        saved_rec = rec_payload
+        if self.recommendation_store:
+            save_execution = getattr(self.recommendation_store, "save_execution", None)
+            if callable(save_execution):
+                try:
+                    saved_rec = save_execution(
+                        rec_payload,
+                        workflow_events=workflow.to_dict(),
+                        audit_records=audit.to_dict(),
+                        workflow_status=final_status,
+                        force=force,
+                    )
+                except TypeError:
+                    saved_rec = save_execution(
+                        rec_payload,
+                        workflow_events=workflow.to_dict(),
+                        audit_records=audit.to_dict(),
+                        workflow_status=final_status,
+                    )
+            else:
+                try:
+                    saved_rec = self.recommendation_store.save_recommendation(rec_payload, force=force)
+                except TypeError:
+                    saved_rec = self.recommendation_store.save_recommendation(rec_payload)
 
         return OrchestrationResult(
             status=final_status,
@@ -496,5 +745,102 @@ class SOAROrchestrator:
             workflow_events=workflow.to_dict(),
             audit_records=audit.to_dict(),
             errors=errors,
-            pipeline_stages=stages,
+            pipeline_stages=stages.finalize(),
         )
+
+
+ORIGIN_ORDER = {"graph_live": 0, "static_mapping": 1, "vector_semantic": 2, "vector_lexical": 2, "alert_log": 3}
+ORIGIN_SOURCE_LABEL = {
+    "graph_live": "neo4j_graph", "static_mapping": "local_kb_fallback",
+    "vector_semantic": "vector_kb", "vector_lexical": "vector_kb", "alert_log": "alert_log",
+}
+ORIGIN_ENTITY_TYPE = {"alert_log": "LogSignal", "vector_semantic": "KnowledgeChunk", "vector_lexical": "KnowledgeChunk"}
+
+
+def _recommendation_domain(alert_obj: Any) -> str:
+    try:
+        from .attack_classifier import detect_alert_domain
+        return {"web": "web_waf", "endpoint": "endpoint"}.get(detect_alert_domain(alert_obj), "unknown")
+    except Exception:
+        return "unknown"
+
+
+def hybrid_to_context_evidence(hybrid_res: Any) -> List[ContextEvidence]:
+    """Lắp ráp evidence từ HybridRAGResult cho AI Analyst (dùng chung giữa pipeline và bộ đánh giá 4N.33).
+    Evidence bị gắn cờ prompt-injection bị loại khỏi context gửi LLM."""
+    out: List[ContextEvidence] = []
+    for h_ev in sorted(getattr(hybrid_res, "evidence", []) or [], key=lambda e: ORIGIN_ORDER.get(e.origin, 9)):
+        if "prompt_injection_suspected" in h_ev.flags:
+            continue
+        out.append(ContextEvidence(
+            evidence_id=h_ev.evidence_id,
+            source=ORIGIN_SOURCE_LABEL.get(h_ev.origin, h_ev.origin),
+            entity_type=ORIGIN_ENTITY_TYPE.get(h_ev.origin, "Technique"),
+            entity_value=(h_ev.entities.get("mitre") or [h_ev.provenance.get("chunk_id") or h_ev.evidence_id])[0],
+            relationship="supports_alert",
+            description=h_ev.content,
+            confidence=f"{h_ev.final_score:.2f}",
+            metadata={
+                "origin": h_ev.origin,
+                "knowledge_class": h_ev.knowledge_class,
+                "evidence_category": h_ev.evidence_category,  # RAG-03: carried to the analyst, prompt and UI
+                "source_authority": h_ev.source_authority,
+                "provenance": h_ev.provenance,
+                "final_score": h_ev.final_score,
+                "title": h_ev.title,
+            },
+        ))
+    return out
+
+
+def build_playbook_recommendation(alert_obj: NormalizedAlert, playbook_res: Any, hybrid_res: Any) -> Dict[str, Any]:
+    """Khuyến nghị playbook có căn cứ: rule khớp, evidence khớp, lý do, mức phù hợp, bước, rủi ro, phê duyệt."""
+    if playbook_res is None:
+        return {"status": "NOT_RUN"}
+    cls = (hybrid_res.classification if hybrid_res else {}) or {}
+    waf_id = getattr(playbook_res, "waf_playbook_id", "") or ""
+    spec: Dict[str, Any] = {}
+    if waf_id:
+        try:
+            from .playbook_engine import get_waf_playbook_yaml
+            spec = get_waf_playbook_yaml(waf_id) or {}
+        except Exception:
+            spec = {}
+    signals = cls.get("signals", [])
+    hybrid_evidence = hybrid_res.to_dict()["evidence"] if hybrid_res else []
+    matching_evidence = [
+        e["evidence_id"] for e in hybrid_evidence
+        if waf_id and (waf_id in e.get("entities", {}).get("waf_playbook", []) or e.get("origin") == "alert_log")
+    ]
+    if not waf_id or cls.get("attack_type") in (None, "unknown"):
+        status = "INSUFFICIENT_EVIDENCE"
+        reason = "Không có tín hiệu phân loại đủ mạnh để khớp WAF playbook; dùng playbook tổng quát, cần analyst đánh giá."
+    else:
+        status = "MATCHED"
+        reason = "; ".join(
+            f"{sg['field']}={sg['value']} -> {sg['attack_type']} ({sg['strength']})" for sg in signals if sg.get("attack_type")
+        ) or "keyword match"
+    return {
+        "status": status,
+        "playbook_id": waf_id or getattr(playbook_res, "playbook_id", ""),
+        "engine_playbook_id": getattr(playbook_res, "playbook_id", ""),
+        "playbook_name": spec.get("name") or getattr(playbook_res, "playbook_name", ""),
+        "alert_context": {
+            "alert_id": alert_obj.alert_id, "rule_id": alert_obj.rule_id, "rule_level": alert_obj.rule_level,
+            "src_ip": alert_obj.ip, "url_path": alert_obj.url_path, "description": alert_obj.description,
+        },
+        "matching_rule": next((f"{sg['field']}={sg['value']}" for sg in signals if sg.get("strength") == "strong"), f"rule.id={alert_obj.rule_id}"),
+        "matching_evidence": matching_evidence,
+        "reason_for_selection": reason,
+        "match_strength": cls.get("match_strength", "none"),
+        "match_strength_note": "Thang heuristic thứ tự (strong = CRS id / rule.groups, medium = keyword), không phải xác suất.",
+        "attack_succeeded_indicator": bool(cls.get("attack_succeeded")),
+        "recommended_steps": [st.get("name") or st.get("action") for st in (spec.get("analysis_steps") or []) if isinstance(st, dict)],
+        "recommended_actions": spec.get("recommended_actions") or [],
+        "risks": list(spec.get("false_positive_checks") or []) + [
+            "Mọi hành động ngăn chặn chỉ là đề xuất (executed=false); chặn nhầm IP có thể ảnh hưởng người dùng hợp lệ."
+        ],
+        "conflicts": hybrid_res.conflicts if hybrid_res else [],
+        "requires_human_approval": True,
+        "execution_mode": "ADVISORY_ONLY",
+    }

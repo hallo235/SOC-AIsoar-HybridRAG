@@ -57,8 +57,14 @@ class NormalizedAlert:
     url_path: Optional[str] = None
     http_status: Optional[int] = None
     user_agent: Optional[str] = None
-    source_mode: str = "live"
+    source_mode: str = "synthetic"
     dataset_id: Optional[str] = None
+    parent_process: Optional[str] = None
+    command_line: Optional[str] = None
+    windows_event_id: Optional[str] = None
+    target_filename: Optional[str] = None
+    channel: Optional[str] = None
+    id: Optional[str] = None
 
     @property
     def src_ip(self) -> str:
@@ -97,11 +103,22 @@ class NormalizedAlert:
         is_mock: bool = False,
         trace_id: Optional[str] = None,
         correlation_id: Optional[str] = None,
+        source_mode: Optional[str] = None,
     ) -> "NormalizedAlert":
         if not isinstance(raw_alert, dict):
             raise ValueError("Alert payload must be a dictionary")
 
-        rule = raw_alert.get("rule") or {}
+        rule = raw_alert.get("rule")
+        if not isinstance(rule, dict) or not rule:
+            if raw_alert.get("rule_id"):
+                rule = {
+                    "id": str(raw_alert.get("rule_id")),
+                    "level": raw_alert.get("rule_level") or raw_alert.get("level") or 10,
+                    "description": str(raw_alert.get("description") or raw_alert.get("rule_message") or "Security Alert"),
+                }
+            else:
+                rule = {}
+
         agent = raw_alert.get("agent") or {}
         data = raw_alert.get("data") or {}
         alert_id = raw_alert.get("id") or raw_alert.get("alert_id") or raw_alert.get("event_id")
@@ -129,9 +146,58 @@ class NormalizedAlert:
             http_status = None
         user_agent = data.get("user_agent") or data.get("useragent") or raw_alert.get("user_agent")
 
-        source_mode = str(raw_alert.get("source_mode") or ("simulation" if is_mock else "live"))
+        # ADR-29: source_mode do kênh nạp xác định (webhook đã xác thực) thắng nhãn tự khai trong alert
+        source_mode = str(source_mode or raw_alert.get("source_mode") or ("simulation" if is_mock else "synthetic"))
         dataset_id = str(raw_alert["dataset_id"]) if raw_alert.get("dataset_id") else None
         cleaned_raw = redact_sensitive_dict(raw_alert)
+        if isinstance(cleaned_raw, dict):
+            cleaned_raw.pop("ground_truth", None)
+
+        win_data = data.get("win") if isinstance(data.get("win"), dict) else {}
+        win_ev = win_data.get("eventdata") if isinstance(win_data.get("eventdata"), dict) else {}
+        win_sys = win_data.get("system") if isinstance(win_data.get("system"), dict) else {}
+
+        parent_process_val = data.get("parent_process") or win_ev.get("parentImage") or None
+        command_line_val = data.get("command_line") or win_ev.get("commandLine") or None
+        windows_event_id_val = str(win_sys.get("eventID")) if win_sys.get("eventID") is not None else None
+        target_filename_val = data.get("target_filename") or win_ev.get("targetFilename") or None
+        channel_val = win_sys.get("channel") or None
+
+        user_val = data.get("user") or data.get("username")
+        if not user_val and win_ev:
+            user_val = win_ev.get("targetUserName") or win_ev.get("user") or win_ev.get("subjectUserName")
+        if not user_val:
+            user_val = "unknown"
+
+        src_ip_val = data.get("srcip") or data.get("src_ip")
+        if (not src_ip_val or src_ip_val == "unknown") and win_ev:
+            candidate_ip = win_ev.get("ipAddress")
+            if candidate_ip and str(candidate_ip).strip() not in ("-", "", "127.0.0.1", "::1"):
+                src_ip_val = candidate_ip
+        if not src_ip_val:
+            src_ip_val = "unknown"
+
+        process_val = data.get("process") or raw_alert.get("process")
+        if (not process_val or process_val == "unknown") and win_ev:
+            process_val = win_ev.get("image") or win_ev.get("parentImage") or win_ev.get("originalFileName")
+        if not process_val:
+            process_val = "unknown"
+
+        agent_name = (
+            (agent.get("name") if isinstance(agent, dict) else str(agent))
+            or (agent.get("id") if isinstance(agent, dict) else None)
+            or raw_alert.get("agent")
+            or "unknown"
+        )
+        host_name = (
+            (agent.get("name") if isinstance(agent, dict) else None)
+            or raw_alert.get("host")
+            or raw_alert.get("location")
+            or agent_name
+        )
+        user_final = str(user_val if user_val != "unknown" else (raw_alert.get("user") or "unknown"))
+        ip_final = str(src_ip_val if src_ip_val != "unknown" else (raw_alert.get("ip") or "unknown"))
+        process_final = str(process_val if process_val != "unknown" else (raw_alert.get("process") or "unknown"))
 
         normalized = cls(
             alert_id=str(alert_id),
@@ -147,11 +213,13 @@ class NormalizedAlert:
             rule_level=str(rule.get("level") or "unknown"),
             severity=str(raw_alert.get("severity") or rule.get("level") or "unknown"),
             description=str(rule.get("description") or raw_alert.get("description") or "No description provided"),
-            agent=str(agent.get("name") or agent.get("id") or "unknown"),
-            host=str(agent.get("name") or raw_alert.get("location") or raw_alert.get("host") or "unknown"),
-            user=str(data.get("user") or data.get("username") or "unknown"),
-            ip=str(data.get("srcip") or agent.get("ip") or "unknown"),
-            process=str(data.get("process") or raw_alert.get("process") or "unknown"),
+            agent=str(agent_name),
+            host=str(host_name),
+            user=user_final,
+            # Không dùng agent.ip làm IP nguồn: agent là máy được giám sát (sensor/nạn nhân), không phải kẻ tấn công.
+            # Gán nhầm sẽ biến IP của chính hệ thống thành mục tiêu đề xuất BLOCK.
+            ip=ip_final,
+            process=process_final,
             status="NORMALIZED",
             raw_event=cleaned_raw,
             http_method=str(http_method) if http_method else None,
@@ -160,6 +228,11 @@ class NormalizedAlert:
             user_agent=str(user_agent) if user_agent else None,
             source_mode=source_mode,
             dataset_id=dataset_id,
+            parent_process=str(parent_process_val) if parent_process_val else None,
+            command_line=str(command_line_val) if command_line_val else None,
+            windows_event_id=str(windows_event_id_val) if windows_event_id_val else None,
+            target_filename=str(target_filename_val) if target_filename_val else None,
+            channel=str(channel_val) if channel_val else None,
         )
         normalized.validate()
         return normalized
