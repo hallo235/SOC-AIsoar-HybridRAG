@@ -51,6 +51,7 @@ The single failure is pre-existing and unrelated: `test_mission4d_live_intellige
 `SOAR_POSTGRES_INTEGRATION_TESTS`, 2 real-Wazuh tests (BLOCKED).
 
 ## 6. Production and infrastructure
+- **2026-11-28 staging deploy VERIFIED (owner-run):** release `64cf494f0057` (`VERSION.json`) on `/opt/soc-aisoar`; `soar_db` at `d3f5a7b9c1e2`; liveness/readiness 200; HTTPS 303 to login; `soar-api`/`soar-worker` active; backup `soar_db_backup_20261128_093746Z.sql.gz` restore-tested. Wazuh push/pull still BLOCKED (W-01/W-02); demo-password rotation (A-04) still open.
 | Item | Status |
 |---|---|
 | Ubuntu SOAR host `<soar-tailnet-ip>` (`/opt/soc-aisoar`) | NOT VERIFIED — no agent access; 4N.40 code not deployed |

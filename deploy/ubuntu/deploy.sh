@@ -121,7 +121,12 @@ systemctl reload nginx
 echo "=========================================================="
 echo " Deployment Successfully Finished! Verifying health..."
 echo "=========================================================="
-sleep 2
-curl -sf http://127.0.0.1:8765/api/v1/system/liveness || { echo "Liveness check failed!"; exit 1; }
+# The API needs several seconds to import ChromaDB/LangChain after a restart (2026-11-28: ~4 s on the staging VM),
+# so a single check after `sleep 2` reported a false failure. Poll for up to 90 s.
+for _ in $(seq 1 45); do
+    curl -sf -m 3 http://127.0.0.1:8765/api/v1/system/liveness >/dev/null && break
+    sleep 2
+done
+curl -sf http://127.0.0.1:8765/api/v1/system/liveness || { echo "Liveness check failed after 90 s (journalctl -u soar-api)!"; exit 1; }
 curl -sf http://127.0.0.1:8765/api/v1/system/readiness || { echo "Readiness check failed!"; exit 1; }
 echo "Deployment verified. System is HEALTHY."

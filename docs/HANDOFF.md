@@ -179,3 +179,32 @@ Committing these is part of A-01 (owner decision).
   includes `soar/incident_correlation.py`, `soc_dashboard/routes/incidents.py` and the new tests.
 - **Next:** A-01 baseline → `build_release.py <sha>` → Phase 1 Ubuntu; then run COR-01 on real (live) alerts; per-alert
   factorised risk in the rule engine; RAG evaluation set; per-model breakers if Free-Tier 429s are per model.
+
+## 15. Release baseline 2026-11-28 (local branch ready; push BLOCKED by GitHub permission)
+- **Branch** `release/2026-11-28-baseline` = 13 commits on `origin/main` (`81bff7b`), built with a temporary index (real
+  index/working tree untouched; the 18 old local commits with tailnet identifiers stay unpushed, nothing rewritten).
+  **Tip `771313d08a88ee45e0d6d989901b0e0c2b700ef5`.**
+- **Gates on the tip:** gitleaks `origin/main..tip` 0; identifier scan 0 (tailnet IPs/FQDN, lab LAN `192.168.2.x`,
+  user paths/names, Neo4j host/user, lab VM hostnames → `lab-*`); `build_release.py` PASS →
+  `soc-aisoar-771313d08a88.tar.gz` sha256 `d836d2ec351eb0f9eb9da4b2f8c9a8faacb6c8ebfba7f5f010576c5ef80afdea` (scratchpad `release/dist`).
+- **Full suite on a checkout of `1aa6cce` (no `.env`, isolated PG 18):** 3.13 — 1507 passed / 3 failed / 7 skipped;
+  3.10 — 1506 / 4 / 7. Failures: `vmrun` (env), AKI on 3.10 (OpenSSL 1.1.1), `test_current_head_fails_gate…` (obsolete
+  assumption — fixed in `771313d`, 4/4 pass), `test_real_wazuh_sender_to_real_http_server_end_to_end` (Windows loopback
+  race under load: WinError 10053 on early 401; passes 4/4 in isolation on both trees) — KNOWN FLAKY, not a release regression.
+- **Push:** `git push` → HTTP 403; the only authenticated account (`gh auth status`) has `push: false` on
+  `hallo235/SOC-AIsoar-HybridRAG`. Owner action: grant Write, or push from an account with access.
+- **Ubuntu:** full command set given to the owner (fresh install + upgrade, preflight, backup, deploy.sh, admin users,
+  health, rollback); also `docs/review/RELEASE_PLAN.md` §5–6. NOT VERIFIED on Ubuntu.
+- **Update (same day):** first Ubuntu attempt failed before any change — the archive had CRLF in every text file
+  (`git archive` applies Git for Windows' system `core.autocrlf=true`) and `.sha256` was CRLF. Fixed in commit 14
+  `64cf494f0057b1bb68a72e960ce483cfe42eaa78` (byte-exact LF archive, new `crlf_files` gate, LF `.sha256`,
+  `.gitattributes`). New artifact `soc-aisoar-64cf494f0057.tar.gz` sha256
+  `0568f93f84f3d62ceb7597a3cef089e3e6807f0af3f201cba1538f9aefa1102d` (387 text files, 0 CR). Ubuntu target verified
+  read-only by the owner: 22.04.5, Python 3.10.12, OpenSSL 3.0.2, PG 14, live DB `soar_db` at `a7c3e5d9b1f2`,
+  Four-Eyes violations 0; `/opt/soc-aisoar` is a copy, not a git checkout. Phase scripts (backup/env/deploy/verify/
+  rollback) handed to the owner from the scratchpad `release/vm/`.
+- **Deployed to staging 2026-11-28 (owner ran the phase scripts):** code `64cf494f0057`, migration to `d3f5a7b9c1e2`,
+  liveness/readiness OK, HTTPS 303 → login, services active, no errors in the journal. The only failure was
+  `deploy.sh`'s single liveness probe 2 s after restart (API needs ~4 s) — fixed to poll up to 90 s (commit 15).
+  Left on the VM by design: `/opt/releases/*`, `/opt/soc-aisoar-code-pre-20261128T093738Z.tgz`, `.env.bak.*`, scratch
+  DB `soar_restore_check_20261128t093738z` (owner may drop it). Next: A-04 rotation, push permission, W-01/W-02.
