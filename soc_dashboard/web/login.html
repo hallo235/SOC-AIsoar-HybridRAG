@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign In | SOC AI-SOAR Enterprise Console</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    :root {
+      --canvas: #0b1220;
+      --surface: #172235;
+      --surface-elevated: #202d40;
+      --border-subtle: #22334a;
+      --border-strong: #2e4362;
+      --border-focus: #3b82f6;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --text-main: #e2e8f0;
+      --text-muted: #94a3b8;
+      --text-faint: #64748b;
+      --sev-critical: #dc5555;
+      --status-ok: #22a06b;
+      --status-warn: #d69e36;
+      --font-primary: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: var(--canvas);
+      background-image: 
+        radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.08) 0%, transparent 60%),
+        radial-gradient(circle at 100% 100%, rgba(34, 160, 107, 0.04) 0%, transparent 50%);
+      color: var(--text-main);
+      font-family: var(--font-primary);
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 1.5rem;
+    }
+
+    .login-container {
+      width: 100%;
+      max-width: 440px;
+    }
+
+    .login-card {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+      padding: 2.2rem 2rem;
+    }
+
+    .brand-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 1.25rem;
+    }
+
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+      color: #ffffff;
+      border-radius: 6px;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+    }
+    .brand-mark svg {
+      width: 22px;
+      height: 22px;
+      stroke: currentColor;
+      stroke-width: 2;
+      fill: none;
+    }
+
+    .brand-title h1 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #ffffff;
+      letter-spacing: -0.01em;
+      line-height: 1.2;
+    }
+    .brand-title p {
+      margin-top: 3px;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      letter-spacing: 0.02em;
+    }
+
+    .login-banner {
+      background: rgba(59, 130, 246, 0.08);
+      border-left: 3px solid var(--primary);
+      padding: 8px 12px;
+      border-radius: 0 4px 4px 0;
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 1.25rem;
+      line-height: 1.4;
+    }
+
+    .alert-banner {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 4px;
+      font-size: 12px;
+      margin-bottom: 1.25rem;
+      line-height: 1.45;
+    }
+    .alert-banner.error {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      background: rgba(220, 85, 85, 0.12);
+      border: 1px solid rgba(220, 85, 85, 0.4);
+      color: #fca5a5;
+    }
+    .alert-banner.warning {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      background: rgba(214, 158, 54, 0.12);
+      border: 1px solid rgba(214, 158, 54, 0.4);
+      color: #fde047;
+    }
+    .alert-banner svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .form-group {
+      margin-bottom: 1.15rem;
+    }
+    .form-group label {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+      letter-spacing: 0.01em;
+    }
+
+    .form-control {
+      width: 100%;
+      height: 38px;
+      padding: 8px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      background: var(--surface-elevated);
+      color: #ffffff;
+      font-size: 13px;
+      font-family: inherit;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .form-control:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+    }
+    .form-control::placeholder {
+      color: var(--text-faint);
+    }
+
+    .password-wrapper {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .password-wrapper input {
+      padding-right: 40px;
+    }
+    .btn-toggle-pwd {
+      position: absolute;
+      right: 8px;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 4px;
+      display: grid;
+      place-items: center;
+      border-radius: 3px;
+    }
+    .btn-toggle-pwd:hover {
+      color: var(--text-main);
+    }
+    .btn-toggle-pwd:focus {
+      outline: 2px solid var(--primary);
+    }
+    .btn-toggle-pwd svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+    }
+
+    .btn-submit {
+      width: 100%;
+      height: 40px;
+      background: var(--primary);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 4px;
+      font-weight: 600;
+      font-size: 13px;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.05s;
+      margin-top: 0.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .btn-submit:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+    .btn-submit:active:not(:disabled) {
+      transform: scale(0.99);
+    }
+    .btn-submit:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .footer-note {
+      margin-top: 1.5rem;
+      text-align: center;
+      font-size: 11px;
+      color: var(--text-faint);
+      line-height: 1.45;
+    }
+    .security-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--status-ok);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="login-container">
+    <main class="login-card" role="main">
+      <div class="brand-header">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </div>
+        <div class="brand-title">
+          <h1>SOC AI-SOAR Platform</h1>
+          <p>ENTERPRISE SECURITY CONSOLE &middot; v4.8.1</p>
+        </div>
+      </div>
+
+      <div class="login-banner">
+        <strong>Enterprise Unified IAM:</strong> NIST SP 800-63B standard password hashing, server-authoritative session cookies, and multi-role ABAC workspaces.
+      </div>
+
+      <!-- Alert Banners -->
+      <div id="session-expired-banner" class="alert-banner warning" role="alert" style="display:none;">
+        <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <div><strong>Session Expired:</strong> Your authenticated session has timed out. Please sign in again.</div>
+      </div>
+
+      <div id="error-message" class="alert-banner error" role="alert">
+        <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+        <span id="error-text">Authentication failed.</span>
+      </div>
+
+      <form id="login-form" novalidate>
+        <div class="form-group">
+          <label for="username">Operator Username</label>
+          <input type="text" id="username" class="form-control" placeholder="e.g. analyst1, developer" required autocomplete="username" spellcheck="false">
+        </div>
+
+        <div class="form-group">
+          <label for="password">Security Password</label>
+          <div class="password-wrapper">
+            <input type="password" id="password" class="form-control" placeholder="Enter password" required autocomplete="current-password">
+            <button type="button" id="btn-toggle-password" class="btn-toggle-pwd" aria-label="Show password" title="Toggle password visibility">
+              <svg id="eye-icon" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" id="submit-btn" class="btn-submit">
+          <span>Sign In to Console</span>
+        </button>
+      </form>
+
+      <div class="footer-note">
+        <div>Advisory-Only Mode (<code>executed: false</code>) &middot; Automated containment disabled by policy.</div>
+        <div class="security-badge">
+          <svg style="width:12px;height:12px;" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          RBAC + ABAC Boundary Enforced
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function() {
+      const uInput = document.getElementById('username');
+      const pInput = document.getElementById('password');
+      const errBox = document.getElementById('error-message');
+      const errText = document.getElementById('error-text');
+      const expiredBanner = document.getElementById('session-expired-banner');
+      const submitBtn = document.getElementById('submit-btn');
+      const togglePwdBtn = document.getElementById('btn-toggle-password');
+      const eyeIcon = document.getElementById('eye-icon');
+
+      // Check URL parameters for session expiry
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('reason') === 'session_expired' || params.get('expired') === 'true') {
+        expiredBanner.style.display = 'flex';
+      }
+
+      // Password visibility toggle
+      let showPassword = false;
+      togglePwdBtn.addEventListener('click', () => {
+        showPassword = !showPassword;
+        pInput.type = showPassword ? 'text' : 'password';
+        togglePwdBtn.setAttribute('aria-label', showPassword ? 'Hide password' : 'Show password');
+        eyeIcon.innerHTML = showPassword 
+          ? '<path d="m2 2 20 20"/><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>'
+          : '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>';
+      });
+
+      // Handle Authentication Submission
+      document.getElementById('login-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        errBox.style.display = 'none';
+        expiredBanner.style.display = 'none';
+
+        const username = uInput.value.trim();
+        const password = pInput.value;
+
+        if (!username || !password) {
+          errText.textContent = 'Please enter both username and password.';
+          errBox.style.display = 'flex';
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span>Verifying credentials...</span>';
+
+        try {
+          const resp = await fetch('/api/v1/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+          });
+
+          const data = await resp.json().catch(() => ({}));
+
+          if (!resp.ok) {
+            let msg = 'Authentication failed. Please check your credentials.';
+            if (resp.status === 403 && data.detail && data.detail.toLowerCase().includes('vô hiệu')) {
+              msg = 'Account disabled. Contact your security administrator.';
+            } else if (resp.status === 429) {
+              msg = 'Too many failed login attempts. Account temporarily locked.';
+            } else if (data.detail) {
+              msg = data.detail;
+            }
+            throw new Error(msg);
+          }
+
+          // Authoritative identity storage for frontend rendering
+          const token = data.token;
+          try {
+            localStorage.setItem('soc_token', token);
+            localStorage.setItem('soc_user', JSON.stringify(data.user || {}));
+            localStorage.setItem('soc_roles', JSON.stringify(data.roles || []));
+            localStorage.setItem('soc_permissions', JSON.stringify(data.permissions || []));
+          } catch(e) {}
+
+          // Chống open-redirect / DOM XSS (next=javascript:..., //evil, /\evil): chỉ đường dẫn tương đối cùng origin.
+          const rawNext = params.get('next') || '/soc1.html';
+          const isSafeNext = typeof rawNext === 'string' && rawNext.startsWith('/') && !rawNext.startsWith('//') &&
+            !rawNext.includes('\\') && !/[\u0000-\u001f\u007f]/.test(rawNext);
+          const nextUrl = isSafeNext ? new URL(rawNext, window.location.origin) : null;
+          window.location.href = (nextUrl && nextUrl.origin === window.location.origin)
+            ? nextUrl.pathname + nextUrl.search + nextUrl.hash
+            : '/soc1.html';
+        } catch (err) {
+          errText.textContent = err.message || 'Server connection error.';
+          errBox.style.display = 'flex';
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = '<span>Sign In to Console</span>';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
