@@ -184,7 +184,7 @@ Committing these is part of A-01 (owner decision).
 - **Branch** `release/2026-11-28-baseline` = 13 commits on `origin/main` (`81bff7b`), built with a temporary index (real
   index/working tree untouched; the 18 old local commits with tailnet identifiers stay unpushed, nothing rewritten).
   **Tip `771313d08a88ee45e0d6d989901b0e0c2b700ef5`.**
-- **Gates on the tip:** gitleaks `origin/main..tip` 0; identifier scan 0 (tailnet IPs/FQDN, lab LAN `192.168.2.x`,
+- **Gates on the tip:** gitleaks `origin/main..tip` 0; identifier scan 0 (tailnet IPs/FQDN, lab LAN `<lab-lan-ip-N>`,
   user paths/names, Neo4j host/user, lab VM hostnames → `lab-*`); `build_release.py` PASS →
   `soc-aisoar-771313d08a88.tar.gz` sha256 `d836d2ec351eb0f9eb9da4b2f8c9a8faacb6c8ebfba7f5f010576c5ef80afdea` (scratchpad `release/dist`).
 - **Full suite on a checkout of `1aa6cce` (no `.env`, isolated PG 18):** 3.13 — 1507 passed / 3 failed / 7 skipped;
