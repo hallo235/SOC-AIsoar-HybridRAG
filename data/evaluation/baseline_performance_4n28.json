@@ -1,0 +1,322 @@
+{
+  "benchmark_timestamp": "2026-11-20T10:32:03Z",
+  "system_resources": {
+    "before": {
+      "os": "Windows",
+      "python_version": "3.13.2",
+      "cpu_count": 12,
+      "pid": 828
+    },
+    "after": {
+      "os": "Windows",
+      "python_version": "3.13.2",
+      "cpu_count": 12,
+      "pid": 828
+    }
+  },
+  "api_benchmarks": {
+    "public_health:/api/v1/system/health": {
+      "p50": 1.77,
+      "p95": 2.19,
+      "p99": 7.88,
+      "mean": 1.96,
+      "min": 1.43,
+      "max": 7.88,
+      "status_code": 200,
+      "response_bytes": 149,
+      "samples": 30
+    },
+    "public_liveness:/api/v1/system/liveness": {
+      "p50": 1.67,
+      "p95": 2.03,
+      "p99": 2.05,
+      "mean": 1.71,
+      "min": 1.46,
+      "max": 2.05,
+      "status_code": 200,
+      "response_bytes": 18,
+      "samples": 30
+    },
+    "public_readiness:/api/v1/system/readiness": {
+      "p50": 1.68,
+      "p95": 1.96,
+      "p99": 1.96,
+      "mean": 1.69,
+      "min": 1.4,
+      "max": 1.96,
+      "status_code": 200,
+      "response_bytes": 18,
+      "samples": 30
+    },
+    "unauth_governance_401:/api/v1/governance/playbooks": {
+      "p50": 1.75,
+      "p95": 2.24,
+      "p99": 2.27,
+      "mean": 1.79,
+      "min": 1.52,
+      "max": 2.27,
+      "status_code": 401,
+      "response_bytes": 125,
+      "samples": 30
+    },
+    "auth_alerts_list_all:/api/alerts": {
+      "p50": 90.99,
+      "p95": 172.58,
+      "p99": 179.04,
+      "mean": 100.28,
+      "min": 87.8,
+      "max": 179.04,
+      "status_code": 200,
+      "response_bytes": 238376,
+      "samples": 30
+    },
+    "auth_alerts_paged_50:/api/alerts?limit=50": {
+      "p50": 89.99,
+      "p95": 170.39,
+      "p99": 171.82,
+      "mean": 97.72,
+      "min": 85.29,
+      "max": 171.82,
+      "status_code": 200,
+      "response_bytes": 117425,
+      "samples": 30
+    },
+    "auth_alerts_paged_20:/api/alerts?limit=20": {
+      "p50": 90.06,
+      "p95": 171.6,
+      "p99": 185.4,
+      "mean": 98.62,
+      "min": 84.56,
+      "max": 185.4,
+      "status_code": 200,
+      "response_bytes": 44855,
+      "samples": 30
+    },
+    "auth_history_list:/api/history": {
+      "p50": 9.86,
+      "p95": 11.7,
+      "p99": 11.83,
+      "mean": 10.14,
+      "min": 9.02,
+      "max": 11.83,
+      "status_code": 200,
+      "response_bytes": 33,
+      "samples": 30
+    },
+    "auth_approvals_list_all:/api/v1/approvals": {
+      "p50": 428.88,
+      "p95": 489.94,
+      "p99": 512.08,
+      "mean": 409.72,
+      "min": 339.35,
+      "max": 512.08,
+      "status_code": 200,
+      "response_bytes": 50282,
+      "samples": 30
+    },
+    "auth_approvals_pending_20:/api/v1/approvals?status=PENDING&limit=20": {
+      "p50": 426.91,
+      "p95": 452.41,
+      "p99": 463.92,
+      "mean": 403.68,
+      "min": 341.78,
+      "max": 463.92,
+      "status_code": 200,
+      "response_bytes": 9669,
+      "samples": 30
+    },
+    "auth_playbooks_list:/api/v1/governance/playbooks": {
+      "p50": 16.93,
+      "p95": 27.0,
+      "p99": 34.92,
+      "mean": 18.57,
+      "min": 15.09,
+      "max": 34.92,
+      "status_code": 200,
+      "response_bytes": 5449,
+      "samples": 30
+    },
+    "auth_knowledge_domains:/api/v1/governance/knowledge/domains": {
+      "p50": 9.94,
+      "p95": 11.03,
+      "p99": 13.03,
+      "mean": 10.01,
+      "min": 9.16,
+      "max": 13.03,
+      "status_code": 200,
+      "response_bytes": 1940,
+      "samples": 30
+    }
+  },
+  "database_benchmarks": {
+    "queries": {
+      "soar_alerts_top_50": {
+        "p50": 0.21,
+        "p95": 0.47,
+        "p99": 4.94,
+        "mean": 0.35,
+        "min": 0.19,
+        "max": 4.94,
+        "rows_returned": 50,
+        "samples": 50
+      },
+      "soar_alerts_count": {
+        "p50": 0.19,
+        "p95": 0.47,
+        "p99": 1.61,
+        "mean": 0.27,
+        "min": 0.19,
+        "max": 1.61,
+        "rows_returned": 1,
+        "samples": 50
+      },
+      "soar_recommendations_recent": {
+        "p50": 0.17,
+        "p95": 0.33,
+        "p99": 0.39,
+        "mean": 0.21,
+        "min": 0.16,
+        "max": 0.39,
+        "rows_returned": 50,
+        "samples": 50
+      },
+      "soar_approvals_pending": {
+        "p50": 0.15,
+        "p95": 0.35,
+        "p99": 4.06,
+        "mean": 0.26,
+        "min": 0.14,
+        "max": 4.06,
+        "rows_returned": 50,
+        "samples": 50
+      },
+      "iam_audit_logs_recent": {
+        "p50": 0.21,
+        "p95": 0.43,
+        "p99": 4.84,
+        "mean": 0.35,
+        "min": 0.2,
+        "max": 4.84,
+        "rows_returned": 50,
+        "samples": 50
+      },
+      "soar_playbook_definitions": {
+        "p50": 0.12,
+        "p95": 0.28,
+        "p99": 0.32,
+        "mean": 0.15,
+        "min": 0.12,
+        "max": 0.32,
+        "rows_returned": 5,
+        "samples": 50
+      }
+    },
+    "pool_status": {
+      "pool_size": 10,
+      "checked_in": 1,
+      "checked_out": 0,
+      "overflow": -9
+    }
+  },
+  "neo4j_benchmarks": {
+    "sqli_technique_lookup": {
+      "p50": 0.02,
+      "p95": 0.12,
+      "p99": 0.12,
+      "mean": 0.03,
+      "min": 0.02,
+      "max": 0.12,
+      "hits": 1,
+      "status": "FALLBACK",
+      "source": "local_kb_fallback"
+    },
+    "xss_technique_lookup": {
+      "p50": 0.02,
+      "p95": 0.03,
+      "p99": 0.03,
+      "mean": 0.02,
+      "min": 0.02,
+      "max": 0.03,
+      "hits": 1,
+      "status": "FALLBACK",
+      "source": "local_kb_fallback"
+    },
+    "lfi_technique_lookup": {
+      "p50": 0.02,
+      "p95": 0.03,
+      "p99": 0.03,
+      "mean": 0.02,
+      "min": 0.02,
+      "max": 0.03,
+      "hits": 1,
+      "status": "FALLBACK",
+      "source": "local_kb_fallback"
+    }
+  },
+  "chroma_bm25_benchmarks": {
+    "SQL injection union select web": {
+      "p50": 0.13,
+      "p95": 0.15,
+      "p99": 0.18,
+      "mean": 0.14,
+      "min": 0.13,
+      "max": 0.18,
+      "hits": 4,
+      "query": "SQL injection union select web application attack"
+    },
+    "Mimikatz credential dumping ls": {
+      "p50": 0.1,
+      "p95": 0.1,
+      "p99": 0.13,
+      "mean": 0.1,
+      "min": 0.09,
+      "max": 0.13,
+      "hits": 4,
+      "query": "Mimikatz credential dumping lsass memory access"
+    },
+    "gpupdate defrag routine admini": {
+      "p50": 0.07,
+      "p95": 0.08,
+      "p99": 0.15,
+      "mean": 0.07,
+      "min": 0.06,
+      "max": 0.15,
+      "hits": 4,
+      "query": "gpupdate defrag routine administrative baseline"
+    }
+  },
+  "hybrid_rag_ai_pipeline": {
+    "planner": {
+      "p50": 0.01,
+      "p95": 0.05,
+      "p99": 0.05,
+      "mean": 0.02,
+      "min": 0.01,
+      "max": 0.05
+    },
+    "hybrid_rag": {
+      "p50": 0.41,
+      "p95": 0.72,
+      "p99": 0.75,
+      "mean": 0.44,
+      "min": 0.39,
+      "max": 0.75
+    },
+    "recommendation": {
+      "p50": 0.02,
+      "p95": 0.05,
+      "p99": 0.09,
+      "mean": 0.02,
+      "min": 0.02,
+      "max": 0.09
+    },
+    "end_to_end_pipeline": {
+      "p50": 0.46,
+      "p95": 0.84,
+      "p99": 0.93,
+      "mean": 0.5,
+      "min": 0.44,
+      "max": 0.93
+    }
+  }
+}

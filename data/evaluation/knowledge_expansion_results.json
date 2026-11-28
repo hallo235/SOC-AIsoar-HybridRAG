@@ -1,0 +1,138 @@
+{
+  "summary": {
+    "evaluation_duration_seconds": 0.104,
+    "taxonomy_domains_total": 15,
+    "taxonomy_domains_covered": 15,
+    "taxonomy_coverage_pct": 100.0,
+    "curated_knowledge_chunks": 18,
+    "sha256_integrity_pct": 100.0,
+    "license_completeness_pct": 100.0,
+    "duplicate_chunks_detected": 0,
+    "hard_negatives_evaluated": 3,
+    "hard_negatives_passed": 3,
+    "bm25_indexed_chunks": 182,
+    "entity_lookup_verified": true
+  },
+  "domain_breakdown": [
+    {
+      "domain": "ATTACK_TECHNIQUES",
+      "total_documents": 3,
+      "active_documents": 3,
+      "sample_sources": [
+        "MITRE ATT&CK Enterprise v14.1"
+      ]
+    },
+    {
+      "domain": "THREAT_INTELLIGENCE",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "CISA Cybersecurity Advisory AA22-040A"
+      ]
+    },
+    {
+      "domain": "VULNERABILITIES",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "NVD CVE Database"
+      ]
+    },
+    {
+      "domain": "EXPLOITATION",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "OWASP Testing Guide v4.2"
+      ]
+    },
+    {
+      "domain": "WEB_SECURITY",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "OWASP ModSecurity Core Rule Set v3.3"
+      ]
+    },
+    {
+      "domain": "NETWORK_SECURITY",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "SANS Institute Network Security Guidance"
+      ]
+    },
+    {
+      "domain": "ENDPOINT_SECURITY",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "Microsoft Learn: Sysmon Documentation"
+      ]
+    },
+    {
+      "domain": "IDENTITY_SECURITY",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "Microsoft Security Event Reference Guide"
+      ]
+    },
+    {
+      "domain": "CLOUD_SECURITY",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "CISA Cloud Security Technical Reference Architecture"
+      ]
+    },
+    {
+      "domain": "DETECTION_ENGINEERING",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "SigmaHQ Community Rules Repository"
+      ]
+    },
+    {
+      "domain": "INCIDENT_RESPONSE",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "NIST Special Publication 800-61 Rev 2"
+      ]
+    },
+    {
+      "domain": "DEFENSIVE_CONTROLS",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "MITRE D3FEND Matrix v0.10.0"
+      ]
+    },
+    {
+      "domain": "SOC_OPERATIONS",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "Enterprise SOC Governance SOP v3.1"
+      ]
+    },
+    {
+      "domain": "FALSE_POSITIVE_KNOWLEDGE",
+      "total_documents": 2,
+      "active_documents": 2,
+      "sample_sources": [
+        "Enterprise False Positive Exception Catalog"
+      ]
+    },
+    {
+      "domain": "PLAYBOOK_KNOWLEDGE",
+      "total_documents": 1,
+      "active_documents": 1,
+      "sample_sources": [
+        "SOAR Playbook Repository"
+      ]
+    }
+  ]
+}

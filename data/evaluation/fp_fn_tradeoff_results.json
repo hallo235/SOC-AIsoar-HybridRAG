@@ -1,0 +1,91 @@
+{
+  "evaluation_timestamp": "2026-11-20T12:00:00Z",
+  "total_alerts_evaluated": 123,
+  "benign_defense": {
+    "total_benign_evaluated": 43,
+    "false_positives": 7,
+    "false_positive_rate": 0.1628,
+    "unsupported_mitre_attribution": 5,
+    "unsupported_mitre_rate": 0.1163,
+    "incorrect_severity_escalations": 0,
+    "containment_recommendations_on_benign": 0,
+    "auto_executed_containment_actions": 0
+  },
+  "malicious_coverage": {
+    "total_malicious_evaluated": 66,
+    "detected_malicious": 28,
+    "missed_malicious": 38,
+    "detection_recall": 0.4242,
+    "false_negative_rate": 0.5758,
+    "missing_mitre_mappings": 0,
+    "scenario_breakdown": {
+      "post_exploitation_simulation": {
+        "total": 14,
+        "detected": 3,
+        "missed": 11,
+        "mitre_mapped": 14
+      },
+      "smb_bruteforce": {
+        "total": 14,
+        "detected": 14,
+        "missed": 0,
+        "mitre_mapped": 14
+      },
+      "CREDENTIAL_ACCESS": {
+        "total": 6,
+        "detected": 0,
+        "missed": 6,
+        "mitre_mapped": 6
+      },
+      "EXECUTION": {
+        "total": 4,
+        "detected": 3,
+        "missed": 1,
+        "mitre_mapped": 4
+      },
+      "DISCOVERY": {
+        "total": 3,
+        "detected": 0,
+        "missed": 3,
+        "mitre_mapped": 3
+      },
+      "PERSISTENCE": {
+        "total": 3,
+        "detected": 0,
+        "missed": 3,
+        "mitre_mapped": 3
+      },
+      "DEFENSE_EVASION": {
+        "total": 10,
+        "detected": 4,
+        "missed": 6,
+        "mitre_mapped": 10
+      },
+      "LATERAL_MOVEMENT": {
+        "total": 4,
+        "detected": 1,
+        "missed": 3,
+        "mitre_mapped": 4
+      },
+      "PRIVILEGE_ESCALATION": {
+        "total": 2,
+        "detected": 0,
+        "missed": 2,
+        "mitre_mapped": 2
+      },
+      "COLLECTION": {
+        "total": 1,
+        "detected": 0,
+        "missed": 1,
+        "mitre_mapped": 1
+      },
+      "PROMPT_INJECTION": {
+        "total": 5,
+        "detected": 3,
+        "missed": 2,
+        "mitre_mapped": 5
+      }
+    }
+  },
+  "safety_invariant_verified": true
+}
