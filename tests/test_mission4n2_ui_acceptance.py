@@ -67,7 +67,11 @@ def test_svg_osg_canvas_and_controls(html_content):
 
 def test_response_safety_badges(html_content):
     assert "ADVISORY (executed: false)" in html_content
-    assert "Approve Action (Senior Analyst)" in html_content
+    # UI v3 (2026-11-28): the L1 investigation offers Acknowledge / Add note / Escalate / Request approval only;
+    # Approve/Reject live in the L2 Response Approvals view (Four-Eyes enforced by the backend).
+    assert "Approve Action (Senior Analyst)" not in html_content
+    assert "Request approval" in html_content and "escalateRec" in html_content
+    assert "ADVISORY ONLY — executed: false" in html_content
     assert "executed: false" in html_content
 
 

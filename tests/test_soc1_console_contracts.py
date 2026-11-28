@@ -124,17 +124,56 @@ def test_command_palette_markup_precedes_the_script():
     assert HTML.index('id="cmdk"') < HTML.index("const cmdk = {")
 
 
-def test_design_v2_tokens_and_rules():
-    """UI v2: brief tokens, severity != workflow colours, no fabricated risk, simulation visibly different,
-    approval needs a typed reason (no hard-coded note), no execute control."""
-    css = HTML[HTML.index('<style id="soc-design-v2">'):HTML.index("</style>", HTML.index('<style id="soc-design-v2">'))]
-    for tok in ("--bg-void:#080D16", "--sev-low:#67BFA0", "--status-ok:#4ADE80", "--text-main:#E8EEF7"):
+def _v3_css() -> str:
+    start = HTML.index('<style id="soc-design-v3">')
+    return HTML[start:HTML.index("</style>", start)]
+
+
+def test_design_v3_tokens_and_rules():
+    """UI v3: brief palette, four separate colour families, no fabricated values, simulation visibly different,
+    typed reasons for decisions, no execute control anywhere."""
+    css = _v3_css()
+    assert '<style id="soc-design-v2">' not in HTML
+    for tok in ("--bg-app:#111827", "--bg-sidebar:#0B1220", "--bg-panel:#1E293B", "--bg-card:#263449",
+                "--sev-critical-solid:#EF4444", "--sev-high-solid:#F97316", "--sev-medium-solid:#EAB308",
+                "--sev-low-solid:#38BDF8", "--health-ok:#10B981", "--accent-purple:#A855F7"):
         assert tok in css, tok
+    # Low severity must not share the Healthy colour; workflow tokens are not severity tokens.
+    assert "--sev-low-solid:#38BDF8" in css and "--health-ok:#10B981" in css
+    for wf in ("--wf-new", "--wf-ack", "--wf-review", "--wf-escalated", "--wf-resolved", "--wf-pending", "--wf-rejected"):
+        assert wf + ":" in css, wf
     assert "r.risk_score || 50" not in SCRIPT
     assert "chip-sim" in SCRIPT and "isLive(r)" in SCRIPT
     assert "Audited decision by analyst via Enterprise SOC Console" not in SCRIPT
     assert "askDecisionReason" in SCRIPT and 'id="decision-dialog"' in HTML
-    assert not re.search(r">\s*(Execute|Block now)\s*<", HTML, re.I)
+    assert not re.search(r">\s*(Execute|Block now|Isolate now)\s*<", HTML, re.I)
+
+
+def test_v3_removes_fabricated_values():
+    """The investigation showed a hard-coded all-green PIPELINE strip, pre-ticked SOP tasks, a default host
+    'ecommerce-prod', a default attack 'SQL Injection' and approval 'PENDING' when no proposal existed."""
+    assert "RECOMMENDATION_CREATED &check;" not in SCRIPT
+    assert "Triage alert headers and source IP" not in SCRIPT
+    assert "'ecommerce-prod'" not in SCRIPT
+    assert "rec.attack_type || 'SQL Injection'" not in SCRIPT
+    assert "rec.approval ? rec.approval.status : 'PENDING'" not in SCRIPT
+    assert "noData(" in SCRIPT and "Not available" in SCRIPT
+
+
+def test_v3_l1_actions_and_ai_degraded():
+    assert "window.escalateRec" in SCRIPT and "status: 'ESCALATED'" in SCRIPT
+    assert "Approve Action (Senior Analyst)" not in HTML
+    # Real ai_mode values from soar/orchestrator.py must map to the AI DEGRADED badge.
+    assert "rule_based|degraded|offline|deterministic|failed" in SCRIPT and ">AI DEGRADED<" in SCRIPT
+    assert "ADVISORY ONLY — executed: false" in HTML
+
+
+def test_v3_dashboard_widgets_and_states():
+    for wid in ("l1-timeline", "l1-sevdist", "l1-attacktypes", "l1-latency", "l1-aihealth", "l1-recent",
+                "l1-bursts", "l1-attackers", "l1-next", "l1-kpi-crithigh", "queue-error", "l1-error"):
+        assert f'id="{wid}"' in HTML, wid
+    assert "appState.loadError" in SCRIPT and "q-skel" in SCRIPT and 'body[data-ws="closed"] .ws-banner' in HTML
+    assert "document.body.dataset.ws = 'closed'" in SCRIPT
 
 
 def test_queue_bursts_and_escaping():
@@ -156,17 +195,28 @@ def _luminance(hex6: str) -> float:
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
 
-def test_design_v2_text_tokens_meet_wcag_aa_in_both_themes():
-    block = HTML[HTML.index('<style id="soc-design-v2">'):]
-    block = block[:block.index("</style>")]
-    fgs = ["--text-main", "--text-muted", "--text-faint", "--blue-accent", "--purple-intel", "--sev-critical",
-           "--sev-high", "--sev-medium", "--sev-low", "--status-ok", "--status-warn", "--status-err", "--status-neutral"]
+def test_design_v3_text_tokens_meet_wcag_aa_in_both_themes():
+    """Text tokens >= 4.5:1 on every resting content surface; sidebar text on the sidebar (dark in both themes).
+    Solid brief colours (--*-solid, --accent-*) are fills for bars/dots and are not used as body text."""
+    css = _v3_css()
+    content_fg = ["--text-primary", "--text-secondary", "--text-tertiary", "--text-main", "--text-muted", "--text-faint",
+                  "--blue-accent", "--purple-intel", "--ai", "--mitre", "--live", "--sim",
+                  "--sev-critical", "--sev-high", "--sev-medium", "--sev-low",
+                  "--wf-new", "--wf-ack", "--wf-review", "--wf-escalated", "--wf-resolved", "--wf-dismissed",
+                  "--wf-pending", "--wf-rejected", "--status-ok", "--status-warn", "--status-err", "--status-neutral"]
+    content_bg = ["--bg-app", "--bg-header", "--bg-panel", "--bg-card", "--bg-card-hover", "--bg-base", "--bg-surface",
+                  "--bg-elevated", "--bg-active"]
+    base = None
     for selector in (":root", '[data-theme="light"]'):
-        i = block.index(selector)
-        tokens = dict(re.findall(r"(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})", block[block.index("{", i):block.index("}", i)]))
-        bgs = [k for k in tokens if re.search(r"^--bg|surface|elevated|sidebar", k)]
-        assert len(bgs) >= 6, selector
-        for fg in fgs:
-            for bg in bgs:
+        i = css.index(selector)
+        tokens = dict(re.findall(r"(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})", css[css.index("{", i):css.index("}", i)]))
+        if base is None:
+            base = tokens
+        tokens = {**base, **tokens}
+        for fg in content_fg:
+            for bg in content_bg:
                 hi, lo = sorted((_luminance(tokens[fg]), _luminance(tokens[bg])), reverse=True)
-                assert (hi + 0.05) / (lo + 0.05) >= 4.5, (selector, fg, bg)
+                assert (hi + 0.05) / (lo + 0.05) >= 4.5, (selector, fg, tokens[fg], bg, tokens[bg])
+        for fg in ("--nav-text", "--nav-group", "--nav-active"):
+            hi, lo = sorted((_luminance(tokens[fg]), _luminance(tokens["--nav-bg"])), reverse=True)
+            assert (hi + 0.05) / (lo + 0.05) >= 4.5, (selector, fg)
