@@ -21,8 +21,11 @@ NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
 DB_DIR = "./chroma_db"
 
 # Khởi tạo LLM với cơ chế tự phục hồi (Fallback)
-primary_llm = ChatGoogleGenerativeAI(model="models/gemini-3.5-flash", temperature=0.1)
-fallback_llm_1 = ChatGoogleGenerativeAI(model="models/gemini-3.1-flash-lite", temperature=0.1)
+from soar.gemini_models import Workload, fallback_for, resolve as _resolve_model  # noqa: E402
+
+_MODEL = _resolve_model(Workload.INVESTIGATION)
+primary_llm = ChatGoogleGenerativeAI(model=_MODEL, temperature=0.1)
+fallback_llm_1 = ChatGoogleGenerativeAI(model=fallback_for(_MODEL) or _MODEL, temperature=0.1)
 llm = primary_llm.with_fallbacks([fallback_llm_1])
 
 # ==========================================
@@ -181,6 +184,12 @@ def query_graph_db(cypher_query, uploaded_source: str = ""):
             return re.sub(r'\bWHERE\b', f'WHERE {src_cond} AND ', cypher, count=1, flags=re.IGNORECASE)
         else:
             return re.sub(r'\bRETURN\b', f'WHERE {src_cond}\nRETURN', cypher, count=1, flags=re.IGNORECASE)
+
+    # Zero-Trust Cypher Guard: Strictly block any mutating or destructive Cypher statements
+    forbidden_cypher = [r"\bcreate\b", r"\bmerge\b", r"\bdelete\b", r"\bdetach\b", r"\bset\b", r"\bremove\b", r"\bdrop\b", r"\balter\b", r"\bcall\s+dbms\b"]
+    if any(re.search(pat, cypher_query, re.IGNORECASE) for pat in forbidden_cypher):
+        st.warning("⚠️ Cypher Guard: Câu truy vấn chứa lệnh chỉnh sửa dữ liệu đồ thị bị cấm.")
+        return []
 
     graph_context = []
     driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))

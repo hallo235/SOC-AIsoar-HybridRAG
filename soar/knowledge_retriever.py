@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -53,7 +54,7 @@ WAF_ATTACK_MITRE_MAPPING: Dict[str, Dict[str, Any]] = {
         "risk_level": "HIGH",
     },
     "xss": {
-        "technique_id": "T1059",
+        "technique_id": "T1059.007",
         "technique_title": "Command and Scripting Interpreter: JavaScript",
         "tactic_id": "TA0002",
         "tactic_name": "Execution",
@@ -98,7 +99,78 @@ WAF_ATTACK_MITRE_MAPPING: Dict[str, Dict[str, Any]] = {
         "recommended_action": "KILL",
         "risk_level": "CRITICAL",
     },
+    "scanner": {
+        "technique_id": "T1595",
+        "technique_title": "Active Scanning",
+        "tactic_id": "TA0043",
+        "tactic_name": "Reconnaissance",
+        "tools": ["Nikto", "Nmap", "sqlmap", "dirbuster"],
+        "category": "Web Vulnerability Scanner / Reconnaissance",
+        "description": "Quét chủ động ứng dụng web bằng công cụ tự động để dò lỗ hổng trước khi khai thác.",
+        "recommended_action": "MONITOR",
+        "risk_level": "MEDIUM",
+    },
+    "http_flood": {
+        "technique_id": "T1499",
+        "technique_title": "Endpoint Denial of Service",
+        "tactic_id": "TA0040",
+        "tactic_name": "Impact",
+        "tools": ["LOIC", "slowloris", "hping3"],
+        "category": "HTTP Flood / Application-layer DoS",
+        "description": "Gửi lượng lớn request HTTP để làm cạn tài nguyên ứng dụng web.",
+        "recommended_action": "RATE_LIMIT",
+        "risk_level": "HIGH",
+    },
+    "directory_traversal": {
+        "technique_id": "T1083",
+        "technique_title": "File and Directory Discovery",
+        "tactic_id": "TA0007",
+        "tactic_name": "Discovery",
+        "tools": ["dirsearch", "curl"],
+        "category": "Directory Traversal",
+        "description": "Thao túng đường dẫn để liệt kê hoặc truy cập thư mục ngoài web root.",
+        "recommended_action": "BLOCK",
+        "risk_level": "HIGH",
+    },
+    "waf_evasion": {
+        "technique_id": "T1027",
+        "technique_title": "Obfuscated Files or Information",
+        "tactic_id": "TA0005",
+        "tactic_name": "Defense Evasion",
+        "tools": ["Burp Suite", "custom encoders"],
+        "category": "WAF Evasion / Obfuscation",
+        "description": "Mã hóa/che giấu payload để vượt qua chữ ký WAF.",
+        "recommended_action": "INVESTIGATE",
+        "risk_level": "HIGH",
+    },
 }
+WAF_ATTACK_MITRE_MAPPING["file_upload"] = WAF_ATTACK_MITRE_MAPPING["webshell"]
+WAF_ATTACK_MITRE_MAPPING["rce"] = {
+    "technique_id": "T1190",
+    "secondary_technique_id": "T1059",
+    "technique_title": "Exploit Public-Facing Application: Remote Code Execution",
+    "tactic_id": "TA0001",
+    "tactic_name": "Initial Access",
+    "tools": ["curl", "Burp Suite", "custom exploits"],
+    "category": "Remote Code Execution (RCE)",
+    "description": "Khai thác lỗ hổng thực thi mã từ xa trên ứng dụng web public-facing để chiếm quyền điều khiển hệ thống.",
+    "recommended_action": "BLOCK",
+    "risk_level": "CRITICAL",
+}
+WAF_ATTACK_MITRE_MAPPING["ssrf"] = {
+    "technique_id": "T1190",
+    "technique_title": "Server-Side Request Forgery",
+    "tactic_id": "TA0001",
+    "tactic_name": "Initial Access",
+    "tools": ["curl", "Burp Suite"],
+    "category": "Server-Side Request Forgery (SSRF)",
+    "description": "Thao túng máy chủ web gửi request tới tài nguyên nội bộ trái phép (metadata service, localhost, internal network).",
+    "recommended_action": "BLOCK",
+    "risk_level": "HIGH",
+}
+
+# Nguồn gốc của bảng mapping tĩnh — được ghi vào metadata evidence để phân biệt với dữ liệu Neo4j live.
+STATIC_MAPPING_PROVENANCE = "soar/knowledge_retriever.py:WAF_ATTACK_MITRE_MAPPING (curated, MITRE ATT&CK Enterprise IDs)"
 
 
 def utc_now_iso() -> str:
@@ -163,6 +235,11 @@ class RetrievedKnowledge:
         }
 
 
+# Node Technique không phải ID ATT&CK thật nhưng tồn tại trong SKG với source "MITRE ATT&CK" (Mission 4N.33 audit).
+INVALID_TECHNIQUE_IDS = {"T0000"}
+SCENARIO_EVIDENCE_LIMIT = 3
+
+
 class Neo4jKnowledgeRetriever:
     """
     Lớp truy xuất tri thức từ Neo4j Aura / Local Neo4j instance.
@@ -185,12 +262,32 @@ class Neo4jKnowledgeRetriever:
             return None
         try:
             from neo4j import GraphDatabase
-            self._driver = GraphDatabase.driver(
+            if getattr(GraphDatabase.driver, "__name__", "") == "_blocked_driver":
+                return None
+            driver = GraphDatabase.driver(
                 self.uri,
                 auth=(self.user, self.password),
                 max_connection_lifetime=300,
                 connection_timeout=self.timeout,
             )
+            if str(self.uri).startswith("neo4j+s://"):
+                try:
+                    driver.verify_connectivity()
+                except Exception as conn_err:
+                    if any(k in repr(conn_err).lower() for k in ("routing", "ssl", "certificate", "serviceunavailable", "security")):
+                        try:
+                            driver.close()
+                        except Exception:
+                            pass
+                        ssc_uri = str(self.uri).replace("neo4j+s://", "neo4j+ssc://")
+                        logger.info("Retrying Neo4j connection with SSC encryption: %s", ssc_uri)
+                        driver = GraphDatabase.driver(
+                            ssc_uri,
+                            auth=(self.user, self.password),
+                            max_connection_lifetime=300,
+                            connection_timeout=self.timeout,
+                        )
+            self._driver = driver
             return self._driver
         except Exception as exc:
             logger.warning("Không thể khởi tạo Neo4j driver: %s", exc)
@@ -215,38 +312,9 @@ class Neo4jKnowledgeRetriever:
             return False
 
     def detect_attack_type(self, alert: NormalizedAlert) -> str:
-        """Nhận diện kịch bản Web/WAF từ alert."""
-        desc = (alert.description or "").lower()
-        url = (alert.url_path or "").lower()
-        proc = (alert.process or "").lower()
-        raw = str(alert.raw_event).lower()
-
-        # Webshell check
-        if any(k in proc or k in raw for k in ["powershell", "cmd.exe", "shell.php", "b374k", "c99", "webshell"]):
-            if "shell" in url or "php" in url or proc in ["powershell.exe", "cmd.exe"]:
-                return "webshell"
-
-        # OS Command Injection
-        if any(k in url or k in desc or k in raw for k in [";cat", "; cat", "| cat", ";id", "&& whoami", "| whoami", "command injection", "; ping", ";ping"]):
-            return "command_injection"
-
-        # SQL Injection
-        if any(k in url or k in desc or k in raw for k in ["union select", "select ", "drop table", "sqli", "sql injection", "or '1'='1"]):
-            return "sqli"
-
-        # Path Traversal / LFI
-        if any(k in url or k in desc or k in raw for k in ["../", "..\\", "/etc/passwd", "win.ini", "path traversal", "lfi"]):
-            return "lfi"
-
-        # XSS
-        if any(k in url or k in desc or k in raw for k in ["<script>", "alert(", "onerror=", "onload=", "xss", "cross-site scripting"]):
-            return "xss"
-
-        # Brute force
-        if any(k in desc or k in raw for k in ["brute force", "brute-force", "failed login", "authentication failed", "password spray"]):
-            return "brute_force"
-
-        return "unknown"
+        """Nhận diện kịch bản Web/WAF bằng bộ phân loại dựa trên bằng chứng dùng chung."""
+        from .attack_classifier import classify_alert
+        return classify_alert(alert).attack_type
 
     def _query_live_neo4j(self, technique_id: str, ip: Optional[str] = None, process: Optional[str] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[str]]:
         """Truy vấn thực tế trên Neo4j bằng parameterized Cypher."""
@@ -258,7 +326,9 @@ class Neo4jKnowledgeRetriever:
         ip_activities = []
         tools_found = []
 
-        with driver.session(database=self.database) as session:
+        from neo4j import Query
+        # READ access mode: Neo4j từ chối mọi thao tác ghi ở phía server (lớp bảo vệ thứ 2 sau query cố định).
+        with driver.session(database=self.database, default_access_mode="READ") as session:
             # 1. Truy vấn Technique và Tactic liên kết
             tech_cypher = """
             MATCH (t:Technique)
@@ -270,8 +340,11 @@ class Neo4jKnowledgeRetriever:
             LIMIT 5
             """
             prefix = technique_id.split(".")[0] if "." in technique_id else technique_id
-            tech_result = session.run(tech_cypher, tech_id=technique_id, tech_prefix=prefix)
+            tech_result = session.run(Query(tech_cypher, timeout=self.timeout), tech_id=technique_id, tech_prefix=prefix)
+            self._last_scenarios = []
             for rec in tech_result:
+                if str(rec["id"]) in INVALID_TECHNIQUE_IDS:
+                    continue  # placeholder không phải ATT&CK thật (vd. T0000) — không dùng làm bằng chứng
                 tech_data = {
                     "id": rec["id"],
                     "title": rec["title"] or f"ATT&CK Technique {rec['id']}",
@@ -283,6 +356,18 @@ class Neo4jKnowledgeRetriever:
                     if tool and tool not in tools_found:
                         tools_found.append(tool)
 
+            # 1b. Kịch bản tấn công (Security-Datasets) dùng kỹ thuật này — nội dung mô tả THẬT duy nhất trong SKG
+            #     (tiêu đề Technique trong graph là placeholder "ATT&CK Technique Txxxx", không có mô tả — Mission 4N.33).
+            sc_cypher = (
+                "MATCH (sc:AttackScenario)-[:USES_TECHNIQUE]->(t:Technique) "
+                "WHERE t.id = $tech_id OR t.id STARTS WITH $tech_prefix "
+                "RETURN DISTINCT sc.id AS id, sc.title AS title, sc.description AS description, sc.source AS source, "
+                "sc.platform AS platform, t.id AS technique LIMIT $limit"
+            )
+            for rec in session.run(Query(sc_cypher, timeout=self.timeout), tech_id=technique_id, tech_prefix=prefix,
+                                   limit=SCENARIO_EVIDENCE_LIMIT):
+                self._last_scenarios.append(dict(rec))
+
             # 2. Truy vấn lịch sử hoạt động của IP nếu có
             if ip and ip.lower() not in {"unknown", "n/a", "none"}:
                 ip_cypher = """
@@ -292,7 +377,7 @@ class Neo4jKnowledgeRetriever:
                 RETURN p.name AS process, pt.number AS port, nc.direction AS direction, p.source AS source
                 LIMIT 5
                 """
-                ip_result = session.run(ip_cypher, ip=ip)
+                ip_result = session.run(Query(ip_cypher, timeout=self.timeout), ip=ip)
                 for rec in ip_result:
                     ip_activities.append({
                         "process": rec["process"],
@@ -303,16 +388,36 @@ class Neo4jKnowledgeRetriever:
 
         return matched_techs, ip_activities, tools_found
 
-    def retrieve_for_alert(self, alert: NormalizedAlert, *, allow_live: bool = True) -> RetrievedKnowledge:
+    def retrieve_for_alert(self, alert: NormalizedAlert, *, allow_live: bool = False) -> RetrievedKnowledge:
         """
         Phương thức chính: Truy xuất tri thức an ninh phù hợp cho cảnh báo.
         Tự động fallback khi Neo4j Aura offline/lỗi mạng.
         """
         start_time = time.time()
         attack_type = self.detect_attack_type(alert)
-        spec = WAF_ATTACK_MITRE_MAPPING.get(attack_type, WAF_ATTACK_MITRE_MAPPING["sqli"])
+        spec = WAF_ATTACK_MITRE_MAPPING.get(attack_type)
+        if spec is None and allow_live:
+            # Mission 4N.33: alert ngoài miền WAF (vd. Sysmon/Windows) — truy xuất theo MITRE ID do CHÍNH Wazuh gắn
+            # vào rule (telemetry, không phải suy luận). Nhánh này không có mapping tĩnh.
+            from .attack_classifier import extract_alert_mitre_ids
+            alert_ids = [t for t in extract_alert_mitre_ids(alert) if t not in INVALID_TECHNIQUE_IDS]
+            if alert_ids:
+                return self._retrieve_by_alert_mitre(alert, alert_ids, start_time)
+        if spec is None:
+            # Không có tín hiệu phân loại -> KHÔNG gán kỹ thuật mặc định (trước đây mặc định SQLi/T1190).
+            return RetrievedKnowledge(
+                status="NOT_FOUND",
+                source="none",
+                tactics=[],
+                tools=[],
+                query_duration_ms=round((time.time() - start_time) * 1000, 2),
+                summary="Không đủ tín hiệu trong alert để xác định lớp tấn công; không truy xuất kỹ thuật MITRE.",
+                errors=[],
+            )
         technique_id = spec["technique_id"]
-        ip = alert.ip or alert.src_ip
+        ip = getattr(alert, "ip", None) or getattr(alert, "src_ip", None)
+        if not ip and isinstance(alert, dict):
+            ip = alert.get("ip") or alert.get("src_ip") or (alert.get("data", {}).get("srcip") if isinstance(alert.get("data"), dict) else None)
 
         evidence_items: List[GraphEvidenceItem] = []
         matched_techs: List[Dict[str, Any]] = []
@@ -337,8 +442,13 @@ class Neo4jKnowledgeRetriever:
                 relationship="HAS_TACTIC",
                 target_value=spec["tactic_name"],
                 description=f"Đối chiếu tri thức MITRE ATT&CK: Kỹ thuật {spec['technique_id']} ({spec['technique_title']}) thuộc chiến thuật {spec['tactic_name']} ({spec['tactic_id']}). {spec['description']}",
-                confidence=0.90,
-                metadata={"attack_type": attack_type, "category": spec["category"]},
+                confidence=0.75,
+                metadata={
+                    "attack_type": attack_type,
+                    "category": spec["category"],
+                    "knowledge_class": "curated_static_mapping",
+                    "provenance": STATIC_MAPPING_PROVENANCE,
+                },
             ))
 
         if allow_live:
@@ -352,7 +462,7 @@ class Neo4jKnowledgeRetriever:
                 for tech in matched_techs:
                     for tactic in tech.get("tactics", []):
                         evidence_items.append(GraphEvidenceItem(
-                            evidence_id=f"ev-tech-{tech['id']}",
+                            evidence_id=f"ev-tech-{tech['id']}-{_slug(tactic)}",
                             source="neo4j_graph",
                             entity_type="Technique",
                             entity_value=tech["id"],
@@ -362,6 +472,7 @@ class Neo4jKnowledgeRetriever:
                             confidence=0.95,
                         ))
 
+                evidence_items.extend(self._scenario_evidence())
                 for act in historical_ip:
                     evidence_items.append(GraphEvidenceItem(
                         evidence_id=f"ev-ip-{ip}-{act.get('port')}",
@@ -387,6 +498,11 @@ class Neo4jKnowledgeRetriever:
             t for tech in matched_techs for t in tech.get("tactics", [])
         )) or [spec["tactic_name"]]
 
+        used_fallback = any(e.source == "local_kb_fallback" for e in evidence_items)
+        has_graph_evidence = any(e.source == "neo4j_graph" for e in evidence_items)
+        if used_fallback and not has_graph_evidence:
+            # Neo4j live không trả kết quả (hoặc lỗi) -> nội dung là mapping tĩnh, không được gắn nhãn là graph live.
+            is_live = False
         status = "SUCCESS" if is_live and matched_techs else ("FALLBACK" if matched_techs else "NOT_FOUND")
         summary_txt = (
             f"Đã đối chiếu thành công kỹ thuật {technique_id} ({spec['technique_title']}) "
@@ -406,6 +522,79 @@ class Neo4jKnowledgeRetriever:
             summary=summary_txt,
             errors=errors,
         )
+
+
+    def _scenario_evidence(self) -> List[GraphEvidenceItem]:
+        items: List[GraphEvidenceItem] = []
+        for sc in getattr(self, "_last_scenarios", None) or []:
+            desc = str(sc.get("description") or "").strip()
+            if not desc:
+                continue
+            items.append(GraphEvidenceItem(
+                evidence_id=f"ev-scenario-{sc.get('id')}",
+                source="neo4j_graph",
+                entity_type="AttackScenario",
+                entity_value=str(sc.get("id")),
+                relationship="USES_TECHNIQUE",
+                target_value=str(sc.get("technique")),
+                description=(f"Kịch bản '{sc.get('title')}' ({sc.get('source')}, platform={sc.get('platform')}) "
+                             f"sử dụng kỹ thuật {sc.get('technique')}: {desc[:400]}"),
+                confidence=0.7,
+                metadata={"provenance": {"source_name": str(sc.get("source") or "unknown"), "node_id": sc.get("id")},
+                          "category": "attack_scenario"},
+            ))
+        return items
+
+    def _retrieve_by_alert_mitre(self, alert: NormalizedAlert, technique_ids: List[str], start_time: float) -> RetrievedKnowledge:
+        evidence_items: List[GraphEvidenceItem] = []
+        matched: List[Dict[str, Any]] = []
+        tools: List[str] = []
+        errors: List[str] = []
+        seen_ids: set = set()
+        for tid in technique_ids[:3]:
+            try:
+                techs, _ip, _tl = self._query_live_neo4j(tid)
+            except Exception as exc:
+                errors.append(f"Neo4j live query failed for {tid}: {type(exc).__name__}: {exc}")
+                continue
+            for tech in techs:
+                for tactic in tech.get("tactics", []):
+                    ev_id = f"ev-tech-{tech['id']}-{_slug(tactic)}"
+                    if ev_id in seen_ids:
+                        continue
+                    seen_ids.add(ev_id)
+                    evidence_items.append(GraphEvidenceItem(
+                        evidence_id=ev_id, source="neo4j_graph", entity_type="Technique", entity_value=tech["id"],
+                        relationship="HAS_TACTIC", target_value=tactic,
+                        description=f"Neo4j SKG: kỹ thuật {tech['id']} thuộc chiến thuật {tactic} (MITRE ATT&CK; node không có mô tả).",
+                        confidence=0.9,
+                    ))
+                matched.append(tech)
+                tools.extend(t for t in tech.get("tools", []) if t not in tools)
+            for ev in self._scenario_evidence():
+                if ev.evidence_id not in seen_ids:
+                    seen_ids.add(ev.evidence_id)
+                    evidence_items.append(ev)
+        duration_ms = round((time.time() - start_time) * 1000, 2)
+        tactics = sorted({t for tech in matched for t in tech.get("tactics", [])})
+        status = "SUCCESS" if evidence_items else ("FAILED" if errors else "NOT_FOUND")
+        return RetrievedKnowledge(
+            status=status,
+            source="neo4j_graph" if evidence_items else "none",
+            matched_techniques=matched,
+            tactics=tactics,
+            tools=tools,
+            evidence=evidence_items,
+            is_live_graph=bool(evidence_items),
+            query_duration_ms=duration_ms,
+            summary=(f"Truy xuất Neo4j theo MITRE ID do Wazuh gắn {technique_ids}: {len(evidence_items)} bằng chứng."
+                     if evidence_items else f"Neo4j không có tri thức cho {technique_ids}."),
+            errors=errors,
+        )
+
+
+def _slug(text: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-") or "na"
 
 
 # Singleton Knowledge Retriever

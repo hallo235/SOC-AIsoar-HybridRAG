@@ -5,9 +5,18 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+import os
+
 from graph_rag import query_graph_rag
+from graph_rag import query_indicator_context as lookup_indicator
 
 from .schemas import NormalizedAlert
+
+# Chế độ tra ngữ cảnh đồ thị cho alert:
+#   "template"   (mặc định) — Cypher tham số hóa cố định, KHÔNG gọi LLM/embedding (0 lượt Gemini).
+#   "llm_cypher" (opt-in)   — luồng cũ: LLM sinh Cypher từ câu hỏi chứa dữ liệu alert + LLM viết câu trả lời
+#                             (2 lượt Gemini + 1 embedding/alert; câu trả lời không được dùng). Chỉ bật có chủ đích.
+CONTEXT_ENGINE_MODES = ("template", "llm_cypher")
 
 
 def utc_now_iso() -> str:
@@ -143,8 +152,10 @@ def _coerce_alert(alert: Any) -> Optional[NormalizedAlert]:
 class ContextEngine:
     """Lightweight enrichment layer for alert context using the existing Graph RAG layer."""
 
-    def __init__(self, source: str = "graph_rag"):
+    def __init__(self, source: str = "graph_rag", mode: Optional[str] = None):
         self.source = source
+        mode = (mode or os.getenv("SOAR_CONTEXT_ENGINE_MODE", "template")).strip().lower()
+        self.mode = mode if mode in CONTEXT_ENGINE_MODES else "template"
 
     def extract_indicators(self, alert: NormalizedAlert) -> List[Tuple[str, str]]:
         indicators: List[Tuple[str, str]] = []
@@ -239,12 +250,15 @@ class ContextEngine:
             )
 
         for entity_type, entity_value in indicators:
-            question = (
-                f"Retrieve relevant Neo4j and security context for {entity_type}={entity_value} "
-                "related to this alert and list exact matching entities and relationships."
-            )
             try:
-                answer, cypher_query, graph_data = query_graph_rag(question)
+                if self.mode == "llm_cypher":
+                    question = (
+                        f"Retrieve relevant Neo4j and security context for {entity_type}={entity_value} "
+                        "related to this alert and list exact matching entities and relationships."
+                    )
+                    answer, cypher_query, graph_data = query_graph_rag(question)
+                else:
+                    answer, cypher_query, graph_data = lookup_indicator(entity_type, entity_value)
                 if isinstance(graph_data, list) and graph_data:
                     evidence.extend(self._build_evidence(entity_type, entity_value, graph_data))
                 else:
