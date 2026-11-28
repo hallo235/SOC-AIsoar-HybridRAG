@@ -86,3 +86,11 @@ def test_incidents_view_wired_and_escaped():
 def test_stream_badge_is_not_a_provenance_label():
     """The WebSocket pill must not say LIVE (reserved for authenticated live data provenance)."""
     assert "wsl.textContent = 'LIVE'" not in SCRIPT and "wsl.textContent = 'REALTIME'" in SCRIPT
+
+
+def test_wazuh_badge_is_evidence_based_not_static():
+    """UI-06: the header badge said 'NOT CONNECTED (SIMULATED)' forever; it must come from /api/v1/integrations/health."""
+    assert "WAZUH: NOT CONNECTED (SIMULATED)" not in HTML
+    assert "async function refreshWazuhBadge" in SCRIPT and "setInterval(refreshWazuhBadge" in SCRIPT
+    block = SCRIPT[SCRIPT.index("async function refreshWazuhBadge"):SCRIPT.index("setInterval(refreshWazuhBadge")]
+    assert "/api/v1/integrations/health" in block and "RECEIVING" in block

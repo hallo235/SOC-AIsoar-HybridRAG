@@ -924,7 +924,7 @@
       <span class="pulse-dot"></span> STAGING · OFFLINE GUARDS
     </span>
     <span class="badge-wazuh" id="wazuh-pill" title="Wazuh VM and network adapters are disconnected; processing offline synthetic telemetry only">
-      <span class="wazuh-dot"></span><span id="wazuh-status-label">WAZUH: NOT CONNECTED (SIMULATED)</span>
+      <span class="wazuh-dot"></span><span id="wazuh-status-label" title="Evidence-based: authenticated webhook deliveries accepted by this SOAR (GET /api/v1/integrations/health)">WAZUH: CHECKING…</span>
     </span>
     <span class="utc-clock" id="utc-clock" title="Current UTC Time">--:--:-- UTC</span>
     <span class="notif-pill" id="notif-pill" title="Active Alerts Backlog">
@@ -3795,6 +3795,29 @@ steps:
   if (aiUsageDays) aiUsageDays.addEventListener('change', loadAiUsage);
   const aiUsageRefresh = $('btn-refresh-ai-usage');
   if (aiUsageRefresh) aiUsageRefresh.addEventListener('click', loadAiUsage);
+  /* UI-06: header Wazuh badge from evidence (/api/v1/integrations/health), never a static claim. */
+  async function refreshWazuhBadge() {
+    const label = $('wazuh-status-label');
+    if (!label) return;
+    const dot = label.previousElementSibling;
+    const paint = (text, color) => { label.textContent = text; if (dot) dot.style.background = color; };
+    try {
+      const res = await apiFetch('/api/v1/integrations/health');
+      if (!res) return;
+      if (res.status === 403) { paint('WAZUH: STATUS HIDDEN (no permission)', '#64748b'); return; }
+      if (!res.ok) { paint(`WAZUH: STATUS UNAVAILABLE (HTTP ${res.status})`, '#64748b'); return; }
+      const ih = await res.json();
+      const w = (ih.integrations || []).find((i) => String(i.name || '').toLowerCase() === 'wazuh');
+      const st = String((w && w.status) || 'NOT_CONNECTED').toUpperCase();
+      const map = { RECEIVING: ['WAZUH: RECEIVING', '#22c55e'], STALE: ['WAZUH: STALE (no recent events)', '#f59e0b'],
+                    AUTH_FAILING: ['WAZUH: AUTH FAILING', '#ef4444'] };
+      const [text, color] = map[st] || [`WAZUH: ${st.replace(/_/g, ' ')}`, '#64748b'];
+      paint(text, color);
+    } catch (err) { paint('WAZUH: STATUS UNAVAILABLE', '#64748b'); }
+  }
+  refreshWazuhBadge();
+  setInterval(refreshWazuhBadge, 30000);
+
   /* INCIDENTS & ATTACK CHAINS (COR-01): renders only what /api/v1/incidents returned; no client-side scoring. */
   let incidentsCache = [];
   function renderIncidentDetail(inc) {
