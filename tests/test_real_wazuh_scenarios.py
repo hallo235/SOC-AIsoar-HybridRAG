@@ -32,12 +32,32 @@ from soar.recommendation.store import RecommendationStore
 from soc_dashboard.server import app
 
 
+class _NoGraphContextEngine:
+    """Stub ContextEngine: không gọi graph_rag (trước đây gọi Gemini + Neo4j cloud + mở chroma_db thật)."""
+
+    def enrich(self, alert):
+        from soar.context_engine import ContextResult
+        return ContextResult(status="NO_CONTEXT", trace_id=alert.trace_id, correlation_id=alert.correlation_id,
+                             limitations=["mock: no graph context in offline tests"])
+
+
 @pytest.fixture
-def isolated_orchestrator(tmp_path: Path) -> SOAROrchestrator:
-    db_path = tmp_path / "test_scenarios_rec.db"
-    store = RecommendationStore(db_path=db_path)
-    orch = SOAROrchestrator(recommendation_store=store, live_enrichment_enabled=True)
-    return orch
+def isolated_orchestrator(tmp_path: Path, mock_neo4j_driver) -> SOAROrchestrator:
+    """
+    Kịch bản "live path" với dịch vụ giả (mock test):
+    - live_enrichment_enabled=True để đi qua nhánh AI_REASONING như production;
+    - ContextEngine stub, AIAnalyst không có LLM client (phân tích deterministic);
+    - Neo4j driver giả báo ServiceUnavailable -> Hybrid RAG phải DEGRADED, không crash.
+    """
+    from neo4j.exceptions import ServiceUnavailable
+    mock_neo4j_driver(error=ServiceUnavailable("mock: Neo4j unavailable"))
+    store = RecommendationStore(db_path=tmp_path / "test_scenarios_rec.db")
+    return SOAROrchestrator(
+        recommendation_store=store,
+        live_enrichment_enabled=True,
+        context_engine=_NoGraphContextEngine(),
+        ai_analyst=AIAnalyst(enable_live=False),
+    )
 
 
 @pytest.fixture
@@ -340,7 +360,9 @@ def test_scenario_11_gemini_fallback_handling():
     # Fallback must still return complete AnalystResult with safe error/partial state
     assert isinstance(res, AnalystResult)
     assert res.alert_id == "ALT-FALLBACK-001"
-    assert res.status in ("ERROR", "PARTIAL", "SUCCESS")
+    # Mission 4N.33: lỗi kết nối Gemini -> AI_DEGRADED (không được báo SUCCESS)
+    assert res.status in ("ERROR", "PARTIAL", "AI_DEGRADED")
+    assert res.model_metadata.get("llm_succeeded") is False
     assert res.classification is not None
     assert res.severity is not None
 
