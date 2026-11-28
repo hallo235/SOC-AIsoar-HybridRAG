@@ -120,8 +120,9 @@ def _tls_preflight_function() -> str:
 
 
 def test_tls_preflight_runs_before_any_change():
-    call = DEPLOY.index('require_tls_files "${APP_DIR}/deploy/ubuntu/nginx-soar.conf" || exit 1')
-    assert call < DEPLOY.index("[2/7]")
+    # TLS-02: the preflight checks the RENDERED config (cert paths preserved from .env / the installed site).
+    call = DEPLOY.index('require_tls_files "${RENDERED_NGINX}" || exit 1')
+    assert DEPLOY.index('cp "${APP_DIR}/deploy/ubuntu/nginx-soar.conf" "${RENDERED_NGINX}"') < call < DEPLOY.index("[2/7]")
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="cần bash")

@@ -903,8 +903,155 @@
     .sim-result-badge.is-durable { color:var(--status-ok); border-color:var(--status-ok); }
     .sim-result-badge.is-non-durable { color:var(--status-warn); border-color:var(--status-warn); }
   </style>
+<style id="soc-design-v2">
+  /* ===== Design v2 tokens (UI brief 2026-11-28): dark first ===== */
+  :root {
+    --bg-void:#080D16; --bg-base:#0B1220; --bg-sidebar:#0D1625; --bg-surface:#111C2D; --bg-elevated:#18263A; --bg-hover:#1D2D43; --bg-active:#1C2C42;
+    --border-subtle:#233247; --border-strong:#34465E; --border-focus:#60A5FA;
+    --text-main:#E8EEF7; --text-muted:#A5B3C7; --text-faint:#8494AA;
+    --blue-accent:#60A5FA; --blue-hover:#3B82F6; --blue-bg:rgba(96,165,250,.12);
+    --purple-intel:#B69AF7; --purple-bg:rgba(182,154,247,.12);
+    --sev-critical:#F87171; --sev-critical-bg:rgba(248,113,113,.14); --sev-critical-border:rgba(248,113,113,.38);
+    --sev-high:#FB923C; --sev-high-bg:rgba(251,146,60,.12); --sev-high-border:rgba(251,146,60,.34);
+    --sev-medium:#FACC15; --sev-medium-bg:rgba(250,204,21,.12); --sev-medium-border:rgba(250,204,21,.32);
+    --sev-low:#67BFA0; --sev-low-bg:rgba(103,191,160,.12); --sev-low-border:rgba(103,191,160,.32);
+    --status-ok:#4ADE80; --status-warn:#FBBF24; --status-err:#F87171; --status-neutral:#94A3B8;
+    --wf-new:#60A5FA; --wf-active:#93C5FD; --wf-done:#86C9A8; --wf-closed:#94A3B8;
+    --radius-lg:8px; --row-h:40px; --row-h-head:34px;
+  }
+  [data-theme="light"] {
+    --bg-void:#EEF2F7; --bg-base:#F6F8FB; --bg-sidebar:#FFFFFF; --bg-surface:#FFFFFF; --bg-elevated:#F1F5F9; --bg-hover:#E8EEF6; --bg-active:#E6EEF9;
+    --border-subtle:#E2E8F0; --border-strong:#CBD5E1; --border-focus:#2563EB;
+    --text-main:#0F172A; --text-muted:#475569; --text-faint:#576579;
+    --blue-accent:#1D4ED8; --blue-hover:#1D4ED8; --blue-bg:rgba(37,99,235,.10);
+    --purple-intel:#7C3AED; --purple-bg:rgba(124,58,237,.10);
+    --sev-critical:#B91C1C; --sev-critical-bg:rgba(220,38,38,.10); --sev-critical-border:rgba(220,38,38,.35);
+    --sev-high:#B23A0B; --sev-high-bg:rgba(234,88,12,.10); --sev-high-border:rgba(234,88,12,.35);
+    --sev-medium:#8A5306; --sev-medium-bg:rgba(202,138,4,.12); --sev-medium-border:rgba(202,138,4,.35);
+    --sev-low:#0D6B63; --sev-low-bg:rgba(15,118,110,.10); --sev-low-border:rgba(15,118,110,.30);
+    --status-ok:#166534; --status-warn:#9A4508; --status-err:#B91C1C; --status-neutral:#576579;
+    --wf-new:#2563EB; --wf-active:#1D4ED8; --wf-done:#047857; --wf-closed:#64748B;
+  }
+  body { background:var(--bg-base); }
+  /* ===== Header: three clusters, status as quiet dots ===== */
+  .soc-topbar { height:56px; background:var(--bg-sidebar); border-bottom:1px solid var(--border-subtle); }
+  .topbar-right { gap:6px; }
+  .topbar-right .badge-env, .topbar-right .badge-wazuh, .topbar-right .pulse-pill, .topbar-right .advisory-badge {
+    background:transparent !important; border:0 !important; box-shadow:none !important; padding:2px 6px !important;
+    font-size:11px; font-weight:600; letter-spacing:.02em; color:var(--text-muted) !important; }
+  .topbar-right .badge-env { color:var(--text-faint) !important; }
+  .topbar-right .badge-env + .badge-wazuh, .topbar-right .badge-wazuh ~ .pulse-pill, .topbar-right .pulse-pill ~ .advisory-badge {
+    border-left:1px solid var(--border-subtle) !important; padding-left:10px !important; }
+  .wazuh-dot, .pulse-dot { width:7px; height:7px; border-radius:50%; display:inline-block; margin-right:5px; vertical-align:1px; background:var(--status-neutral); animation:none !important; box-shadow:none !important; }
+  .pulse-dot.on { background:var(--status-ok); }
+  .advisory-badge svg { width:13px; height:13px; vertical-align:-2px; }
+  #workspace-switcher-wrapper > span:first-child { display:none; }
+  /* ===== Chips ===== */
+  .chip { display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 7px; border-radius:5px; font-size:11px; font-weight:600; line-height:1; white-space:nowrap; border:1px solid transparent; }
+  .chip-sev-CRITICAL { color:var(--sev-critical); background:var(--sev-critical-bg); border-color:var(--sev-critical-border); }
+  .chip-sev-HIGH { color:var(--sev-high); background:var(--sev-high-bg); border-color:var(--sev-high-border); }
+  .chip-sev-MEDIUM { color:var(--sev-medium); background:var(--sev-medium-bg); border-color:var(--sev-medium-border); }
+  .chip-sev-LOW, .chip-sev-INFO { color:var(--sev-low); background:var(--sev-low-bg); border-color:var(--sev-low-border); }
+  .chip-wf { color:var(--wf-closed); border-color:var(--border-strong); background:transparent; }
+  .chip-wf-NEW { color:var(--wf-new); border-color:color-mix(in srgb, var(--wf-new) 40%, transparent); }
+  .chip-wf-ACKNOWLEDGED, .chip-wf-IN_REVIEW, .chip-wf-PENDING_APPROVAL { color:var(--wf-active); border-color:color-mix(in srgb, var(--wf-active) 35%, transparent); }
+  .chip-wf-RESOLVED, .chip-wf-APPROVED { color:var(--wf-done); border-color:color-mix(in srgb, var(--wf-done) 35%, transparent); }
+  .chip-approval { color:var(--blue-accent); background:var(--blue-bg); }
+  .chip-sim { color:var(--purple-intel); border:1px dashed var(--purple-intel); background:repeating-linear-gradient(135deg, var(--purple-bg) 0 4px, transparent 4px 8px); }
+  .chip-ai-degraded { color:var(--text-muted); border:1px solid var(--border-strong); background:transparent; font-weight:500; }
+  .chip-mitre { color:var(--purple-intel); background:var(--purple-bg); font-family:var(--font-mono); font-weight:500; }
+  .mono { font-family:var(--font-mono); font-size:12px; }
+  .ip { color:var(--text-main); font-family:var(--font-mono); font-size:12px; }
+  .id-head { color:var(--text-faint); } .id-tail { color:var(--text-main); font-weight:600; }
+  .risk { display:inline-flex; align-items:center; gap:6px; font-variant-numeric:tabular-nums; font-size:12px; }
+  .risk-bar { width:42px; height:5px; border-radius:3px; background:var(--bg-hover); overflow:hidden; }
+  .risk-bar > span { display:block; height:100%; border-radius:3px; }
+  .rel-time { color:var(--text-muted); font-size:12px; } .abs-time { color:var(--text-faint); font-size:11px; font-family:var(--font-mono); }
+  /* ===== Queue table ===== */
+  #queue-tbody tr { height:var(--row-h); }
+  #queue-tbody td { padding:0 10px; font-size:13px; border-bottom:1px solid var(--border-subtle); vertical-align:middle; }
+  #queue-tbody tr.q-row:hover td { background:var(--bg-hover); cursor:pointer; }
+  #queue-tbody tr.q-row.selected td { background:var(--bg-active); }
+  #queue-tbody tr.q-row.in-burst td:first-child { box-shadow:inset 2px 0 0 var(--border-strong); }
+  #queue-tbody tr.q-row.is-sim td { opacity:.82; }
+  #queue-tbody tr.q-burst td { background:var(--bg-surface); height:44px; border-bottom:1px solid var(--border-strong); cursor:pointer; }
+  #queue-tbody tr.q-burst:hover td { background:var(--bg-hover); }
+  #queue-tbody tr.q-burst:focus-visible, #queue-tbody tr.q-row:focus-visible { outline:2px solid var(--border-focus); outline-offset:-2px; }
+  .burst-chev { display:inline-block; width:14px; transition:transform .12s; color:var(--text-muted); }
+  .q-burst[aria-expanded="true"] .burst-chev { transform:rotate(90deg); }
+  .burst-title { font-weight:600; } .burst-meta { color:var(--text-muted); font-size:12px; margin-left:10px; }
+  .burst-mix { display:inline-flex; gap:4px; margin-left:10px; }
+  .q-empty { text-align:center; padding:48px 16px !important; color:var(--text-muted); }
+  .q-empty strong { display:block; color:var(--text-main); font-size:14px; margin-bottom:4px; }
+  /* ===== L1 next actions ===== */
+  .l1-panels { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:20px; margin-top:20px; }
+  .l1-panel { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:8px; padding:16px; }
+  .l1-panel h3 { margin:0 0 12px; font-size:13px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.05em; }
+  .l1-list { list-style:none; margin:0; padding:0; }
+  .l1-list li { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--border-subtle); font-size:13px; }
+  .l1-list li:last-child { border-bottom:0; }
+  .l1-list .grow { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .l1-list button { background:transparent; border:1px solid var(--border-strong); color:var(--text-main); border-radius:6px; padding:3px 10px; font-size:12px; cursor:pointer; }
+  .l1-list button:hover { border-color:var(--blue-accent); color:var(--blue-accent); }
+  .l1-stat { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .l1-note { color:var(--text-faint); font-size:11px; margin-top:8px; }
+  /* ===== Investigation timeline ===== */
+  .inv-timeline { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:8px; padding:14px 16px; margin-bottom:16px; }
+  .inv-timeline h4 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); }
+  .tl-steps { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .tl-step { display:flex; flex-direction:column; gap:2px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--bg-elevated); min-width:96px; }
+  .tl-step b { font-size:12px; font-weight:600; } .tl-step span { font-size:11px; color:var(--text-faint); font-family:var(--font-mono); }
+  .tl-step.ok { border-color:color-mix(in srgb, var(--status-ok) 35%, transparent); }
+  .tl-step.fail { border-color:var(--sev-critical-border); }
+  .tl-arrow { color:var(--text-faint); }
+  .ev-counts { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  /* ===== Decision dialog ===== */
+  dialog.soc-dialog { position:fixed; inset:0; margin:auto; height:fit-content; max-height:90vh; overflow:auto; border:1px solid var(--border-strong); border-radius:10px; background:var(--bg-surface); color:var(--text-main); padding:0; width:min(520px, 92vw); box-shadow:0 24px 60px rgba(0,0,0,.5); }
+  dialog.soc-dialog::backdrop { background:rgba(2,6,23,.6); }
+  .soc-dialog form { padding:18px; display:flex; flex-direction:column; gap:12px; }
+  .soc-dialog h3 { margin:0; font-size:16px; }
+  .soc-dialog dl { display:grid; grid-template-columns:120px 1fr; gap:6px 10px; margin:0; font-size:13px; }
+  .soc-dialog dt { color:var(--text-muted); }
+  .soc-dialog textarea { min-height:80px; background:var(--bg-base); color:var(--text-main); border:1px solid var(--border-strong); border-radius:6px; padding:8px; font:inherit; }
+  .soc-dialog .row { display:flex; justify-content:flex-end; gap:8px; }
+  .soc-dialog button { border-radius:6px; padding:7px 14px; font-weight:600; cursor:pointer; border:1px solid var(--border-strong); background:transparent; color:var(--text-main); }
+  .soc-dialog button.primary { background:var(--blue-accent); border-color:var(--blue-accent); color:#0B1220; }
+  .soc-dialog button.danger { border-color:var(--sev-critical-border); color:var(--sev-critical); }
+  .soc-dialog button:disabled { opacity:.45; cursor:not-allowed; }
+  .soc-dialog .fe { font-size:12px; color:var(--text-muted); }
+  .brand-text small { display:none; }
+  .search-input-wrap { min-width:260px; }
+  .search-input-wrap input { width:100%; padding-right:64px !important; }
+  #btn-toggle-sim span { display:none; }
+  @media (max-width: 1600px) { .topbar-right .badge-env { display:none; } }
+  #role-workspace-select { min-width:0 !important; max-width:170px; }
+  #user-profile-badge small { display:none; }
+  @media (max-width: 1500px) { #user-profile-badge strong { display:none; } .search-input-wrap{min-width:220px !important;} }
+  #user-profile-badge strong { max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .utc-clock { font-size:11px; }
+  @media (max-width: 1500px) { .utc-clock { display:none; } #workspace-switcher-wrapper { margin-right:0 !important; } }
+  @media (max-width: 1100px) { .topbar-right .badge-env, .topbar-right .advisory-badge span.long { display:none; } }
+
+  /* Decision buttons: outlined, readable in both themes (white on light green failed AA). */
+  .btn-approve-soc, .btn-reject-soc { background:transparent !important; font-weight:600; border-radius:6px; padding:4px 10px !important; font-size:12px !important; cursor:pointer; }
+  .btn-approve-soc { color:var(--status-ok) !important; border:1px solid var(--status-ok) !important; }
+  .btn-reject-soc { color:var(--status-err) !important; border:1px solid var(--status-err) !important; }
+  .btn-approve-soc:hover { background:color-mix(in srgb, var(--status-ok) 14%, transparent) !important; }
+  .btn-reject-soc:hover { background:color-mix(in srgb, var(--status-err) 14%, transparent) !important; }
+  .btn-approve-soc:focus-visible, .btn-reject-soc:focus-visible { outline:2px solid var(--blue-accent); outline-offset:2px; }
+</style>
 </head>
 <body>
+<dialog id="decision-dialog" class="soc-dialog" aria-labelledby="dd-title">
+  <form method="dialog" id="decision-form">
+    <h3 id="dd-title">Decision</h3>
+    <dl id="dd-facts"></dl>
+    <label for="dd-reason" style="font-size:13px;">Reason <span class="fe">(required, recorded in the audit trail)</span></label>
+    <textarea id="dd-reason" maxlength="1000" required></textarea>
+    <div class="fe" id="dd-foureyes"></div>
+    <div class="row"><button type="button" id="dd-cancel">Cancel</button><button type="submit" id="dd-submit" class="primary">Confirm</button></div>
+  </form>
+</dialog>
 <div id="cmdk" class="cmdk-backdrop" hidden>
   <div class="cmdk" role="dialog" aria-modal="true" aria-label="Command palette">
     <div class="cmdk-input-row">
@@ -937,7 +1084,7 @@
       <span class="search-icon-svg">
         <svg class="soc-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/></svg>
       </span>
-      <input type="text" id="global-search" placeholder="Quick search ID, IP, Host, Rule, Attack...">
+      <input type="text" id="global-search" placeholder="Search alerts, IPs, pages…">
       <span class="search-kbd">Ctrl+K</span>
     </div>
 
@@ -952,7 +1099,7 @@
     <span class="badge-env" title="Platform running in local staging mode with live connection guards enabled">
       <span class="pulse-dot"></span> STAGING · OFFLINE GUARDS
     </span>
-    <span class="badge-wazuh" id="wazuh-pill" title="Wazuh VM and network adapters are disconnected; processing offline synthetic telemetry only">
+    <span class="badge-wazuh" id="wazuh-pill">
       <span class="wazuh-dot"></span><span id="wazuh-status-label" title="Evidence-based: authenticated webhook deliveries accepted by this SOAR (GET /api/v1/integrations/health)">WAZUH: CHECKING…</span>
     </span>
     <span class="utc-clock" id="utc-clock" title="Current UTC Time">--:--:-- UTC</span>
@@ -968,7 +1115,7 @@
 
     <span class="advisory-badge">
       <svg class="soc-icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      ADVISORY (executed: false)
+      <span title="Advisory-only: SOAR never executes actions">ADVISORY (executed: false)</span>
     </span>
 
     <button class="btn-top" id="btn-theme-toggle" title="Toggle Dark/Light Mode">
@@ -1517,7 +1664,7 @@
       <div class="view-header">
         <div>
           <h2>Response Approval Queue (Human-In-The-Loop)</h2>
-          <p>Containment proposals requiring mandatory human sign-off. Enforces strict Tier 2 / Super Admin RBAC.</p>
+          <p>Containment proposals requiring mandatory human sign-off. Four-Eyes: only a Senior SOC Analyst or SOC Manager who did not request the action can decide. Nothing is executed.</p>
         </div>
       </div>
 
@@ -2154,25 +2301,31 @@ steps:
 
       <div class="kpi-grid">
         <div class="kpi-card">
-          <div class="kpi-title">My Assigned Alerts</div>
+          <div class="kpi-title">Acknowledged</div>
           <div class="kpi-val" id="l1-kpi-assigned">0</div>
-          <div class="kpi-sub">Shift Triage Queue</div>
+          <div class="kpi-sub">Picked up, not yet in review</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-title">Unassigned Alert Queue</div>
+          <div class="kpi-title">New alerts</div>
           <div class="kpi-val" id="l1-kpi-unassigned">0</div>
-          <div class="kpi-sub">Awaiting Initial Review</div>
+          <div class="kpi-sub">Awaiting triage</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-title">Open Cases</div>
+          <div class="kpi-title">In review</div>
           <div class="kpi-val" id="l1-kpi-cases">0</div>
           <div class="kpi-sub">Under Investigation</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-title">Pending L2 Escalations</div>
+          <div class="kpi-title">Awaiting L2 approval</div>
           <div class="kpi-val" id="l1-kpi-escalations">0</div>
-          <div class="kpi-sub">Awaiting Senior Review</div>
+          <div class="kpi-sub">Four-Eyes decision pending</div>
         </div>
+      </div>
+      <div class="l1-panels">
+        <section class="l1-panel"><h3>Next actions</h3><ul class="l1-list" id="l1-next"></ul></section>
+        <section class="l1-panel"><h3>Active attack bursts · 15 min</h3><ul class="l1-list" id="l1-bursts"></ul></section>
+        <section class="l1-panel"><h3>Top attackers · loaded alerts</h3><ul class="l1-list" id="l1-attackers"></ul></section>
+        <section class="l1-panel"><h3>Pipeline latency</h3><div id="l1-latency"></div></section>
       </div>
     </section>
 
@@ -2873,7 +3026,38 @@ steps:
     set('l1-kpi-unassigned', sc.NEW);
     set('l1-kpi-cases', sc.IN_REVIEW);
     set('l1-kpi-escalations', m.pending_approvals);
+    renderL1Panels();
   }
+  function renderL1Panels() {
+    const recs = appState.recommendations || [];
+    const m = appState.metrics || {}; const sc = m.status_counts || {};
+    const li = (html) => `<li>${html}</li>`;
+    const next = [];
+    if (sc.NEW != null) next.push(li(`<span class="l1-stat">${esc(Number(sc.NEW).toLocaleString('en-US'))}</span><span class="grow">new alerts awaiting triage</span><button data-go="alert-queue" data-st="NEW">Open queue</button>`));
+    if (m.pending_approvals) next.push(li(`<span class="l1-stat">${esc(m.pending_approvals)}</span><span class="grow">proposals waiting for L2 approval</span>`));
+    if (sc.IN_REVIEW) next.push(li(`<span class="l1-stat">${esc(sc.IN_REVIEW)}</span><span class="grow">alerts in review</span><button data-go="alert-queue" data-st="IN_REVIEW">Review</button>`));
+    if ($('l1-next')) $('l1-next').innerHTML = next.join('') || li('<span class="grow">Metrics unavailable — the overview endpoint did not answer.</span>');
+    const now = Date.now();
+    const bursts = buildBursts(recs.filter(r => now - tsOf(r) <= 15 * 60000)).filter(x => x.burst).slice(0, 5);
+    if ($('l1-bursts')) $('l1-bursts').innerHTML = bursts.length ? bursts.map(g => li(`${sevChip(g.items[0].severity)}<span class="grow"><span class="ip">${esc(g.items[0].source_ip || '–')}</span> → ${esc(g.items[0].host || '?')} · ${esc(g.items.length)} alerts · ${esc(relTime(g.newest))}</span><button data-go="alert-queue" data-q="${esc(g.items[0].source_ip || '')}">View</button>`)).join('')
+      : li('<span class="grow">No burst (≥3 alerts from one source within 2 min) in the last 15 minutes.</span>');
+    const cnt = {}; recs.forEach(r => { const ip = r.source_ip; if (ip && ip !== 'unknown') cnt[ip] = (cnt[ip] || 0) + 1; });
+    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    if ($('l1-attackers')) $('l1-attackers').innerHTML = top.length ? top.map(([ip, n]) => li(`<span class="grow ip">${esc(ip)}</span><span class="mono">${esc(n)}</span><button data-go="alert-queue" data-q="${esc(ip)}">Filter</button>`)).join('')
+      : li('<span class="grow">No attacker IPs in the loaded alerts.</span>');
+    const lat = recs.map(r => { const w = wazuhEpoch(r); const c = Date.parse(r.created_at || ''); return (w && Number.isFinite(c) && isLive(r)) ? (c - w) / 1000 : null; })
+      .filter(v => v != null && v >= 0 && v < 3600).sort((a, b) => a - b);
+    const q = (p) => lat[Math.min(lat.length - 1, Math.floor(p * (lat.length - 1)))];
+    if ($('l1-latency')) $('l1-latency').innerHTML = lat.length
+      ? `<div class="l1-stat">${esc(q(0.5).toFixed(0))} s <span class="mono" style="font-size:13px;color:var(--text-muted)">median · p95 ${esc(q(0.95).toFixed(0))} s · n=${esc(lat.length)}</span></div><div class="l1-note">Wazuh alert time (from the Wazuh alert ID, 1 s precision) → recommendation stored. Live alerts only.</div>`
+      : '<div class="l1-note">No live Wazuh alerts with a timestamped ID in the loaded set — latency not available.</div>';
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-go]'); if (!b || !b.closest('.l1-panels')) return;
+    if (b.dataset.st) { appState.statusFilter = b.dataset.st; document.querySelectorAll('[data-st-filter]').forEach(x => x.classList.toggle('active', x.dataset.stFilter === b.dataset.st)); }
+    if (b.dataset.q != null) { appState.searchQuery = b.dataset.q; const gs = $('global-search'); if (gs) gs.value = b.dataset.q; }
+    switchView(b.dataset.go);
+  });
 
   /* THEME TOGGLE */
   function applyTheme(t) {
@@ -2899,7 +3083,7 @@ steps:
     const badge = $('user-profile-badge');
     if (badge && user.username) {
       badge.innerHTML = `
-        <span class="pulse-pill" style="color:var(--text-main);">
+        <span class="pulse-pill" style="color:var(--text-main);" title="${esc(user.display_name || user.username)} · Roles: ${esc(roles.join(', ') || 'Analyst')}">
           <svg class="soc-icon" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           <strong>${esc(user.display_name || user.username)}</strong>
           <small style="color:var(--blue-accent);">[${roles.join(', ') || 'Analyst'}]</small>
@@ -3008,7 +3192,7 @@ steps:
             <td>${esc(r.host || 'ecommerce-prod')}</td>
             <td><strong style="color:var(--sev-critical);font-family:var(--font-mono);">${esc(r.source_ip || r.target || '–')}</strong></td>
             <td>${esc(r.attack_type || 'generic')}</td>
-            <td><strong>${r.risk_score || 50}/100</strong></td>
+            <td><strong>${Number.isFinite(Number(r.risk_score)) ? esc(r.risk_score) : '–'}/100</strong></td>
             <td>
               <button class="btn-top btn-sm">
                 <svg class="soc-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/></svg>
@@ -3024,65 +3208,130 @@ steps:
   }
 
   /* QUEUE RENDERING */
+  /* Design v2 helpers (all values escaped; nothing fabricated) */
+  const SHORT_ATTACK = [[/sql\s*injection/i, 'SQLi'], [/cross-site scripting|\bxss\b/i, 'XSS'], [/scanner|reconnaissance|recon/i, 'Recon'],
+    [/brute|password guess|credential/i, 'Brute force'], [/command injection|\brce\b/i, 'Cmd injection'], [/path traversal|lfi/i, 'Traversal']];
+  function shortAttack(t) { const s = String(t || ''); for (const [re, l] of SHORT_ATTACK) if (re.test(s)) return l; return s ? s.split(/[&(]/)[0].trim().slice(0, 28) : 'Alert'; }
+  function sevChip(sev) { const v = String(sev || 'INFO').toUpperCase(); return `<span class="chip chip-sev-${esc(v)}">${esc(v)}</span>`; }
+  function wfChip(st) { const v = String(st || 'NEW').toUpperCase(); return `<span class="chip chip-wf chip-wf-${esc(v)}">${esc(v.replace(/_/g, ' '))}</span>`; }
+  function isLive(r) { return String(r.source_mode || '').toLowerCase() === 'live'; }
+  function srcChip(r) { return isLive(r) ? '' : `<span class="chip chip-sim" title="Not live data (${esc(r.source_mode || 'unknown')})">${esc(String(r.source_mode || 'unknown').toUpperCase())}</span>`; }
+  function aiChip(r) { const m = String(r.ai_mode || r.ai_status || '').toLowerCase(); return /degraded|offline|deterministic/.test(m) ? '<span class="chip chip-ai-degraded" title="AI unavailable: rule-based triage">rules only</span>' : ''; }
+  function riskCell(r) {
+    const n = Number(r.risk_score);
+    if (!Number.isFinite(n)) return '<span class="risk" title="No risk score recorded">–</span>';
+    const c = n >= 80 ? 'var(--sev-critical)' : n >= 60 ? 'var(--sev-high)' : n >= 40 ? 'var(--sev-medium)' : 'var(--sev-low)';
+    return `<span class="risk"><span class="risk-bar"><span style="width:${Math.max(0, Math.min(100, n))}%;background:${c}"></span></span>${esc(n)}</span>`;
+  }
+  function idCell(id) { const s = String(id || ''); const k = Math.max(0, s.length - 6); return `<code class="alert-id-cell" title="${esc(s)}"><span class="id-head">${esc(s.slice(0, k))}</span><span class="id-tail">${esc(s.slice(k))}</span></code>`; }
+  function tsOf(r) { const t = Date.parse(r.timestamp || r.created_at || ''); return Number.isFinite(t) ? t : 0; }
+  function relTime(ms) { if (!ms) return '–'; const d = Math.max(0, (Date.now() - ms) / 1000); if (d < 60) return `${Math.round(d)}s ago`; if (d < 3600) return `${Math.round(d / 60)}m ago`; if (d < 86400) return `${Math.round(d / 3600)}h ago`; return `${Math.round(d / 86400)}d ago`; }
+  function wazuhEpoch(r) { const m = /^(\d{10})\.\d+$/.exec(String(r.alert_id || '')); return m ? Number(m[1]) * 1000 : null; }
+  function buildBursts(list, gapMs = 120000, minSize = 3) {
+    const sorted = list.slice().sort((a, b) => tsOf(b) - tsOf(a));
+    const groups = []; const open = new Map();
+    for (const r of sorted) {
+      const key = `${r.source_ip || '?'}|${r.host || '?'}|${isLive(r) ? 'live' : 'other'}`;
+      const g = open.get(key);
+      if (g && g.oldest - tsOf(r) <= gapMs) { g.items.push(r); g.oldest = tsOf(r); }
+      else { const ng = { key, items: [r], newest: tsOf(r), oldest: tsOf(r) }; groups.push(ng); open.set(key, ng); }
+    }
+    return groups.map(g => g.items.length >= minSize ? { burst: true, ...g } : g.items.map(r => ({ burst: false, rec: r }))).flat()
+      .sort((a, b) => (b.burst ? b.newest : tsOf(b.rec)) - (a.burst ? a.newest : tsOf(a.rec)));
+  }
+  appState.openBursts = appState.openBursts || new Set();
+  function rowHtml(r, inBurst) {
+    const st = (r.status || r.processing_status || 'NEW').toUpperCase();
+    const tech = (r.mitre_techniques && r.mitre_techniques.length) ? r.mitre_techniques[0] : '';
+    const ts = tsOf(r);
+    const appr = r.requires_approval ? '<span class="chip chip-approval">Needs approval</span>' : '<span class="chip chip-wf">Advisory</span>';
+    return `<tr class="q-row${inBurst ? ' in-burst' : ''}${isLive(r) ? '' : ' is-sim'}${r.recommendation_id === appState.selectedRecId ? ' selected' : ''}" tabindex="0" data-rec="${esc(r.recommendation_id)}">
+      <td>${sevChip(r.severity)}</td>
+      <td>${idCell(r.recommendation_id)}</td>
+      <td><div class="rel-time">${esc(relTime(ts))}</div><div class="abs-time">${esc(fmtTs(r.timestamp))}</div></td>
+      <td>${esc(r.host || 'unknown')}</td>
+      <td><span class="ip">${esc(r.source_ip || r.target || '–')}</span></td>
+      <td title="${esc(r.attack_type || '')}">${esc(shortAttack(r.attack_type))} ${srcChip(r)} ${aiChip(r)}</td>
+      <td>${tech ? `<span class="chip chip-mitre">${esc(tech)}</span>` : '<span class="abs-time">–</span>'}</td>
+      <td>${riskCell(r)}</td>
+      <td>${wfChip(st)}</td>
+      <td>${appr}</td>
+      <td><button class="btn-top btn-sm" tabindex="-1" aria-label="Inspect ${esc(r.recommendation_id)}"><svg class="soc-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/></svg></button></td>
+    </tr>`;
+  }
+  function burstHtml(g) {
+    const open = appState.openBursts.has(g.key + g.newest);
+    const mix = {}; let maxRisk = -1; let maxSev = 'LOW'; const order = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+    let fresh = 0;
+    g.items.forEach(r => { const l = shortAttack(r.attack_type); mix[l] = (mix[l] || 0) + 1; maxRisk = Math.max(maxRisk, Number(r.risk_score) || 0);
+      const sv = String(r.severity || 'LOW').toUpperCase(); if (order.indexOf(sv) > order.indexOf(maxSev)) maxSev = sv;
+      if (String(r.status || 'NEW').toUpperCase() === 'NEW') fresh++; });
+    const span = Math.max(1, Math.round((g.newest - g.oldest) / 1000));
+    const r0 = g.items[0];
+    const head = `<tr class="q-burst" tabindex="0" role="button" aria-expanded="${open}" data-burst="${esc(g.key + g.newest)}">
+      <td>${sevChip(maxSev)}</td>
+      <td colspan="10"><span class="burst-chev">▸</span> <span class="burst-title">Burst · ${g.items.length} alerts</span>
+        <span class="burst-meta"><span class="ip">${esc(r0.source_ip || '–')}</span> → ${esc(r0.host || '?')} · ${esc(span)}s · ${esc(relTime(g.newest))} · ${esc(fresh)} new · max risk ${esc(maxRisk)}</span>
+        <span class="burst-mix">${Object.entries(mix).sort((a, b) => b[1] - a[1]).map(([l, n]) => `<span class="chip chip-wf">${esc(l)} ×${esc(n)}</span>`).join('')}</span>
+        ${srcChip(r0)}</td></tr>`;
+    return head + (open ? g.items.map(r => rowHtml(r, true)).join('') : '');
+  }
   function renderQueueTable() {
     let list = appState.recommendations;
-    if (appState.sevFilter !== 'ALL') {
-      list = list.filter(r => (r.severity || '').toUpperCase() === appState.sevFilter);
-    }
-    if (appState.statusFilter !== 'ALL') {
-      list = list.filter(r => (r.status || r.processing_status || 'NEW').toUpperCase() === appState.statusFilter);
-    }
-    if (appState.modeFilter !== 'ALL') {
-      list = list.filter(r => (r.source_mode || 'simulation') === appState.modeFilter);
-    }
+    if (appState.sevFilter !== 'ALL') list = list.filter(r => (r.severity || '').toUpperCase() === appState.sevFilter);
+    if (appState.statusFilter !== 'ALL') list = list.filter(r => (r.status || r.processing_status || 'NEW').toUpperCase() === appState.statusFilter);
+    if (appState.modeFilter !== 'ALL') list = list.filter(r => (r.source_mode || 'simulation') === appState.modeFilter);
     if (appState.searchQuery) {
       const q = appState.searchQuery.toLowerCase();
-      list = list.filter(r => 
-        (r.recommendation_id || '').toLowerCase().includes(q) ||
-        (r.host || '').toLowerCase().includes(q) ||
-        (r.source_ip || '').toLowerCase().includes(q) ||
-        (r.attack_type || '').toLowerCase().includes(q) ||
-        (r.description || '').toLowerCase().includes(q)
-      );
+      list = list.filter(r => [r.recommendation_id, r.alert_id, r.host, r.source_ip, r.attack_type, r.description,
+        (r.mitre_techniques || []).join(' ')].some(v => String(v || '').toLowerCase().includes(q)));
     }
-
     const total = appState.totalAvailable || appState.recommendations.length;
     $('queue-count-label').textContent = total > appState.recommendations.length
       ? `${list.length} shown · ${appState.recommendations.length} most recent of ${total}`
       : `${list.length} of ${total} alerts`;
     const tbody = $('queue-tbody');
-    if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:40px;color:var(--text-muted);">No alerts match the active filters.</td></tr>`;
+    if (!appState.recommendations.length) {
+      tbody.innerHTML = `<tr><td colspan="11" class="q-empty"><strong>No alerts yet</strong>New Wazuh alerts appear here automatically while the realtime stream is connected.</td></tr>`;
       return;
     }
-
-    tbody.innerHTML = list.map(r => {
-      const st = (r.status || r.processing_status || 'NEW').toUpperCase();
-      const tech = (r.mitre_techniques && r.mitre_techniques.length) ? r.mitre_techniques[0] : (r.rule_id || '–');
-      const reqAppr = r.requires_approval ? '<span class="badge-status NEW" style="color:#ef4444;border-color:rgba(239,68,68,0.4)">APPROVAL REQ</span>' : '<span class="badge-status">ADVISORY</span>';
-      return `
-        <tr class="${r.recommendation_id === appState.selectedRecId ? 'selected' : ''}" onclick="selectAndInvestigate(${jsArg(r.recommendation_id)})">
-          <td><span class="badge-sev ${r.severity}">${esc(r.severity)}</span></td>
-          <td><code class="alert-id-cell" title="${esc(r.recommendation_id)}">${esc(r.recommendation_id)}</code></td>
-          <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">${fmtTs(r.timestamp)}</td>
-          <td>${esc(r.host || 'unknown')}</td>
-          <td><strong style="color:var(--sev-critical);font-family:var(--font-mono);">${esc(r.source_ip || r.target || '–')}</strong></td>
-          <td>${esc(r.attack_type || 'generic')}</td>
-          <td><span class="rag-provenance-tag" style="color:var(--purple-intel);">${esc(tech)}</span></td>
-          <td><strong>${r.risk_score || 50}/100</strong></td>
-          <td><span class="badge-status ${st}">${esc(st)}</span></td>
-          <td>${reqAppr}</td>
-          <td>
-            <button class="btn-top btn-sm">
-              <svg class="soc-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/></svg>
-              <span>Inspect</span>
-            </button>
-          </td>
-        </tr>
-      `;
-    }).join('');
+    if (!list.length) {
+      tbody.innerHTML = `<tr><td colspan="11" class="q-empty"><strong>No alerts match the filters</strong>Clear the severity, status or source filter to see all ${esc(appState.recommendations.length)} loaded alerts.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = buildBursts(list).map(x => x.burst ? burstHtml(x) : rowHtml(x.rec, false)).join('');
   }
+  (function wireQueue() {
+    const tb = $('queue-tbody');
+    if (!tb || tb._v2) return; tb._v2 = true;
+    const act = (el) => {
+      const b = el.closest('tr.q-burst');
+      if (b) { const k = b.dataset.burst; appState.openBursts.has(k) ? appState.openBursts.delete(k) : appState.openBursts.add(k); renderQueueTable(); return; }
+      const r = el.closest('tr.q-row'); if (r) selectAndInvestigate(r.dataset.rec);
+    };
+    tb.addEventListener('click', (e) => act(e.target));
+    tb.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(e.target); } });
+  })();
 
+  function renderInvestigationTimeline() {
+    const panel = document.querySelector('#view-alert-investigation .inv-detail-panel');
+    if (!panel) return;
+    const rec = (appState.recommendations || []).find(r => r.recommendation_id === appState.selectedRecId);
+    let box = $('inv-timeline'); if (box) box.remove();
+    if (!rec) return;
+    box = document.createElement('section'); box.id = 'inv-timeline'; box.className = 'inv-timeline';
+    const stages = Array.isArray(rec.pipeline_stages) ? rec.pipeline_stages : [];
+    const w = wazuhEpoch(rec); const c = Date.parse(rec.created_at || '');
+    const ingress = (w && Number.isFinite(c)) ? `<div class="tl-step ok"><b>Wazuh → stored</b><span>${esc(((c - w) / 1000).toFixed(0))} s</span></div><span class="tl-arrow">›</span>` : '';
+    const steps = stages.map(st => { const ok = /DONE|COMPLETE|SUCCESS|OK|IN_PROGRESS/i.test(st.status || ''); const fail = /FAIL|ERROR/i.test(st.status || '');
+      return `<div class="tl-step ${fail ? 'fail' : ok ? 'ok' : ''}" title="${esc(st.label || st.stage)} · ${esc(st.status || '')}"><b>${esc(String(st.stage || '').replace(/_/g, ' ').toLowerCase())}</b><span>${st.duration_ms != null ? esc(Number(st.duration_ms).toFixed(1)) + ' ms' : esc(st.status || '')}</span></div>`; });
+    const cats = {}; (Array.isArray(rec.evidence) ? rec.evidence : []).forEach(ev => { const md = (ev && ev.metadata) || {}; const k = md.evidence_category || ev.evidence_category || 'UNCLASSIFIED'; cats[k] = (cats[k] || 0) + 1; });
+    const catLabel = { OBSERVED_FACT: 'Observed fact', CORRELATION: 'Correlation', AUTHORITATIVE_KNOWLEDGE: 'Authoritative knowledge', INFERENCE: 'Inference' };
+    box.innerHTML = `<h4>Processing timeline ${srcChip(rec)} ${aiChip(rec)} <span class="chip chip-wf" style="margin-left:6px">executed: false</span></h4>`
+      + (stages.length || ingress ? `<div class="tl-steps">${ingress}${steps.join('<span class="tl-arrow">›</span>')}</div>` : `<div class="l1-note">${rec.detail_loaded === false ? 'Loading pipeline stages…' : 'No pipeline stages recorded for this alert.'}</div>`)
+      + (Object.keys(cats).length ? `<div class="ev-counts">${Object.entries(cats).map(([k, n]) => `<span class="chip chip-wf" title="${esc(k)}">${esc(catLabel[k] || k)} ×${esc(n)}</span>`).join('')}</div>` : '');
+    panel.prepend(box);
+  }
   async function ensureRecDetail(recId) {
     const rec = appState.recommendations.find(r => r.recommendation_id === recId);
     if (!rec || rec.detail_loaded !== false || rec._detailLoading) return false;
@@ -3110,6 +3359,7 @@ steps:
 
   /* INVESTIGATION WORKSPACE RENDERING */
   function renderInvestigationWorkspace() {
+    setTimeout(renderInvestigationTimeline, 0);
     const listContainer = $('inv-switcher-items');
     if (listContainer) {
       listContainer.innerHTML = appState.recommendations.map(r => `
@@ -3216,7 +3466,7 @@ steps:
         </div>
         <div style="text-align:right;">
           <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">Risk Assessment Score</div>
-          <div style="font-size:24px;font-weight:800;font-family:var(--font-mono);color:${rec.risk_score > 70 ? 'var(--sev-critical)' : 'var(--sev-high)'};">${rec.risk_score || 50}/100</div>
+          <div style="font-size:24px;font-weight:800;font-family:var(--font-mono);color:${rec.risk_score > 70 ? 'var(--sev-critical)' : 'var(--sev-high)'};">${Number.isFinite(Number(rec.risk_score)) ? esc(rec.risk_score) : '–'}/100</div>
         </div>
       </div>
 
@@ -3635,13 +3885,35 @@ steps:
   });
 
   /* APPROVAL DECISION HANDLER */
+  function askDecisionReason(apprId, decision) {
+    const dlg = $('decision-dialog');
+    if (!dlg || typeof dlg.showModal !== 'function') return Promise.resolve(null);
+    const a = (appState.approvals || []).find(x => x.approval_id === apprId) || {};
+    const me = (JSON.parse(localStorage.getItem('soc_user') || '{}') || {}).username || 'you';
+    $('dd-title').textContent = decision === 'APPROVED' ? 'Approve proposal' : 'Reject proposal';
+    $('dd-facts').innerHTML = [['Proposal', apprId], ['Action', a.action || '–'], ['Target', a.target || '–'], ['Requested by', a.requested_by || '–'], ['Decided by', me]]
+      .map(([k, v]) => `<dt>${esc(k)}</dt><dd class="mono" style="margin:0">${esc(v)}</dd>`).join('');
+    $('dd-foureyes').textContent = `Four-Eyes: requester and approver must differ — enforced by the server. Advisory only: executed stays false.`;
+    const btn = $('dd-submit'); btn.className = decision === 'APPROVED' ? 'primary' : 'danger';
+    btn.textContent = decision === 'APPROVED' ? 'Approve' : 'Reject';
+    const ta = $('dd-reason'); ta.value = ''; btn.disabled = true;
+    ta.oninput = () => { btn.disabled = ta.value.trim().length < 5; };
+    return new Promise(resolve => {
+      const done = (v) => { dlg.close(); resolve(v); };
+      $('dd-cancel').onclick = () => done(null);
+      dlg.onclose = () => resolve(null);
+      $('decision-form').onsubmit = (e) => { e.preventDefault(); const v = ta.value.trim(); if (v.length >= 5) done(v); };
+      dlg.showModal(); ta.focus();
+    });
+  }
   window.triggerApprovalDecision = async function(apprId, decision) {
-    if (!confirm(`Confirm ${decision} for containment proposal [${apprId}]?`)) return;
+    const note = await askDecisionReason(apprId, decision);
+    if (note == null) return;
     try {
       const res = await apiFetch(`/api/v1/approvals/${encodeURIComponent(apprId)}/decision`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision, note: `Audited decision by analyst via Enterprise SOC Console` }),
+        body: JSON.stringify({ decision, note }),
       });
       // UI-02: no response means the session expired (apiFetch redirects) or the network failed.
       if (!res) {
@@ -3678,6 +3950,7 @@ steps:
       if (!res || !res.ok) return;
       const data = await res.json();
       const list = data.approvals || [];
+      appState.approvals = list;  // decision dialog shows requester/action/target from here
       if (!list.length) {
         tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:30px;">No pending containment proposals.</td></tr>';
         return;
@@ -3698,7 +3971,7 @@ steps:
           <td><code>${esc(a.target)}</code></td>
           <td>${esc(a.reason)}</td>
           <td><span class="badge-status ${a.status}">${esc(a.status)}</span></td>
-          <td>${esc(a.approver || a.requested_by || '–')}</td>
+          <td title="Requested by ${esc(a.requested_by || '–')}">${esc(a.approver || '— (pending)')}</td>
           <td>
             ${a.status === 'PENDING' ? `
               ${approveBtn}

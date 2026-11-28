@@ -122,3 +122,51 @@ def test_command_palette_wired_and_escaped():
 def test_command_palette_markup_precedes_the_script():
     """Found in a real browser: markup placed after the inline script made $('cmdk') null, so Ctrl+K did nothing."""
     assert HTML.index('id="cmdk"') < HTML.index("const cmdk = {")
+
+
+def test_design_v2_tokens_and_rules():
+    """UI v2: brief tokens, severity != workflow colours, no fabricated risk, simulation visibly different,
+    approval needs a typed reason (no hard-coded note), no execute control."""
+    css = HTML[HTML.index('<style id="soc-design-v2">'):HTML.index("</style>", HTML.index('<style id="soc-design-v2">'))]
+    for tok in ("--bg-void:#080D16", "--sev-low:#67BFA0", "--status-ok:#4ADE80", "--text-main:#E8EEF7"):
+        assert tok in css, tok
+    assert "r.risk_score || 50" not in SCRIPT
+    assert "chip-sim" in SCRIPT and "isLive(r)" in SCRIPT
+    assert "Audited decision by analyst via Enterprise SOC Console" not in SCRIPT
+    assert "askDecisionReason" in SCRIPT and 'id="decision-dialog"' in HTML
+    assert not re.search(r">\s*(Execute|Block now)\s*<", HTML, re.I)
+
+
+def test_queue_bursts_and_escaping():
+    block = SCRIPT[SCRIPT.index("function buildBursts"):SCRIPT.index("(function wireQueue()")]
+    assert "gapMs = 120000" in block and "minSize = 3" in block
+    for tpl in ("${esc(r.host", "${esc(shortAttack(r.attack_type))}", "${esc(r.source_ip"):
+        assert tpl in block, tpl
+
+
+def test_approver_column_never_shows_the_requester():
+    """Four-Eyes display bug: the APPROVER column fell back to requested_by (showed system:orchestrator as approver)."""
+    assert "a.approver || a.requested_by" not in SCRIPT
+    assert "a.approver || '— (pending)'" in SCRIPT
+
+
+def _luminance(hex6: str) -> float:
+    c = [int(hex6[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def test_design_v2_text_tokens_meet_wcag_aa_in_both_themes():
+    block = HTML[HTML.index('<style id="soc-design-v2">'):]
+    block = block[:block.index("</style>")]
+    fgs = ["--text-main", "--text-muted", "--text-faint", "--blue-accent", "--purple-intel", "--sev-critical",
+           "--sev-high", "--sev-medium", "--sev-low", "--status-ok", "--status-warn", "--status-err", "--status-neutral"]
+    for selector in (":root", '[data-theme="light"]'):
+        i = block.index(selector)
+        tokens = dict(re.findall(r"(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})", block[block.index("{", i):block.index("}", i)]))
+        bgs = [k for k in tokens if re.search(r"^--bg|surface|elevated|sidebar", k)]
+        assert len(bgs) >= 6, selector
+        for fg in fgs:
+            for bg in bgs:
+                hi, lo = sorted((_luminance(tokens[fg]), _luminance(tokens[bg])), reverse=True)
+                assert (hi + 0.05) / (lo + 0.05) >= 4.5, (selector, fg, bg)
