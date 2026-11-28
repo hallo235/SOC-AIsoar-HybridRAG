@@ -32,10 +32,12 @@ def test_invalid_reference_rejected():
         _mod().resolve_commit("HEAD; rm -rf /")
 
 
-def test_current_head_fails_gate_without_writing_archive(tmp_path, capsys):
-    """A-01 is open: HEAD lacks untracked runtime files, so the gate must fail and list them."""
+def test_incomplete_commit_fails_gate_without_writing_archive(tmp_path, capsys):
+    """A commit that lacks runtime files must fail the gate and list them. The repository's root commit predates the
+    worker/queue code in every clone (HEAD itself became complete with the 2026-11-28 release baseline)."""
     m = _mod()
-    rc = m.build("HEAD", tmp_path / "dist", skip_import_check=True)
+    root_commit = m._git("rev-list", "--max-parents=0", "HEAD").split()[0]
+    rc = m.build(root_commit, tmp_path / "dist", skip_import_check=True)
     out = capsys.readouterr().out
     assert rc == 1 and not (tmp_path / "dist").exists()
     assert "missing_runtime_files" in out and "soar/worker.py" in out
