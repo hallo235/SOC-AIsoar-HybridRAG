@@ -1168,10 +1168,15 @@
     const pb = rec.recommended_playbook || {};
     const curStatus = (rec.status || rec.processing_status || 'NEW').toUpperCase();
 
-    // Render Status Pills at top
+    // Render Status Pills at top. WF-01: the backend refuses status changes on an escalated case whose approval is
+    // still PENDING (409) — mirror it here so the analyst sees why instead of a failed click.
+    const apr = rec.approval || (rec.analyst_review || {}).approval || {};
+    const awaitingDecision = curStatus === 'ESCALATED' && String(apr.status || '').toUpperCase() === 'PENDING'
+      && apr.requested_by && apr.requested_by !== 'system:orchestrator';
+    const lockTitle = 'Escalated case awaiting the L2 approval decision (Four-Eyes). Decide it in Response Approvals first.';
     $('inv-status-pills').innerHTML = ['NEW', 'ACKNOWLEDGED', 'IN_REVIEW', 'RESOLVED', 'DISMISSED'].map(s => `
-      <button class="pill-btn ${curStatus === s ? 'active' : ''}" onclick="changeRecStatus(${jsArg(rec.recommendation_id)}, ${jsArg(s)})">${s}</button>
-    `).join('');
+      <button class="pill-btn ${curStatus === s ? 'active' : ''}" ${awaitingDecision ? `disabled title="${esc(lockTitle)}"` : ''} onclick="changeRecStatus(${jsArg(rec.recommendation_id)}, ${jsArg(s)})">${s}</button>
+    `).join('') + (awaitingDecision ? `<span class="action-note">${esc(lockTitle)}</span>` : '');
 
     // Observables list
     let obsHtml = observables.map(o => `
@@ -1737,7 +1742,8 @@
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'ESCALATED', decision_note: note }),
       });
-      if (!res || !res.ok) throw new Error(res ? 'HTTP ' + res.status : 'no response');
+      if (!res) throw new Error('no response');
+      if (!res.ok) throw new Error(await apiErrorDetail(res));
       await loadAllData();
     } catch (err) { alert(`Escalation failed: ${err.message}`); }
   };
@@ -1836,24 +1842,34 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: st, decision_note: `Status updated to ${st} via SOC Console` }),
       });
-      if (!res || !res.ok) throw new Error("HTTP " + res.status);
+      if (!res) throw new Error('no response from the server (session expired or network unavailable)');
+      if (!res.ok) throw new Error(await apiErrorDetail(res));
       await loadAllData();
     } catch(err) {
       alert(`Status update failed: ${err.message}`);
     }
   };
 
+  /* Backend `detail` of a failed call (WF-01: 400/409 explain the workflow rule), else the HTTP status. */
+  async function apiErrorDetail(res) {
+    try { const b = await res.json(); if (b && b.detail) return `${b.detail} (HTTP ${res.status})`; } catch (_) { /* not JSON */ }
+    return 'HTTP ' + res.status;
+  }
+
   /* TASK CHECKBOX */
   window.toggleTaskState = async function(recId, taskId, isChecked) {
     try {
-      await apiFetch(`/api/v1/recommendations/${encodeURIComponent(recId)}/case-task`, {
+      const res = await apiFetch(`/api/v1/recommendations/${encodeURIComponent(recId)}/case-task`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ task_id: taskId, status: isChecked ? 'COMPLETED' : 'IN_PROGRESS' }),
       });
+      if (!res) throw new Error('no response from the server (session expired or network unavailable)');
+      if (!res.ok) throw new Error(await apiErrorDetail(res));
       await loadAllData();
     } catch(err) {
       alert(`Task update failed: ${err.message}`);
+      await loadAllData();  // re-sync the checkbox with the stored state
     }
   };
 

@@ -235,3 +235,16 @@ def test_realtime_events_do_not_download_the_whole_list():
     assert "limit=50" in SCRIPT and "WS_MODE_RANK" in SCRIPT
     block = SCRIPT[SCRIPT.index("function applyRecUpdate"):SCRIPT.index("function applyRecUpdate") + 400]
     assert "loadAllData" not in block and "apiFetch" not in block
+
+
+def test_wf01_console_mirrors_workflow_guard():
+    """WF-01: status pills locked while an escalated approval is pending; backend `detail` shown on 400/409;
+    a failed task update is reported and re-synced instead of being silent."""
+    from console_source import console_script
+    src = console_script()
+    assert "awaitingDecision" in src and "system:orchestrator" in src
+    assert "async function apiErrorDetail(res)" in src
+    toggle = src[src.index("window.toggleTaskState"):src.index("/* ADD NOTE */")]
+    assert "if (!res.ok) throw new Error(await apiErrorDetail(res))" in toggle
+    change = src[src.index("window.changeRecStatus"):src.index("async function apiErrorDetail")]
+    assert "apiErrorDetail(res)" in change and "res.status);" not in change

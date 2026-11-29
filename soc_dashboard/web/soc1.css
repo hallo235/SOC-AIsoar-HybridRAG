@@ -1055,6 +1055,7 @@
   .soc-table tbody tr:hover td { background:var(--bg-card-hover); }
   .pill-btn, .soc-select, input[type="text"], textarea { border-radius:8px; }
   .pill-btn { background:var(--bg-card); border:1px solid var(--border-subtle); color:var(--text-secondary); height:30px; font-size:12px; font-weight:600; }
+  .pill-btn:disabled, .pill-btn:disabled:hover { opacity:.45; cursor:not-allowed; background:var(--bg-card); }  /* WF-01 lock */
   .pill-btn:hover { border-color:var(--border-strong); color:var(--text-primary); }
   .pill-btn.active { background:var(--btn-primary); border-color:var(--btn-primary); color:#fff; }
   .btn-primary-soc { background:var(--btn-primary) !important; border-color:var(--btn-primary) !important; color:#fff !important; }
