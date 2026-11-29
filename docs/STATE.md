@@ -7,7 +7,7 @@
 | Item | Value |
 |---|---|
 | Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
-| Last pushed commit | `7be4350` (2026-11-29 work incl. W-05/WF-01, ADR-37…44); code-only patch `soar-patch-7be43506d8d0` built (D:/soar-release), not yet applied on the VM; last CI-verified code `dc423df` (GitHub Actions run 46223706082 green) |
+| Last pushed commit | `09fb253` (2026-11-29 work incl. W-05/WF-01, ADR-37…44); code-only patch `soar-patch-09fb253b3d30` built (D:/soar-release), not yet applied on the VM; last CI-verified code `dc423df` (GitHub Actions run 46223706082 green) |
 | Uncommitted work (2026-11-29) | CLI-01/02/03, ROLE-WS-01, IAM-DEL-01, RBAC-LP-01, OSG-01, PB-GOV-01, KB-GOV-01, DEMO-01, DOC-02, LAB-01, PERF-01, MAINT-01 (ADR-37…43) — TESTED locally, not committed, not deployed |
 | Staging/production host | release `64cf494` + console hot-patch; `soar_db` at `d3f5a7b9c1e2` (VERIFIED 2026-11-28); code-only patch `soar-patch-dc423df372c2` built, not applied |
 | Alembic head | `d3f5a7b9c1e2` (no migration in the 2026-11-29 work) |
