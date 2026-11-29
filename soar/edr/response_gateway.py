@@ -59,6 +59,8 @@ class ResponseState(str, enum.Enum):
     DRY_RUN_NOT_EXECUTED = "DRY_RUN_NOT_EXECUTED"
     SUCCEEDED = "SUCCEEDED"  # legacy name; live execution now ends in SUBMITTED until an observed effect is verified
     SUBMITTED = "SUBMITTED"  # EDR-AR-01: manager accepted the command (error:0), NOT proof that the agent applied it
+    APPLIED_REPORTED = "APPLIED_REPORTED"  # EDR-AR-02: agent reported the add with this IP (rule 651 + srcip)
+    UNBLOCKED = "UNBLOCKED"  # EDR-AR-02: removed by the active-response timeout (rule 652)
     PARTIAL = "PARTIAL"
     FAILED = "FAILED"
     TIMED_OUT = "TIMED_OUT"
@@ -142,7 +144,7 @@ class ResponseGateway:
     def _active_block(self, req: ResponseRequest) -> Optional[ResponseRequest]:
         """Another block of the same IP on the same agent that may still be in force (SOAR-side dedup, EDR-AR-01)."""
         live = {ResponseState.SUBMITTED.value, ResponseState.VERIFIED.value, ResponseState.PARTIAL.value,
-                ResponseState.TIMED_OUT.value, ResponseState.SUCCEEDED.value}
+                ResponseState.TIMED_OUT.value, ResponseState.SUCCEEDED.value, ResponseState.APPLIED_REPORTED.value}
         now = self.clock()
         for other in self._requests.values():
             if (other is req or other.capability != "block_ip" or other.agent_id != req.agent_id
@@ -156,6 +158,64 @@ class ResponseGateway:
             if age < self.block_ttl_s:
                 return other
         return None
+
+    def apply_ar_event(self, event: Any, *, match_window_s: float = 120.0) -> List[ResponseRequest]:
+        """
+        EDR-AR-02: fold a Wazuh active-response result (soar.edr.ar_telemetry.ArEvent) into the block request it answers.
+          BLOCK_REPORTED (651 + srcip)  -> APPLIED_REPORTED, executed=True (the agent ran the add with this IP)
+          BLOCK_FAILED (100150 / 651 without srcip; no IP) -> FAILED when exactly one block on that agent was submitted
+                                          within the window; several candidates are only annotated (never guessed)
+          UNBLOCKED (652 + srcip)       -> UNBLOCKED (timeout removal)
+        Returns the requests changed. Audited. A result nobody asked for (manual/automatic block) changes nothing.
+        """
+        from .ar_telemetry import BLOCK_FAILED, BLOCK_REPORTED, UNBLOCKED as EV_UNBLOCKED
+        try:
+            ev_time = datetime.fromisoformat(event.timestamp) if event.timestamp else self.clock()
+        except ValueError:
+            ev_time = self.clock()
+
+        def submitted_at(r: ResponseRequest) -> Optional[datetime]:
+            sent = (r.execution_result or {}).get("submitted_at")
+            try:
+                return datetime.fromisoformat(sent) if sent else None
+            except ValueError:
+                return None
+
+        blocks = [r for r in self._requests.values()
+                  if r.capability == "block_ip" and r.agent_id == event.agent_id and submitted_at(r) is not None]
+        changed: List[ResponseRequest] = []
+        evidence = {"source": "wazuh_active_response", "rule_id": event.rule_id, "alert_id": event.alert_id,
+                    "timestamp": event.timestamp, "agent": event.agent_name}
+        if event.kind == BLOCK_REPORTED:
+            for r in blocks:
+                if r.params.get("ip") == event.ip and r.state == ResponseState.SUBMITTED.value:
+                    r.state, r.executed = ResponseState.APPLIED_REPORTED.value, True
+                    r.verification = {**evidence, "observed_effect": "agent_reported_add",
+                                      "independent": False}
+                    changed.append(r)
+        elif event.kind == EV_UNBLOCKED:
+            for r in blocks:
+                if r.params.get("ip") == event.ip and r.state in (ResponseState.SUBMITTED.value,
+                                                                  ResponseState.APPLIED_REPORTED.value,
+                                                                  ResponseState.VERIFIED.value):
+                    r.state = ResponseState.UNBLOCKED.value
+                    r.execution_result = {**(r.execution_result or {}), "unblocked": evidence}
+                    changed.append(r)
+        elif event.kind == BLOCK_FAILED:
+            near = [r for r in blocks if r.state == ResponseState.SUBMITTED.value
+                    and abs((ev_time - submitted_at(r)).total_seconds()) <= match_window_s]
+            if len(near) == 1:
+                r = near[0]
+                r.state, r.executed = ResponseState.FAILED.value, False
+                r.execution_result = {**(r.execution_result or {}), "outcome": "AGENT_REPORTED_FAILURE",
+                                      "failure": evidence}
+                changed.append(r)
+            else:
+                for r in near:
+                    r.execution_result = {**(r.execution_result or {}), "ambiguous_failure": evidence}
+        for r in changed:
+            self._audit("active_response_result", "wazuh", r, r.state, rule_id=event.rule_id, alert_id=event.alert_id)
+        return changed
 
     def get(self, request_id: str) -> ResponseRequest:
         if request_id not in self._requests:

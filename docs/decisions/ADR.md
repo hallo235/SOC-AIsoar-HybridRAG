@@ -398,3 +398,10 @@ ends in `SUBMITTED` with `executed=false` until `verify()` records an observed e
 block of the same IP on the same agent inside `SOAR_EDR_BLOCK_TTL_S` (= manager AR timeout, 900 s); `unblock_ip` cannot be
 requested through Wazuh (removal by AR timeout); OS platform normalised to its family. Still off by default and not wired to
 the console; using it live changes the "advisory only" claim for S4/S7 and needs the owner's decision.
+**EDR-AR-02 addendum (lab bodies of 651/652/100150, 2026-11-29):** the lab pushes these rules through a second
+`<integration>` block filtered by `rule_id`. `soar/edr/ar_telemetry.py` classifies them (651+srcip = agent-reported block;
+651 without srcip or 100150 = failure, no IP, matched to the single SUBMITTED block on that agent within 120 s, otherwise
+only annotated; 652 = timeout removal). The orchestrator returns `RESPONSE_TELEMETRY` before ingestion: no triage, AI,
+recommendation or approval (a "Host Blocked" alert would otherwise propose blocking the same IP again); the webhook answers
+202 and the raw alert stays durable in the ingest queue. 651+srcip is the agent's own report (`independent: false`),
+never an independent observation of the firewall state.

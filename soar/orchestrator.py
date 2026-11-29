@@ -12,6 +12,7 @@ from .approval_store import SYSTEM_REQUESTER, ApprovalRecord, ApprovalStore
 from .audit import AuditTrail
 from .context_engine import ContextEngine, ContextEvidence, ContextResult
 from .config_store import config_manager
+from .edr.ar_telemetry import ar_telemetry_log, classify_ar_event
 from .ingest_envelope import effective_source_mode, ingest_meta, is_envelope, raw_alert_of
 from .ingestion import ingest_wazuh_alert
 from .playbook_engine import PlaybookEngine, PlaybookExecutionResult
@@ -27,7 +28,7 @@ TheHiveResult = SOC1CaseResult
 
 @dataclass
 class OrchestrationResult:
-    status: str  # "PROCESSED", "PENDING_APPROVAL", "DUPLICATE", "ERROR"
+    status: str  # "PROCESSED", "PENDING_APPROVAL", "DUPLICATE", "ERROR", "RESPONSE_TELEMETRY" (EDR-AR-02)
     trace_id: str
     event_id: str
     alert: Dict[str, Any]
@@ -179,6 +180,25 @@ class SOAROrchestrator:
         if is_envelope(raw_alert):
             envelope_meta = ingest_meta(raw_alert)
             raw_alert = raw_alert_of(raw_alert)
+
+        # EDR-AR-02 (ADR-45): Wazuh active-response results (rules 651/652/100150) are the outcome of a response, not a
+        # new security alert: recorded and folded into the response gateway, never triaged or analysed (a "Host Blocked"
+        # event would otherwise propose blocking the same IP again). The raw alert stays durable in the ingest queue.
+        ar_event = classify_ar_event(raw_alert)
+        if ar_event is not None:
+            ar_telemetry_log.record(ar_event)
+            gateway = getattr(self, "response_gateway", None)
+            changed = gateway.apply_ar_event(ar_event) if gateway is not None else []
+            stages.append({"stage": "INGESTION", "status": "COMPLETED", "label": "Active-response result recorded"})
+            return OrchestrationResult(
+                status="RESPONSE_TELEMETRY",
+                trace_id=str(envelope_meta.get("correlation_id") or ar_event.alert_id or "unknown"),
+                event_id=str(ar_event.alert_id or "unknown"),
+                alert={"active_response": ar_event.to_dict()},
+                rule_decision={"verdict": "RESPONSE_TELEMETRY", "rule_id": ar_event.rule_id, "kind": ar_event.kind,
+                               "requests_updated": [r.request_id for r in changed]},
+                pipeline_stages=stages.finalize(),
+            )
 
         if not isinstance(raw_alert, dict):
             stages.append({"stage": "INGESTION", "status": "FAILED", "label": "Nhận & Chuẩn hóa Alert"})

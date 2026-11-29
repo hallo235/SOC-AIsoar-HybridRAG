@@ -700,6 +700,16 @@ class DashboardService:
 
         ingress_id = queue_item.ingress_id if queue_item else (orch_res.trace_id or orch_res.event_id)
 
+        if orch_res.status == "RESPONSE_TELEMETRY":  # EDR-AR-02: outcome of a response, not a new alert
+            return JSONResponse({
+                "status": "ACCEPTED",
+                "durable": True,
+                "ingress_id": ingress_id,
+                "event_id": orch_res.event_id,
+                "kind": "response_telemetry",
+                "active_response": orch_res.alert.get("active_response"),
+            }, status_code=202)
+
         if orch_res.status == "DUPLICATE":
             return JSONResponse({
                 "status": "DUPLICATE",
