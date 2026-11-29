@@ -17,8 +17,11 @@ import pytest
 from starlette.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
-HTML = (ROOT / "soc_dashboard/web/soc1.html").read_text(encoding="utf-8")
-SCRIPT = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", HTML, re.S)[0]
+from console_source import console_css, console_markup, console_script, console_source  # MAINT-01 split
+
+HTML = console_source()
+MARKUP = console_markup()
+SCRIPT = console_script()
 
 
 def test_ui01_simulator_text_and_badge():
@@ -33,7 +36,7 @@ def test_ui01_simulate_response_declares_non_durable(monkeypatch):
                                                        "to_dict": lambda self: {}})())
     from iam_test_support import login_client
     client = TestClient(server.app, raise_server_exceptions=False)
-    login_client(client, "soc_l2")  # strict IAM is the suite default (as in production)
+    login_client(client, "admin")  # simulate needs telemetry.replay (RBAC-LP-01)
     r = client.post("/api/v1/alerts/simulate", json={"scenario": "sqli"})
     body = r.json()
     assert r.status_code == 200 and body["durable"] is False and body["provenance"] == "simulation"
@@ -122,12 +125,13 @@ def test_command_palette_wired_and_escaped():
 
 def test_command_palette_markup_precedes_the_script():
     """Found in a real browser: markup placed after the inline script made $('cmdk') null, so Ctrl+K did nothing."""
-    assert HTML.index('id="cmdk"') < HTML.index("const cmdk = {")
+    assert MARKUP.index('id="cmdk"') < MARKUP.index('<script src="/soc1.js"></script>')
+    assert "<script>" not in MARKUP, "console logic lives in soc1.js (MAINT-01)"
 
 
 def _v3_css() -> str:
-    start = HTML.index('<style id="soc-design-v3">')
-    return HTML[start:HTML.index("</style>", start)]
+    css = console_css()
+    return css[css.index("/* === soc-design-v3 === */"):]
 
 
 def test_design_v3_tokens_and_rules():

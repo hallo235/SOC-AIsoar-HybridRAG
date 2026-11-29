@@ -1,5 +1,5 @@
 """
-tests/conftest.py — cô lập bộ test (hermetic by default). Xem docs/archive/TEST_ISOLATION_REPORT.md.
+tests/conftest.py — cô lập bộ test (hermetic by default). Quy tắc: CLAUDE.md §5.
 
 MẶC ĐỊNH (offline) — áp dụng cho mọi test:
   1. Biến môi trường đặt TRƯỚC khi import code dự án:

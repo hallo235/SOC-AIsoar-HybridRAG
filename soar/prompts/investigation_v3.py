@@ -1,7 +1,7 @@
 """
 soar/prompts/investigation_v3.py — Mission 4N.33: prompt điều tra phiên bản 3.0.0 cho AI Analyst.
 
-Vì sao có v3 (đo bằng Gemini thật — docs/archive/engineering/mission_4n33/evidence/ — the report file never existed):
+Vì sao có v3 (đo bằng Gemini thật — Mission 4N.33 evidence, removed from the tree in DOC-02 — git history):
 - Prompt cũ (1.x) và compact (2.0.0) chỉ gửi các trường cấp cao (description, host, user, ip, process):
   Gemini KHÔNG nhìn thấy command line, tiến trình cha, tài khoản đích, LogonType, rule.groups ... nên không thể
   phân biệt hoạt động của chính agent bảo mật với hành vi tấn công.

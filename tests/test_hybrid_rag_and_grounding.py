@@ -1,6 +1,6 @@
 """
 tests/test_hybrid_rag_and_grounding.py
-Regression tests cho các lỗi phát hiện trong audit (docs/archive/AGENT_HANDOFF_REPORT.md):
+Regression tests cho các lỗi phát hiện trong audit (earlier audit report, git history):
 - Phân loại playbook theo ground truth của datatest.zip (README lab).
 - Cypher read-only guard + không fallback node ngẫu nhiên.
 - Hybrid RAG: vector-only, graph-only, cả hai, mâu thuẫn, không có evidence, lỗi retriever,

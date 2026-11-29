@@ -2,7 +2,7 @@
 """
 SOC Level 1 analyst console.
 
-Layout (see docs/archive/SOC_L1_WORKFLOW.md):
+Layout (legacy UI; current workflow: docs/architecture/DATA_FLOW.md):
   KPI strip (real data only)
   Tab 1  Alert Queue + Investigation Workspace (select a row -> workspace opens below, no tab switch)
   Tab 2  Overview (distributions)

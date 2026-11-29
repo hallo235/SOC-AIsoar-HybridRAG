@@ -4,8 +4,8 @@
 
 The canonical agent contract is [CLAUDE.md](CLAUDE.md). Read it first, then [docs/STATE.md](docs/STATE.md),
 [docs/TASKS.md](docs/TASKS.md) and [docs/HANDOFF.md](docs/HANDOFF.md). This file only keeps the section anchors that
-source code and tests cite (`AGENTS.md §2.x`). The full previous version (v2.2.0, 2026-11-25) is archived locally at
-`docs/archive/AGENTS_v2.2.0.md` (untracked: it names infrastructure hosts and must not be committed).
+source code and tests cite (`AGENTS.md §2.x`). The previous long version (v2.2.0) was retired with the document
+archive (ADR-41).
 
 ## 2. Absolute constraints (anchors kept for code references)
 - **§2.1 Gemini exclusivity** — Google Gemini is the only LLM provider; model IDs live only in `soar/gemini_models.py`;

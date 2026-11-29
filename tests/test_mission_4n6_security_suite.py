@@ -116,7 +116,8 @@ class TestDeveloperRole:
                 "playbook_id": "pb-sec-01",
                 "name": "SSH Brute Force Remediation",
                 "description": "Block offending source IP with rate limit",
-                "content_yaml": "id: pb-sec-01\nsteps:\n  - step: isolate_source\n",
+                # PB-GOV-01: the test step now validates the content (name + steps + advisory-only)
+                "content_yaml": "id: pb-sec-01\nname: SSH Brute Force Remediation\nsteps:\n  - step: isolate_source\n",
                 "version": "1.0.0",
                 "security_classification": "RESTRICTED",
                 "allowed_parameters": [{"param": "timeout", "type": "int"}],

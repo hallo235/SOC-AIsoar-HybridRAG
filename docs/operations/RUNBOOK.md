@@ -1,6 +1,6 @@
 # RUNBOOK — diagnostics and recovery
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-27 · Deployment: [DEPLOYMENT.md](DEPLOYMENT.md)
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-29 · Deployment: [DEPLOYMENT.md](DEPLOYMENT.md)
 Marked **[APPROVAL]** = changes state; needs explicit owner approval (and `sudo` on Ubuntu). No command prints secrets.
 Ubuntu paths: `/opt/soc-aisoar`, user `socuser`, services `soar-api`, `soar-worker`, `soar-wazuh-pull`, `nginx`, `postgresql`.
 
@@ -18,6 +18,49 @@ python -m soar.wazuh_indexer.health                       # NOT_CONFIGURED unles
 ```
 `soar.bat` wraps `python -m soar` on Windows. Never run a script that writes to a database before reading it
 (`scripts/_test_env_guard.py` refuses non-isolated DBs).
+
+## 1a. Operator CLI on Ubuntu (`soar`, parity with the web console)
+One-time install on the host (done by `deploy.sh`; on a host updated by code-only patches, run it once after the patch):
+```bash
+sudo install -m 0755 /opt/soc-aisoar/deploy/ubuntu/soar-cli.sh /usr/local/bin/soar   # wrapper: venv python -m soar
+soar completion bash | sudo tee /etc/bash_completion.d/soar >/dev/null               # then open a new shell
+```
+Console commands call the local API (`http://127.0.0.1:8765`, override with `--url`/`SOAR_API_URL`) with your own
+account, exactly like the browser: the backend enforces RBAC, Four-Eyes and the audit trail. The session token is kept
+in `~/.config/soar-cli/session.json` (mode 600); the password is only read from the prompt or `--password-stdin`.
+```bash
+soar login -u <user>            soar whoami            soar overview            soar health    # exit 1 if not ready
+soar alerts list [--severity high] [--status new] [--limit 50] [--json]
+soar alerts show <rec-id>       # investigation: rule, attacker → host, AI mode, proposed actions (executed: false), tasks, notes
+soar alerts ack <rec-id>        soar alerts set-status <rec-id> RESOLVED --note "..."
+soar alerts note <rec-id> <text>          soar alerts task <rec-id> <task-id> [--undo]
+soar alerts escalate <rec-id> --reason "..."     # you become the requester ⇒ you cannot approve it (Four-Eyes)
+soar approvals list [--status PENDING|APPROVED|REJECTED|ALL]
+soar approvals approve|reject <appr-id> --reason "..." [--yes]   # confirmation prompt; --yes required in scripts
+soar watch [--min-severity high] [--show-updates]                  # live tail (polls the console's incremental endpoint)
+soar logout
+```
+Administrator only (the server refuses other roles):
+```bash
+soar users list | soar users create <user> --role SOC_ANALYST_L1 --email <e> | soar users update <user> --role SENIOR_SOC_ANALYST
+soar users update <user> --reset-password | soar users delete <user> --yes     # account with history is retired, not erased
+soar playbooks list | soar playbooks disable WAF-010 --reason "..." | soar playbooks enable WAF-010 --reason "..."
+```
+Host commands (read-only, no root; nothing restarts a service):
+```bash
+soar services [--json]                       # soar-api, soar-worker, soar-wazuh-pull, nginx, postgresql; exit 1 if a required unit is down
+soar logs worker -n 200 [-f] [--since "1 hour ago"] [-p warning] [--grep ERROR]   # needs group adm or systemd-journal
+sudo -u socuser soar doctor | status | queue inspect | db status                   # maintenance commands read the DB via .env
+```
+Exit codes: 0 ok · 1 failed check · 2 usage · 3 API unreachable · 4 not logged in/expired · 5 forbidden (RBAC/Four-Eyes)
+· 6 not found. `--json` on every console command for scripts (`jq`).
+
+## 1b. Demo environment (dev host; fixed accounts)
+`bash scripts/demo/run_demo.sh [DEMO_DIR]` (default `../soar-demo`) seeds or repairs the fixed accounts `admin`
+(SUPER_ADMIN), `soc1` (SOC_ANALYST_L1), `soc2` (SENIOR_SOC_ANALYST) and 12 synthetic alerts (labelled simulation) in
+isolated `soar_demo_ephemeral_*` databases, then serves http://127.0.0.1:8765. Passwords: `DEMO_DIR/credentials.local.json`
+(mode 600, never in git). No Neo4j/Gemini/PostgreSQL is used; data and actions persist; delete the folder to reset.
+Four-Eyes demo: `soc2` escalates, `admin` decides. These are the only accounts used for tests and demos.
 
 ## 2. Isolated PostgreSQL for tests (safe, local only)
 PostgreSQL 18 binaries: `C:\Program Files\PostgreSQL\18\bin`.

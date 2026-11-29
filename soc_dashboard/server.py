@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.endpoints import WebSocketEndpoint
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
@@ -177,6 +178,36 @@ def _actor(ctx: Any, data: Dict[str, Any], body_keys: tuple = (), default: str =
     return default, None
 
 
+# WF-01 (ADR-44): statuses only the ingestion/AI pipeline sets — an analyst request may not forge them.
+PIPELINE_ONLY_STATUSES = frozenset({"RECEIVED", "NORMALIZED", "ENRICHED", "ANALYZING", "ANALYZED", "RECOMMENDED", "FAILED"})
+CASE_TASK_STATUSES = frozenset({"PENDING", "OPEN", "IN_PROGRESS", "COMPLETED", "SKIPPED"})
+
+
+def _guard_analyst_transition(current_rec: Optional[Dict[str, Any]], new_status: str) -> None:
+    """
+    WF-01: server-side workflow rules for analyst status changes (the console only mirrors them).
+      1. pipeline-only statuses are refused (400);
+      2. a case whose approval was escalated by a human and is still PENDING cannot be closed or de-escalated by a
+         status change (409) — the approval must be decided first through the Four-Eyes endpoint, otherwise an L1
+         could close an escalated case without the L2 decision.
+    """
+    status = new_status.upper().strip()
+    if status in PIPELINE_ONLY_STATUSES:
+        raise HTTPException(status_code=400, detail=f"Status '{status}' is set by the pipeline only")
+    if not current_rec or status == "ESCALATED":
+        return
+    approval = (current_rec.get("analyst_review") or {}).get("approval") or {}
+    from soar.approval_store import SYSTEM_REQUESTER
+    pending = str(approval.get("status") or "").upper() == "PENDING" and approval.get("approval_id")
+    human_requested = approval.get("requested_by") not in (None, "", SYSTEM_REQUESTER)
+    if pending and human_requested and str(current_rec.get("status") or "").upper() == "ESCALATED":
+        raise HTTPException(
+            status_code=409,
+            detail="Escalated case has a PENDING approval: decide it through /api/v1/approvals/{id}/decision "
+                   "(Four-Eyes) before changing the case status",
+        )
+
+
 def _require_local(request: Request) -> None:
     if not _client_is_local(request):
         raise HTTPException(status_code=403, detail="This development service is localhost-only")
@@ -269,12 +300,16 @@ class DashboardService:
         from soar.playbook_engine import playbook_engine
         return JSONResponse({"playbooks": playbook_engine.list_playbooks_metadata()})
 
-    async def assets(self, request: Request) -> FileResponse:
+    async def assets(self, request: Request) -> Response:
         _require_local(request)
         asset = request.path_params["asset"]
-        if asset not in {"app.js", "styles.css"}:
+        if asset == "favicon.ico":  # browsers ask for it on every page; answer without a 404 in the console
+            return Response(status_code=204, headers={"Cache-Control": "max-age=86400"})
+        if asset not in {"app.js", "styles.css", "soc1.css", "soc1.js"}:
             raise HTTPException(status_code=404)
-        return FileResponse(WEB_ROOT / asset)
+        # MAINT-01: the console logic/styles are separate files; revalidate on every load (ETag) so a patch is
+        # picked up without a hard refresh.
+        return FileResponse(WEB_ROOT / asset, headers={"Cache-Control": "no-cache"})
 
     async def health(self, request: Request) -> JSONResponse:
         _require_local(request)
@@ -916,12 +951,16 @@ class DashboardService:
         severity = request.query_params.get("severity")
         attack_type = request.query_params.get("attack_type")
 
-        recs = self.orchestrator.recommendation_store.list_recommendations(
-            limit=limit,
-            status=status,
-            severity=severity,
-            attack_type=attack_type,
-        )
+        store = self.orchestrator.recommendation_store
+        filters = {"limit": limit, "status": status, "severity": severity, "attack_type": attack_type}
+        if summary_view:
+            # PERF-01: the store returns list-view columns only (no 100 KB playbook document per row).
+            try:
+                recs = await run_in_threadpool(lambda: store.list_recommendations(**filters, summary=True))
+            except TypeError:  # a store without the summary mode (test doubles, older stores)
+                recs = await run_in_threadpool(lambda: store.list_recommendations(**filters))
+        else:
+            recs = await run_in_threadpool(lambda: store.list_recommendations(**filters))
 
         # Tra cứu approval trong bộ nhớ theo khóa (O(1)) thay vì quét toàn bộ cho mỗi recommendation (O(n*m)).
         mem_approvals: Dict[str, Any] = {}
@@ -1052,9 +1091,10 @@ class DashboardService:
         verdict = data.get("verdict")
         case_note = data.get("case_note")
 
+        current_rec = self.orchestrator.recommendation_store.get_recommendation(rec_id) or self.orchestrator.recommendation_store.get_by_alert_id(rec_id)
         if not new_status:
-            current_rec = self.orchestrator.recommendation_store.get_recommendation(rec_id) or self.orchestrator.recommendation_store.get_by_alert_id(rec_id)
             new_status = current_rec.get("status", "NEW") if current_rec else "NEW"
+        _guard_analyst_transition(current_rec, str(new_status))
 
         try:
             updated = self.orchestrator.recommendation_store.update_status(
@@ -1115,7 +1155,9 @@ class DashboardService:
         rec_id = request.path_params["recommendation_id"]
         data = await _read_json(request)
         task_id = data.get("task_id")
-        task_status = data.get("status", "COMPLETED")
+        task_status = str(data.get("status", "COMPLETED")).upper().strip()
+        if task_status not in CASE_TASK_STATUSES:  # WF-01: closed vocabulary (stored and rendered in the console)
+            raise HTTPException(status_code=400, detail=f"Task status must be one of {sorted(CASE_TASK_STATUSES)}")
         current_rec = self.orchestrator.recommendation_store.get_recommendation(rec_id) or self.orchestrator.recommendation_store.get_by_alert_id(rec_id)
         if not current_rec:
             raise HTTPException(status_code=404, detail=f"Recommendation '{rec_id}' not found")
@@ -1127,6 +1169,8 @@ class DashboardService:
                 t["status"] = task_status
                 t["completed_by"] = actor_name if task_status == "COMPLETED" else None
                 break
+        else:
+            raise HTTPException(status_code=404, detail=f"Task '{task_id}' not found in case")
         status = current_rec.get("status", "NEW")
         updated = self.orchestrator.recommendation_store.update_status(
             recommendation_id=rec_id,
@@ -1305,9 +1349,10 @@ class DashboardService:
 
     async def simulate_web_alert(self, request: Request) -> JSONResponse:
         _require_local(request)
-        # 4N.38 AUTHZ-01: simulation runs the real orchestrator (alert + case + pending approval + audit),
-        # so it needs a case-creating permission, not the read-only ``alert.view``.
-        require_permission(request, "case.create")
+        # 4N.38 AUTHZ-01: simulation runs the real orchestrator (alert + case + pending approval + audit).
+        # RBAC-LP-01: it injects synthetic telemetry into the alert queue, so it needs the dedicated
+        # ``telemetry.replay`` permission (administration / engineering), not ``case.create`` which every analyst holds.
+        require_permission(request, "telemetry.replay")
         scenario = "sqli"
         content_type = request.headers.get("content-type", "")
         if "application/json" in content_type:
@@ -1500,55 +1545,25 @@ class DashboardService:
         }, headers={"Cache-Control": "private, max-age=5", "Vary": "Authorization"})
 
     async def get_osg_graph(self, request: Request) -> JSONResponse:
+        """OSG-01: graph of persisted extracted entities (see soc_dashboard/osg_builder.py); never empty by accident."""
         _require_local(request)
         require_permission(request, "graph.view")
+        from soc_dashboard.osg_builder import build_osg, find_recommendation
+
+        store = self.orchestrator.recommendation_store
         alert_id = request.path_params.get("alert_id")
-
-        from soar.entity_extractor import operational_security_graph
-        osg = operational_security_graph
-
         if alert_id:
-            sub_nodes = []
-            sub_edges = []
-            if osg:
-                try:
-                    res = osg.get_alert_subgraph(alert_id)
-                    sub_nodes = res.get("nodes", [])
-                    sub_edges = res.get("edges", [])
-                except Exception:
-                    pass
-            for n in sub_nodes:
-                if "category" not in n:
-                    n["category"] = "OSG_TELEMETRY"
-            return JSONResponse({
-                "alert_id": alert_id,
-                "nodes": sub_nodes,
-                "edges": sub_edges,
-                "total_nodes": len(sub_nodes),
-                "total_edges": len(sub_edges),
-                "backend": "memory",
-            })
-
-        nodes = []
-        edges = []
-        if osg:
-            try:
-                g_data = osg.export_graph()
-                nodes = g_data.get("nodes", [])
-                edges = g_data.get("edges", [])
-            except Exception:
-                pass
-        for n in nodes:
-            if "category" not in n:
-                n["category"] = "OSG_TELEMETRY"
-
-        return JSONResponse({
-            "nodes": nodes,
-            "edges": edges,
-            "total_nodes": len(nodes),
-            "total_edges": len(edges),
-            "backend": "memory",
-        }, headers={"Cache-Control": "private, max-age=10", "Vary": "Authorization"})
+            rec = await run_in_threadpool(find_recommendation, store, alert_id)
+            # Existing contract (test_mission4e): an unknown alert is 200 with an empty graph, marked NOT_FOUND.
+            return JSONResponse({"alert_id": alert_id, "status": "FOUND" if rec else "NOT_FOUND",
+                                 **build_osg([rec] if rec else [])})
+        try:
+            limit = max(1, min(500, int(request.query_params.get("limit", "50"))))
+        except ValueError:
+            limit = 50
+        recs = await run_in_threadpool(store.list_recommendations, limit=limit)
+        return JSONResponse({**build_osg(recs), "limit": limit},
+                            headers={"Cache-Control": "private, max-age=10", "Vary": "Authorization"})
 
     async def system_integrations(self, request: Request) -> JSONResponse:
         """
@@ -1798,6 +1813,19 @@ try:
 except Exception as _b_err:
     import logging
     logging.getLogger("soc_dashboard").warning(f"IAM Bootstrap note: {_b_err}")
+
+# PB-GOV-01: the playbooks reviewed in git are registered in the governance registry the pipeline reads.
+try:
+    from soar.governance.playbook_registry import sync_repository_playbooks
+    from soar.iam.db import get_iam_db as _get_iam_db
+    with _get_iam_db() as _db:
+        _pb_sync = sync_repository_playbooks(_db)
+    if _pb_sync.get("imported") or _pb_sync.get("new_revisions") or _pb_sync.get("invalid"):
+        import logging
+        logging.getLogger("soc_dashboard").info("Playbook registry sync: %s", _pb_sync)
+except Exception as _pb_err:
+    import logging
+    logging.getLogger("soc_dashboard").warning("Playbook registry sync skipped: %s", type(_pb_err).__name__)
 
 async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     return JSONResponse(

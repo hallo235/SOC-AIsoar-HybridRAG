@@ -134,11 +134,57 @@ def check_token(headers: Any) -> Optional[str]:
     return None
 
 
+def _timestamp_header(headers: Any) -> str:
+    return (headers.get("x-soc-timestamp") or headers.get("x-soar-timestamp") or "").strip()
+
+
+def hmac_v2_required() -> bool:
+    return _truthy("SOAR_WEBHOOK_HMAC_V2_REQUIRED")
+
+
+def sign_v2(key: str, timestamp: str, body: bytes) -> str:
+    """W-05: HMAC-SHA256 over `timestamp + "." + body` — the timestamp is bound to the body, so a captured request
+    cannot be replayed later with a fresh X-SOC-Timestamp (v1 signed only the body)."""
+    import hashlib
+    return hmac.new(key.encode("utf-8"), timestamp.encode("utf-8") + b"." + body, hashlib.sha256).hexdigest()
+
+
+def check_hmac_v2(headers: Any, body: bytes) -> Optional[str]:
+    """
+    W-05 (ADR-44). Header `X-SOC-Signature-V2: v2=<hex>` = HMAC(key, timestamp "." body), key = SOAR_WEBHOOK_SECRET
+    or, when no secret is set, SOAR_WEBHOOK_TOKEN. A v2 header that is present is always verified. With
+    SOAR_WEBHOOK_HMAC_V2_REQUIRED=true a request without a valid v2 signature (and its timestamp) is rejected, which
+    closes the replay-with-fresh-timestamp gap of v1; v1-only senders stay accepted while the flag is off (migration).
+    """
+    raw = (headers.get("x-soc-signature-v2") or "").strip()
+    if raw.lower().startswith("v2="):
+        raw = raw[3:].strip()
+    key = configured_secret() or configured_token()
+    if not raw:
+        if hmac_v2_required() and key:
+            return "missing webhook HMAC v2 signature (X-SOC-Signature-V2)"
+        return None
+    if not key:
+        return None
+    ts = _timestamp_header(headers)
+    if not ts:
+        return "HMAC v2 signature requires X-SOC-Timestamp"
+    if not hmac.compare_digest(raw.lower(), sign_v2(key, ts, body)):
+        return "invalid webhook HMAC v2 signature"
+    return None
+
+
 def check_hmac_signature(headers: Any, body: bytes) -> Optional[str]:
     """
     Validates HMAC SHA256 signature if configured or if signature header is provided.
-    Headers checked: X-SOC-Signature, X-SOAR-HMAC-SHA256, X-Hub-Signature-256
+    Headers checked: X-SOC-Signature, X-SOAR-HMAC-SHA256, X-Hub-Signature-256 (v1, body only) and
+    X-SOC-Signature-V2 (v2, timestamp-bound; see check_hmac_v2). A valid v2 signature satisfies the secret requirement.
     """
+    v2_error = check_hmac_v2(headers, body)
+    if v2_error:
+        return v2_error
+    if (headers.get("x-soc-signature-v2") or "").strip() and (configured_secret() or configured_token()):
+        return None  # v2 verified above; it supersedes v1
     secret = configured_secret()
     sig_header = (
         headers.get("x-soc-signature")
@@ -182,7 +228,8 @@ def check_timestamp_replay(headers: Any, max_drift_seconds: float = 300.0) -> Op
         or ""
     ).strip()
 
-    require_ts = os.getenv("SOAR_WEBHOOK_REQUIRE_TIMESTAMP", "false").lower() in ("1", "true", "yes")
+    require_ts = (os.getenv("SOAR_WEBHOOK_REQUIRE_TIMESTAMP", "false").lower() in ("1", "true", "yes")
+                  or hmac_v2_required())
     if not raw_ts:
         if require_ts:
             return "missing required X-SOC-Timestamp header"

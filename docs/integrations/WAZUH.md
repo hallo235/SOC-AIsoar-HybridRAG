@@ -20,7 +20,8 @@ Required tailnet grants (partner/tailnet owner applies them): `tag:wazuh → tag
   `SOAR_CA_FILE` (default `/var/ossec/etc/soar-ca.pem`); plaintext to non-loopback hosts refused; 3 attempts, 10 s timeout,
   then spool (`/var/ossec/logs/soar-spool`, 0600, ≤ 5000) + `--replay-spool`. One `api_key` is both token and HMAC key.
 - Server: credential mandatory for proxied/remote requests (`SOAR_WEBHOOK_TOKEN` and/or `SOAR_WEBHOOK_SECRET`, equal for
-  this sender), `SOAR_WEBHOOK_REQUIRE_AUTH=true` recommended, `SOAR_WEBHOOK_REQUIRE_TIMESTAMP=true` (±300 s).
+  this sender), `SOAR_WEBHOOK_REQUIRE_AUTH=true` recommended, `SOAR_WEBHOOK_REQUIRE_TIMESTAMP=true` (±300 s). The sender adds `X-SOC-Signature-V2` (HMAC over `timestamp "." body`,
+W-05); after the partner installs it, set `SOAR_WEBHOOK_HMAC_V2_REQUIRED=true`.
 - Responses: 202 `ACCEPTED` + `durable:true` after commit · 200 `DUPLICATE` · 400 schema/JSON · 401 auth/HMAC/timestamp ·
   413 size · 429 rate · 503 credential not configured or persistence failure (sender retries/spools).
 - `source_mode` is read from the envelope or the alert; `live` only when explicit, unambiguous and authenticated.

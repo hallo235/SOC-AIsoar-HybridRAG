@@ -1,0 +1,13 @@
+playbook_id: "LAB-WAF-BLOCK"
+name: "WAF block companion (403 / anomaly score)"
+purpose: "Rule 100110: the WAF already denied the request. Link it to the S1/S2/S4 detection from the same source; no new containment."
+severity: "MEDIUM"
+trigger_conditions: {rule_ids: ["100110"], groups: ["access_denied", "modsecurity"]}
+analysis_steps:
+  - {step_id: "S1", name: "Find the S1/S2/S4 alert (100101/100103/100120) from the same data.srcip within a few minutes"}
+  - {step_id: "S2", name: "Confirm from full_log that the response was 403 (blocked) and note the anomaly score"}
+  - {step_id: "S3", name: "If no companion detection exists, review full_log for the CRS rule ids that raised the score"}
+recommended_actions:
+  - {action: "MONITOR", target: "data.srcip", description: "Record; containment is decided on the companion detection"}
+escalation_conditions: ["the same source keeps producing blocks after a perimeter block was approved"]
+closure_criteria: ["linked to its companion alert or confirmed as an isolated blocked probe"]

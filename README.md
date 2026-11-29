@@ -164,8 +164,7 @@ Start with [CLAUDE.md](CLAUDE.md) (agents) or [docs/PROJECT.md](docs/PROJECT.md)
 [docs/STATE.md](docs/STATE.md) · tasks: [docs/TASKS.md](docs/TASKS.md) · handoff: [docs/HANDOFF.md](docs/HANDOFF.md).
 Reference: [architecture](docs/architecture/ARCHITECTURE.md) · [data flow](docs/architecture/DATA_FLOW.md) ·
 [Wazuh](docs/integrations/WAZUH.md) · [security](docs/security/SECURITY.md) · [runbook](docs/operations/RUNBOOK.md) ·
-[deployment](docs/operations/DEPLOYMENT.md) · [decisions](docs/decisions/ADR.md). History: `docs/archive/`
-(`docs/archive/MANIFEST.csv` maps original paths).
+[deployment](docs/operations/DEPLOYMENT.md) · [decisions](docs/decisions/ADR.md). Older reports: git history (ADR-41).
 
 ---
 

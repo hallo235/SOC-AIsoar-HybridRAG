@@ -123,6 +123,11 @@ cp "${APP_DIR}/deploy/ubuntu/soar-worker.service" /etc/systemd/system/soar-worke
 systemctl daemon-reload
 systemctl enable soar-api.service soar-worker.service
 systemctl restart soar-api.service soar-worker.service
+# Operator CLI: `soar` on PATH plus bash completion (both read-only for the service; see docs/operations/RUNBOOK.md)
+install -m 0755 "${APP_DIR}/deploy/ubuntu/soar-cli.sh" /usr/local/bin/soar
+if [ -d /etc/bash_completion.d ]; then
+    SOAR_APP_DIR="${APP_DIR}" /usr/local/bin/soar completion bash > /etc/bash_completion.d/soar || echo "note: bash completion not installed"
+fi
 
 # 7. Configure Nginx reverse proxy
 echo "[7/7] Configuring Nginx..."

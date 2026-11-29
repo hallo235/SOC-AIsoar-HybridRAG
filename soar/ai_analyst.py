@@ -56,7 +56,7 @@ ABSTENTION_CONFIDENCE_THRESHOLD = 0.50
 
 LEGACY_PROMPT_VERSION = "1.0.0"
 # Mission 4N.33: v3 được chọn làm mặc định dựa trên so sánh Gemini thật cùng tập alert/knowledge snapshot/model
-# (docs/archive/engineering/mission_4n33/evidence/ — the report file never existed). Ghi đè bằng SOAR_PROMPT_VERSION=1.0.0.
+# (Mission 4N.33 evidence, removed from the tree in DOC-02 — git history). Ghi đè bằng SOAR_PROMPT_VERSION=1.0.0.
 DEFAULT_PROMPT_VERSION = PROMPT_V3_VERSION
 # Model for the investigation workload comes from soar/gemini_models.py (Gemini model migration 2026-11-26).
 DEFAULT_GEMINI_MODEL = _gemini_models.DEFAULT_WORKLOAD_MODELS[_gemini_models.Workload.INVESTIGATION]

@@ -7,7 +7,7 @@ labels as in [CLAUDE.md](../../CLAUDE.md) §2. "TESTED" means automated tests on
 ## 1. Deployment view
 ```mermaid
 flowchart LR
-  subgraph LAB["Partner Wazuh lab (VMware 10.10.40.0/24) — not ours"]
+  subgraph LAB["Partner Wazuh lab (VMware <lab-lan-range>) — not ours"]
     AG["Agents: DVWA + ModSecurity, AD WS2022, Kali"] --> WM["Wazuh Manager + integratord"]
     WM --> WI["Wazuh Indexer :9200<br/><wazuh-tailnet-fqdn>"]
     WD["Wazuh Dashboard"]
@@ -34,18 +34,22 @@ Uvicorn and PostgreSQL listen only on loopback. TCP 8443 is not part of the desi
 | Component | Code | Implementation | Deployment / live |
 |---|---|---|---|
 | Nginx reverse proxy (TLS, rate limit, webhook location 256 KiB) | `deploy/ubuntu/nginx-soar.conf` | IMPLEMENTED (config) | NOT VERIFIED on Ubuntu |
-| Starlette API + SOC web console (L1/L2/admin workspaces) | `soc_dashboard/server.py`, `soc_dashboard/web/` | TESTED (API tests; no browser test this cycle) | NOT VERIFIED |
+| Starlette API + SOC web console (L1/L2/admin workspaces; `soc1.html` markup + `soc1.css` + `soc1.js`) | `soc_dashboard/server.py`, `soc_dashboard/web/` | TESTED (API tests + headless Edge audit with the fixed accounts, 2026-11-29) | NOT VERIFIED on the VM |
 | Webhook `POST /api/webhook/wazuh` (+ alias `/api/alerts`) | `soc_dashboard/webhook_guard.py` | TESTED | BLOCKED (sender targets :8443) |
 | Durable queue `soar_ingest_queue` (SKIP LOCKED + fencing, DLQ) | `soar/durable_queue.py` | TESTED incl. isolated PostgreSQL concurrency | NOT VERIFIED on Ubuntu |
 | Worker pool | `soar/worker.py` (`python -m soar.worker`) | TESTED | NOT VERIFIED |
 | Wazuh Indexer pull + checkpoints | `soar/wazuh_indexer/` | TESTED with MOCK Indexer | BLOCKED BY EXTERNAL INFRASTRUCTURE |
 | Layered connectivity health | `soar/wazuh_indexer/health.py`, `soar/integration_health.py` | TESTED with MOCK | — |
 | Orchestrator, rule engine, playbooks | `soar/orchestrator.py`, `soar/rule_engine.py`, `soar/playbook_engine.py` | TESTED | — |
+| Lab detection contract (S1, S2, S4–S8 → attack type, severity, playbook, action; rule id + group) | `playbooks/lab/detection_catalog.yaml`, `soar/detection_catalog.py`, `playbooks/lab/*.yaml` | TESTED (ADR-42) | NOT VERIFIED on live lab alerts |
+| Playbook registry (repository import, ENABLED/DISABLED decides recommendations, real test step) | `soar/governance/playbook_registry.py`, `soar/governance/playbook_service.py` | TESTED (ADR-40) | NOT VERIFIED on Ubuntu |
+| Knowledge releases → BM25 corpus (unverified class) | `soar/governance/knowledge_service.py`, `soar/hybrid_rag.py` | TESTED (ADR-40) | — |
+| Operational Security Graph view (persisted extracted entities) | `soc_dashboard/osg_builder.py` | TESTED | — |
 | Hybrid RAG: BM25 + ChromaDB + Neo4j, trust-weighted fusion (not RRF) | `soar/hybrid_rag.py`, `soar/knowledge_retriever.py`, `graph_rag.py` | TESTED (offline/mocked stores) | Neo4j/Chroma contents NOT VERIFIED since 4N.35 |
 | AI analyst (Gemini, read-only tools, `AI_DEGRADED`) | `soar/ai_analyst.py`, `soar/model_router.py`, `soar/gemini_models.py` | TESTED with mocks; live path has gaps (TASKS AI-01) | PARTIALLY VERIFIED live call 2026-11-26 |
 | Approvals / Four-Eyes / cases / audit | `soar/approval_store.py`, `soar/persistence/models.py` | TESTED (DB CHECK + append-only triggers on PostgreSQL) | live DB migration NOT VERIFIED |
-| IAM / RBAC / break-glass | `soar/iam/`, `soc_dashboard/iam_guard.py`, `soc_dashboard/iam_routes.py` | TESTED | — |
-| CLI | `soar/cli.py` | TESTED (unit) | — |
+| IAM / RBAC (least privilege, ADR-38) / account management (ADR-39) / break-glass | `soar/iam/`, `soc_dashboard/iam_guard.py`, `soc_dashboard/iam_routes.py` | TESTED | — |
+| CLI | `soar/cli.py` + `cli_console.py` (analyst console) + `cli_admin.py` (accounts, playbooks) + `cli_ubuntu.py` (systemd/journal, read-only) | TESTED (API e2e, ADR-37) | NOT VERIFIED |
 | Wazuh sender (runs on the partner's manager) | `integrations/wazuh/custom-soar-integration.py` | TESTED (local transport tests) | BLOCKED (partner config) |
 | Tailscale design package (Model A) | `docs/infrastructure/tailscale/`, `scripts/tailscale/` | IMPLEMENTED (policy validated offline) | PARTIALLY VERIFIED (partner reports connectivity) |
 | WAF / EDR / Linux adapters | `soar/adapters/` | PARTIALLY IMPLEMENTED (fixtures + TCP probe only) | NOT IMPLEMENTED live |

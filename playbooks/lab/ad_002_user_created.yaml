@@ -1,0 +1,15 @@
+playbook_id: "AD-002"
+name: "New Active Directory user created"
+purpose: "Rule 100305 (S8): event 4720. Verify that the creator (win.eventdata.subjectUserName) was authorised."
+severity: "HIGH"
+trigger_conditions: {rule_ids: ["100305"], groups: ["adduser"]}
+analysis_steps:
+  - {step_id: "S1", name: "Read the new account (win.eventdata.targetUserName) and the creator (win.eventdata.subjectUserName)"}
+  - {step_id: "S2", name: "Check the creator against the accounts allowed to create users and against a change ticket"}
+  - {step_id: "S3", name: "Check whether the creator had recent failed logons (S7): a possibly compromised account"}
+  - {step_id: "S4", name: "Watch for the new account being added to a privileged group (AD-003)"}
+recommended_actions:
+  - {action: "VERIFY_ACCOUNT", target: "win.eventdata.subjectUserName", description: "Confirm the change with the account owner / ticket"}
+  - {action: "DISABLE_ACCOUNT", target: "win.eventdata.targetUserName", description: "Only if the creation is not authorised"}
+escalation_conditions: ["no ticket or owner confirmation", "the new account joins a privileged group"]
+closure_criteria: ["creation authorised, or the account disabled after approval"]

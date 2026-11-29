@@ -59,9 +59,16 @@ def test_unauthenticated_simulate_rejected_in_strict_mode(strict_client):
     assert resp.status_code == 401, resp.text
 
 
-@pytest.mark.parametrize("key", ["soc_l1", "analyst1"])
+@pytest.mark.parametrize("key", ["soc_l1", "soc_l2"])
+def test_analysts_cannot_inject_simulated_alerts(strict_client, key):
+    """RBAC-LP-01: simulation injects synthetic telemetry into the queue; analysts (who may create cases) cannot."""
+    headers = _auth(strict_client, key)
+    assert strict_client.post("/api/v1/alerts/simulate", json={"scenario": "sqli"}, headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize("key", ["admin", "developer"])
 def test_case_creating_analyst_can_still_simulate(strict_client, key):
-    """The L1 console 'simulate' button must keep working for roles that may create cases."""
+    """Simulation stays available to the roles holding telemetry.replay (administration / engineering)."""
     headers = _auth(strict_client, key)
     resp = strict_client.post("/api/v1/alerts/simulate", json={"scenario": "sqli"}, headers=headers)
     assert resp.status_code == 200, resp.text
@@ -74,7 +81,15 @@ def test_case_creating_analyst_can_still_simulate(strict_client, key):
 # ---------------------------------------------------------------- knowledge config
 
 
-@pytest.mark.parametrize("key", ["auditor", "soc_l1", "analyst1"])
+def test_l1_analyst_cannot_even_read_knowledge_config(strict_client):
+    """RBAC-LP-01: no L1 screen reads the RAG configuration, so the L1 role has no rag.view."""
+    headers = _auth(strict_client, "soc_l1")
+    assert strict_client.get("/api/knowledge/config", headers=headers).status_code == 403
+    assert strict_client.put("/api/knowledge/config", json={"chunk_size": 900, "chunk_overlap": 100},
+                             headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize("key", ["auditor", "analyst1"])
 def test_read_only_roles_cannot_change_knowledge_config(strict_client, key):
     headers = _auth(strict_client, key)
     before = strict_client.get("/api/knowledge/config", headers=headers)

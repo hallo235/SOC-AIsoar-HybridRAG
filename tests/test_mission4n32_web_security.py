@@ -71,7 +71,8 @@ def test_login_page_validates_next_before_navigation():
 
 
 def test_console_does_not_persist_url_token_to_local_storage():
-    html = (WEB / "soc1.html").read_text(encoding="utf-8")
+    from console_source import console_source  # MAINT-01: markup + css + js
+    html = console_source()
     assert "localStorage.setItem('soc_token', urlToken)" not in html
     assert "/api/v1/auth/sso-exchange?token=" in html
 

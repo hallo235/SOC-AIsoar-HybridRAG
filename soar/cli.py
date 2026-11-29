@@ -7,7 +7,17 @@ Architecture Principle:
     Shared validation, RBAC safety, Four-Eyes enforcement, deterministic audit trails,
     and zero secret exposure.
 
-Subcommands:
+Console commands (same API, session, RBAC and Four-Eyes as the web dashboard; see soar/cli_console.py):
+    soar login | logout | whoami | overview | health | watch
+    soar alerts list|show|ack|set-status|note|task|escalate
+    soar approvals list|approve|reject
+    soar users list|create|update|delete · soar playbooks list|enable|disable   (administrator)
+
+Ubuntu host commands (read-only; see soar/cli_ubuntu.py):
+    soar services | soar logs [api|worker|pull|nginx|postgres] [-f] | soar completion bash
+
+Local maintenance commands (read the database directly; on Ubuntu run as the service user:
+`sudo -u socuser soar doctor`):
     soar doctor         Comprehensive system diagnostic health check
     soar status         Real-time operational dashboard & queue status
     soar replay         Rate-controlled alert replay with schema validation & dry-run
@@ -50,11 +60,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from dotenv import load_dotenv
-load_dotenv(ROOT / ".env", override=False)
+try:
+    # Console commands need no .env; on Ubuntu it is readable only by the service user, which is fine.
+    load_dotenv(ROOT / ".env", override=False)
+except OSError:
+    pass
 
 logger = logging.getLogger("soar.cli")
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 PLATFORM_NAME = "SOC-AIsoar-HybridRAG"
 ENGINEERING_TIER = "Tier 5 Authoritative Contract (Mission 4N.34)"
 
@@ -361,24 +375,32 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     # 9. API Health Endpoint Probe
     t0 = time.perf_counter()
-    api_url = "http://127.0.0.1:8765/api/health"
+    api_url = (os.getenv("SOAR_API_URL") or "http://127.0.0.1:8765").rstrip("/") + "/api/v1/system/readiness"
     try:
         req = urllib.request.Request(api_url, headers={"User-Agent": f"soar-cli/{VERSION}"})
-        with urllib.request.urlopen(req, timeout=1.0) as resp:
+        with urllib.request.urlopen(req, timeout=2.0) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             lat = round((time.perf_counter() - t0) * 1000, 1)
             checks.append({
                 "component": "Starlette API Server",
                 "status": "HEALTHY",
-                "detail": f"Online at {api_url} (status: {data.get('status', 'ok')})",
+                "detail": f"Ready at {api_url} (checks: {data.get('checks')})",
                 "latency_ms": lat,
             })
+    except urllib.error.HTTPError as exc:
+        lat = round((time.perf_counter() - t0) * 1000, 1)
+        checks.append({
+            "component": "Starlette API Server",
+            "status": "DEGRADED",
+            "detail": f"Running but not ready (HTTP {exc.code} from {api_url})",
+            "latency_ms": lat,
+        })
     except Exception:
         lat = round((time.perf_counter() - t0) * 1000, 1)
         checks.append({
             "component": "Starlette API Server",
             "status": "NOT_CHECKED",
-            "detail": "Local server not running on port 8765 (run 'python soc_dashboard/server.py' to launch)",
+            "detail": f"No answer from {api_url} (Ubuntu: soar services; dev: python soc_dashboard/server.py)",
             "latency_ms": lat,
         })
 
@@ -458,11 +480,13 @@ def cmd_status(args: argparse.Namespace) -> int:
             "dead_letter_count": q_metrics.get("dead_letter_count", 0),
             "in_flight_count": q_metrics.get("in_flight_count", 0),
         },
+        # Only what this command measured; Neo4j/ChromaDB/Gemini connectivity is probed by `soar doctor`.
         "integrations": {
-            "postgresql": "OPERATIONAL",
-            "chromadb": "OPERATIONAL (24 chunks, 3072 dims)",
-            "neo4j": "CONNECTED (SKG 195 nodes, OSG 23 nodes)",
-            "gemini_api": f"CONFIGURED ({__import__('soar.gemini_models', fromlist=['resolve']).resolve('investigation')})",
+            "database_backend": q_metrics.get("backend", "unknown"),
+            "chromadb": "NOT_CHECKED (run: soar doctor)",
+            "neo4j": "NOT_CHECKED (run: soar doctor)",
+            "gemini_api": "CONFIGURED (not probed)" if (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))
+            else "NOT_CONFIGURED",
         }
     }
 
@@ -480,7 +504,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     sev = agg.get("severity_counts", {})
     print(f"  Severity Breakdown   : CRITICAL={sev.get('CRITICAL', 0)} | HIGH={sev.get('HIGH', 0)} | MEDIUM={sev.get('MEDIUM', 0)} | LOW={sev.get('LOW', 0)}")
     st = agg.get("status_counts", {})
-    print(f"  Status Breakdown     : NEW={st.get('NEW', 0)} | IN_TRIAGE={st.get('IN_TRIAGE', 0)} | ESCALATED={st.get('ESCALATED', 0)} | CLOSED={st.get('CLOSED', 0)} | PROCESSED={st.get('PROCESSED', 0)}")
+    print("  Status Breakdown     : " + (" | ".join(f"{k}={v}" for k, v in sorted(st.items())) or "none"))
     print(f"  Pending Approvals    : {len(pending_approvals)} (Human-in-the-Loop Four-Eyes required)")
 
     print("\n[ INGESTION QUEUE METRICS ]")
@@ -755,10 +779,19 @@ def cmd_deploy_check(args: argparse.Namespace) -> int:
 
     # 6. Database Migration Plan
     alembic_ini = ROOT / "alembic.ini"
+    try:
+        from alembic.config import Config as _AlembicConfig
+        from alembic.script import ScriptDirectory
+        _cfg = _AlembicConfig(str(alembic_ini))
+        _cfg.set_main_option("script_location", str(ROOT / "migrations"))
+        head = ",".join(ScriptDirectory.from_config(_cfg).get_heads()) or "none"
+        head_ok = True
+    except Exception as exc:
+        head, head_ok = f"unreadable ({type(exc).__name__})", False
     checks.append({
         "check": "Database Migration Readiness",
-        "status": "PASSED" if alembic_ini.exists() else "WARNING",
-        "detail": f"Alembic configuration present: {alembic_ini.exists()} (head a7c3e5d9b1f2)",
+        "status": "PASSED" if alembic_ini.exists() and head_ok else "WARNING",
+        "detail": f"Alembic configuration present: {alembic_ini.exists()} (repository head {head})",
         "latency_ms": 0.1,
     })
 
@@ -937,13 +970,25 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="soar",
         description=f"{PLATFORM_NAME} Unified Operations CLI (v{VERSION})",
-        epilog="For more information, consult docs/operations/RUNBOOK.md",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "[console] commands use the API like the web dashboard: run `soar login` first; the server enforces\n"
+            "RBAC and Four-Eyes. [ubuntu] commands are read-only systemd/journal views. The other commands read the\n"
+            "database directly (on Ubuntu: sudo -u socuser soar <command>).\n"
+            "Exit codes: 0 ok, 1 failed check, 2 usage, 3 API unreachable, 4 not logged in, 5 forbidden, 6 not found.\n"
+            "More: docs/operations/RUNBOOK.md"
+        ),
     )
     parser.add_argument("--version", action="store_true", help="Display platform version and exit")
     parser.add_argument("--json", action="store_true", help="Format all output as JSON")
     parser.add_argument("--verbose", action="store_true", help="Enable verbose diagnostic logs")
 
-    subparsers = parser.add_subparsers(dest="subcommand", help="Available subcommands")
+    subparsers = parser.add_subparsers(dest="subcommand", metavar="<command>", help="Available subcommands")
+
+    from soar import cli_admin, cli_console, cli_ubuntu
+    cli_console.register(subparsers)
+    cli_admin.register(subparsers)
+    cli_ubuntu.register(subparsers)
 
     # doctor
     p_doctor = subparsers.add_parser("doctor", help="Run comprehensive diagnostic health checks")
@@ -969,8 +1014,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # triage
     p_triage = subparsers.add_parser("triage", help="SOC Analyst terminal alert triage table")
-    p_triage.add_argument("--severity", choices=["critical", "high", "medium", "low"], help="Filter by severity")
-    p_triage.add_argument("--status", choices=["new", "in_triage", "escalated", "closed", "processed"], help="Filter by status")
+    p_triage.add_argument("--severity", type=str.lower, choices=["critical", "high", "medium", "low"], help="Filter by severity")
+    p_triage.add_argument("--status", type=str.lower, choices=["new", "acknowledged", "in_progress", "in_review", "escalated", "resolved", "dismissed"], help="Filter by status")
     p_triage.add_argument("--limit", type=int, default=20, help="Maximum records to display")
     p_triage.add_argument("--format", choices=["table", "json"], default="table", help="Output format")
     p_triage.set_defaults(func=cmd_triage)
@@ -1019,15 +1064,23 @@ def main(argv: Optional[List[str]] = None) -> int:
         argv = sys.argv[1:]
 
     parser = build_parser()
-    if not argv or "-h" in argv or "--help" in argv:
+    if not argv:
         parser.print_help()
         return 0
 
     if "--version" in argv and len(argv) == 1:
         return cmd_version(argparse.Namespace(json=False))
 
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:  # -h/--help exit 0, usage errors exit 2
+        return int(exc.code or 0)
+    if getattr(args, "verbose", False):
+        logging.basicConfig(level=logging.DEBUG)
     if hasattr(args, "func"):
+        from soar import cli_console
+        if args.func.__module__ in (cli_console.__name__, "soar.cli_admin"):
+            return cli_console.run(args)
         return args.func(args)
     elif hasattr(args, "db_action") and args.db_action == "status":
         return cmd_db_status(args)
@@ -1035,6 +1088,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         return cmd_queue_inspect(args)
     elif hasattr(args, "cases_action") and args.cases_action == "list":
         return cmd_cases_list(args)
+    elif getattr(args, "subcommand", None):  # a command group without its action, e.g. `soar alerts`
+        try:
+            parser.parse_args([args.subcommand, "--help"])
+        except SystemExit:
+            pass
+        return 0
     else:
         parser.print_help()
         return 0

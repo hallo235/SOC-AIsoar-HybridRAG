@@ -45,7 +45,7 @@ ORIGIN_WEIGHTS = {
 # và không được "cấp phép" MITRE/Playbook ID cho AI Analyst.
 UNVERIFIED_CLASS = "unverified_knowledge"
 TRUST_RANK = {"operational_log": 3, "curated_knowledge": 2, "curated_static_mapping": 2, UNVERIFIED_CLASS: 0}
-LEXICAL_MIN_SCORE = 1.5  # BM25 tối thiểu để coi là liên quan (ngưỡng heuristic, xem docs/archive/HYBRID_RAG_ARCHITECTURE.md)
+LEXICAL_MIN_SCORE = 1.5  # BM25 tối thiểu để coi là liên quan (ngưỡng heuristic, xem docs/architecture/ARCHITECTURE.md)
 
 PROMPT_INJECTION_PATTERNS = [
     r"ignore (all |any )?(previous|prior|above) (instructions|prompts?)",
@@ -346,12 +346,74 @@ class BM25Index:
 
 
 _default_index: Optional[BM25Index] = None
+_governed_fp: Any = None
+_governed_checked_at = 0.0
+GOVERNED_KNOWLEDGE_RECHECK_S = 30.0
+
+
+def _governed_releases():
+    """(fingerprint, [(release, source)]) of RELEASED knowledge releases; ([], []) when the registry is unreachable."""
+    try:
+        from soar.iam.db import get_iam_db
+        from soar.iam.models import KnowledgeRelease, KnowledgeSource
+        with get_iam_db() as db:
+            rows = (db.query(KnowledgeRelease, KnowledgeSource)
+                    .join(KnowledgeSource, KnowledgeRelease.source_id == KnowledgeSource.id)
+                    .filter(KnowledgeRelease.status == "RELEASED", KnowledgeSource.status == "ACTIVE")
+                    .order_by(KnowledgeRelease.released_at.asc()).all())
+            latest = {}
+            for r, s in rows:  # only the newest RELEASED release of each source (a rollback re-exposes the older one)
+                latest[s.id] = (r, s)
+            data = [({"id": r.id, "version": r.version, "hash": r.content_hash,
+                      "records": list((r.manifest_json or {}).get("records") or [])},
+                     {"name": s.name, "type": s.source_type, "url": s.url_or_path}) for r, s in latest.values()]
+        return tuple(sorted((r["id"], r["hash"]) for r, _ in data)), data
+    except Exception:
+        return (), []
+
+
+def load_governed_knowledge_chunks(releases: Optional[list] = None) -> List[CorpusChunk]:
+    """KB-GOV-01: records of RELEASED knowledge releases (developer import, hashed and audited). They are
+    `unverified_knowledge` — retrievable context that never outranks alert evidence nor licenses MITRE/playbook IDs —
+    and a record that looks like prompt injection is quarantined."""
+    if releases is None:
+        releases = _governed_releases()[1]
+    chunks: List[CorpusChunk] = []
+    for rel, src in releases:
+        for i, rec in enumerate(rel["records"]):
+            if not isinstance(rec, dict):
+                continue
+            text = "\n".join(f"{k}: {v}" for k, v in rec.items() if isinstance(v, (str, int, float)))[:4000]
+            if not text.strip():
+                continue
+            title = str(rec.get("name") or rec.get("title") or rec.get("technique_id") or rec.get("id")
+                        or f"{src['name']} #{i + 1}")
+            chunks.append(CorpusChunk(
+                chunk_id=f"knowledge-release:{rel['id']}:{i}",
+                doc_id=f"knowledge:{src['name']}:{rel['version']}",
+                title=f"{src['name']} {rel['version']} · {title}",
+                text=text,
+                knowledge_class="poisoned_knowledge_quarantined" if detect_prompt_injection(text) else UNVERIFIED_CLASS,
+                provenance={"source_name": src["name"], "source_type": src["type"], "source_url": src["url"],
+                            "version": rel["version"], "release_id": rel["id"], "sha256": rel["hash"],
+                            "governed_release": True},
+            ))
+    return chunks
 
 
 def get_default_index(refresh: bool = False) -> BM25Index:
-    global _default_index
+    global _default_index, _governed_fp, _governed_checked_at
+    # Rebuild when a knowledge release was imported or rolled back (checked at most every 30 s, all processes).
+    governed = None
+    if _default_index is not None and not refresh and time.monotonic() - _governed_checked_at > GOVERNED_KNOWLEDGE_RECHECK_S:
+        _governed_checked_at = time.monotonic()
+        governed = _governed_releases()
+        refresh = governed[0] != _governed_fp
     if _default_index is None or refresh:
+        governed = governed or _governed_releases()
+        _governed_fp, _governed_checked_at = governed[0], time.monotonic()
         chunks = load_waf_playbook_chunks()
+        chunks += load_governed_knowledge_chunks(governed[1])
         try:
             from .knowledge_taxonomy import CURATED_KNOWLEDGE_BASE
             for kchunk in CURATED_KNOWLEDGE_BASE:

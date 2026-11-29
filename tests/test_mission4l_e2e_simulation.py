@@ -555,10 +555,12 @@ class TestMission4LCaseManagement:
         )
         assert res_note.status_code == 200
 
-        # 4. Update task checklist
+        # 4. Update task checklist (WF-01: an unknown task id is a 404, so use a task of this case file)
+        case_tasks = ((res_note.json().get("analyst_review") or {}).get("case_file") or {}).get("tasks") or []
+        assert case_tasks, "case file must carry its task checklist"
         res_task = sim_client.post(
             f"/api/v1/recommendations/{rec_id}/case-task",
-            json={"task_id": "task-1", "status": "COMPLETED"},
+            json={"task_id": case_tasks[0]["task_id"], "status": "COMPLETED"},
             headers=headers,
         )
         assert res_task.status_code == 200

@@ -1,96 +1,65 @@
 # STATE — SOC-AIsoar-HybridRAG
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-29 (release branch is the single working line; working tree cleaned)
-**Rule:** facts only, each with a label; history lives in git and `docs/archive/`. Update when status changes.
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-29 (least privilege, account management, governed playbooks/knowledge, operator CLI, docs v2)
+**Rule:** facts only, each with a label; older history lives in git. Update when status changes.
 
 ## 1. Snapshot
 | Item | Value |
 |---|---|
-| Current branch | `release/2026-11-28-baseline` (pushed; PR open against `main`). `docs/documentation-consolidation` keeps 18 local commits with tailnet identifiers — never push it |
-| Last verified code commit | `dc423df` — GitHub Actions run 46223706082 green (offline-tests 1523 passed + postgres-integration); local suite with requirements-pinned deps (Starlette 1.10) 1523 passed |
-| `main` | `af33651` (unchanged; nothing pushed) |
-| Uncommitted work | none on the release branch (`git status` clean, 2026-11-29). The old working tree is kept in `git stash` (`pre-cleanup snapshot 2026-11-29`) and in local backups; 426 of its 434 changed files were byte-identical to `dc423df`, the other 8 were older copies. `docs/archive/`, `reports/`, `artifacts/` stay ignored and untracked |
-| Phase | Realtime Wazuh push → SOAR VERIFIED on staging (2026-11-28); code-only patch `soar-patch-dc423df372c2` built, not yet applied on the VM |
-| Overall status | **STAGING LIVE (push path)** — Indexer pull path still BLOCKED on the partner (W-02/W-03) |
-| Alembic code head | `d3f5a7b9c1e2` (`soar_ai_usage`, uncommitted, ADR-34) ← `c9e2a4f6b8d1` (Indexer pull checkpoints) ← `b8d4f6a0c2e3` ← `a7c3e5d9b1f2` ← `f4a91b2c3d4e` … |
-| SQLAlchemy tables | 27 (metadata count, 2026-11-27) |
+| Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
+| Last pushed commit | `4f52991`; last CI-verified code `dc423df` (GitHub Actions run 46223706082 green) |
+| Uncommitted work (2026-11-29) | CLI-01/02/03, ROLE-WS-01, IAM-DEL-01, RBAC-LP-01, OSG-01, PB-GOV-01, KB-GOV-01, DEMO-01, DOC-02, LAB-01, PERF-01, MAINT-01 (ADR-37…43) — TESTED locally, not committed, not deployed |
+| Staging/production host | release `64cf494` + console hot-patch; `soar_db` at `d3f5a7b9c1e2` (VERIFIED 2026-11-28); code-only patch `soar-patch-dc423df372c2` built, not applied |
+| Alembic head | `d3f5a7b9c1e2` (no migration in the 2026-11-29 work) |
+| Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |
+| Demo environment | fixed accounts `admin` / `soc1` / `soc2`, isolated DBs outside the repo, `bash scripts/demo/run_demo.sh` (DEMO-01) |
 
-## 2. Completed (recent, with evidence)
-| Work | Status | Evidence |
-|---|---|---|
-| Durable queue: single lease/fencing contract, `process_sync` no longer steals leases, no silent RAM fallback | TESTED (SQLite + isolated PostgreSQL 18) | commit `73ebce8`; `tests/test_mission4n40_queue_contract.py`, `tests/test_mission4n40_pg_queue_concurrency.py` |
-| Webhook: credential mandatory behind proxy, 503 on persistence failure, 202 only when durable, streamed size limit | TESTED (local) | `tests/test_mission4n40_webhook_security.py` |
-| Live provenance only from explicit authenticated declaration | TESTED | same file, `TestProvenance` |
-| Source-aware fingerprint (wazuh-alert-v2 + legacy lookup) | TESTED | `tests/test_mission4n40_queue_contract.py::TestFingerprint` |
-| Wazuh Indexer pull client, puller, checkpoints (migration `c9e2a4f6b8d1`) | TESTED with MOCK Indexer + isolated PostgreSQL | commit `499a7d2`; `tests/test_mission4n40_wazuh_indexer.py`, `tests/test_mission4n40_pg_checkpoints.py` |
-| Layered 10-step Indexer health check, wired into `/api/v1/integrations/health` | TESTED with MOCK | commit `cb2b9be`; `tests/test_mission4n40_wazuh_indexer_health.py` |
-| Gemini model routing centralised in `soar/gemini_models.py` (2026-11-26) | IMPLEMENTED, uncommitted | `reports/gemini-model-migration/` |
-| 4N.38 security fixes (write-permission routes, append-only audit triggers, isolated-DB guard) | TESTED | `docs/archive/engineering/missions/mission_4n38/` |
-| 4N.39 evidence-based integration health, hardened Wazuh sender, Tailscale package | TESTED (offline) | `docs/infrastructure/tailscale/`, `tests/test_mission4n39_*.py` |
+## 2. Audit 2026-11-29 (second pass; measured on the demo server with the fixed accounts)
+| Area | Before | Now | Evidence | Remaining limit |
+|---|---|---|---|---|
+| Authorization & least privilege | 9.0 | 9.0 | live matrix (ADR-38); browser: analysts see one workspace, URL forcing blocked, simulator hidden | legacy roles unchanged; A-04 on staging |
+| Data truthfulness | 8.5 | 9.0 | lab contract 13/13 rules (was 4/13, ADR-42); registry drives steps/containment and the AI analysis; KPIs/OSG counted | contract not yet seen on live lab alerts |
+| Business workflow per role | 8.5 | 9.0 | 6 lab playbooks (network/AD); browser 22/22 views, 0 JS errors; every action persisted | — |
+| Dashboard performance | 8.0 | 9.0 | 500-row summary at 600 alerts 683 → 176 ms (PG path verified); console 72 KB gzip | — |
+| CLI | 8.5 | 9.0 | console + admin + incidents/graph/audit; 33 end-to-end tests; `--help` 0.22 s | not yet run on Ubuntu |
+| Reliability & operations | 8.0 | 8.5 | patches carry `playbooks/`; truthful health; PostgreSQL suite 1618 passed | the VM still runs `64cf494` (owner action) — 9.0 needs the patch applied and verified |
+| Tests | 9.0 | 9.5 | 1591 passed (SQLite) and 1618 passed (PostgreSQL 18), 0 failed; mutation checks | — |
+| Maintainability | 7.5 | 8.5 | console split into html/css/js; ADRs; docs v2 | `soc1.js` is still one 159 KB file |
+| Integration | 5.0 | 5.0 | push VERIFIED on staging | Indexer pull BLOCKED (partner) |
+| **Overall** | ≈ 8.3 | **≈ 8.8** | | |
 
-## 3. In progress
-- Apply `soar-patch-dc423df372c2` on the VM and measure (owner) — see [HANDOFF.md](HANDOFF.md).
-
-## 4. Blocked (needs people)
-Infrastructure partner: read-only Indexer account, Indexer CA (with RFC 5280 key identifiers), ACL
-`tag:soar → tag:wazuh:9200`, real index mappings, integratord retargeted from `:8443` to `https://<soar>:443/api/webhook/wazuh`,
-trust of the SOAR certificate, authorisation for a controlled test alert.
-Owner: apply the code-only patch on the VM, production `.env` webhook token, migration of live
-`soar_db` (DB-01), Gemini billing/key rotation (GEM-02/03), staging/production host access (RUN-01).
-Task IDs and details: [TASKS.md](TASKS.md).
-
-## 5. Latest verified test results
+## 3. Latest verified test results
 | Date | Command | Result |
 |---|---|---|
-| 2026-11-29 | GitHub Actions on `dc423df` (Ubuntu, `SOC_IAM_STRICT=true`) | **1523 passed, 33 skipped**; postgres-integration PASS |
-| 2026-11-29 | `.venv` from `requirements.txt` (Starlette 1.10.0): `python -m pytest -q --ignore=tests/live` | **1523 passed, 0 failed, 33 skipped** |
-| 2026-11-27 | `SOAR_EPHEMERAL_PG_URL=…soar_4n40_ephemeral python -m pytest -rs -q` (tree of `cb2b9be`) | **1208 passed, 1 failed, 7 skipped** (227.9 s) |
-| 2026-11-27 | Alembic full chain on empty isolated PostgreSQL 18 + downgrade/upgrade round-trip | PASS (20 PostgreSQL tests) |
-| 2026-11-27 | `python -m pytest -rs -q` on the docs branch (no PostgreSQL URL) | 1188 passed, 1 failed (same vmrun test), 27 skipped |
-| 2026-11-27 | `python scripts/documentation/run_all_checks.py` on the docs branch | 4/4 PASS |
-The single failure is pre-existing and unrelated: `test_mission4d_live_intelligence_graph.py::test_wazuh_hypervisor_probe_accuracy`
-(`vmrun list` output not decodable as cp1258). Skips: live tests (need `SOAR_LIVE_TESTS`), POSIX file modes,
-`SOAR_POSTGRES_INTEGRATION_TESTS`, 2 real-Wazuh tests (BLOCKED).
+| 2026-11-29 | `python -m pytest -q -rf` (strict IAM, requirements-pinned `.venv`, working tree of today) | **1591 passed, 0 failed, 34 skipped** |
+| 2026-11-29 | same + `SOAR_EPHEMERAL_PG_URL=…/soar_perf01_ephemeral` (isolated PostgreSQL 18, migrated to `d3f5a7b9c1e2`) | **1618 passed, 0 failed, 7 skipped** |
+| 2026-11-29 | headless Edge audit, fixed accounts (`D:/soar-tools/browser_audit.py`) | soc1 7/7, soc2 9/9, admin 6/6 views; 0 JS errors; 0 HTTP 5xx |
+| 2026-11-29 | GitHub Actions on `dc423df` | 1523 passed, 33 skipped; postgres-integration PASS |
+| 2026-11-27 | `SOAR_EPHEMERAL_PG_URL=…_ephemeral python -m pytest -rs -q` | 1208 passed, 1 failed (vmrun cp1258), 7 skipped |
 
-## 6. Production and infrastructure
-- **2026-11-28 14:13–14:19 UTC — Wazuh → SOAR realtime path VERIFIED (owner + partner, live infrastructure):** tailnet (via DERP) + TCP 443 + TLS against the lab CA (`Verify return code: 0`) + token/HMAC (`202 Accepted`) → durable queue → worker → one recommendation per Wazuh event id (37 at 14:13–14:15, 107 in the console at 14:19; SQLi T1190, XSS T1059, scanner T1595; < 1 s receive→recommendation) → console over WebSocket (`REALTIME`). **LIVE confirmed ~14:30 UTC:** after the partner switched the sender to `source_mode=live`, 90 live queue rows → 90 live recommendations (1:1); console badge `WAZUH: RECEIVING` (evidence-based, UI-06) and `REALTIME`. Open: rotate the webhook key (exposed in a chat).
-- **2026-11-28 staging deploy VERIFIED (owner-run):** release `64cf494f0057` (`VERSION.json`) on `/opt/soc-aisoar`; `soar_db` at `d3f5a7b9c1e2`; liveness/readiness 200; HTTPS 303 to login; `soar-api`/`soar-worker` active; backup `soar_db_backup_20261128_093746Z.sql.gz` restore-tested. Wazuh push/pull still BLOCKED (W-01/W-02); demo-password rotation (A-04) still open.
+Skips: live tests (need `SOAR_LIVE_TESTS`), POSIX file modes, `SOAR_POSTGRES_INTEGRATION_TESTS`, real-Wazuh tests
+(BLOCKED). Known Windows-only flake: `test_real_wazuh_sender_to_real_http_server_end_to_end` (WinError 10053).
+
+## 4. Production and infrastructure
 | Item | Status |
 |---|---|
-| Ubuntu SOAR host `<soar-tailnet-ip>` (`/opt/soc-aisoar`) | NOT VERIFIED — no agent access; 4N.40 code not deployed |
-| Earlier "staging VM `<lab-lan-ip-131>`" | NOT VERIFIED — unreachable on 2026-11-25. **Conflict:** older docs call it staging; the 4N.40 brief calls `<soar-tailnet-ip>` production. Whether they are the same machine is unknown (owner to confirm). |
-| Live `soar_db` migration state | NOT VERIFIED (last seen `f4a91b2c3d4e` in 4N.32); upgrading applies Four-Eyes CHECK, audit triggers, checkpoints |
-| Tailscale SOAR ↔ Wazuh | PARTIALLY VERIFIED by the partner only (reported `tailscale ping` OK, ACL OK, `:8443` refused); not observed by an agent |
-| Wazuh push into SOAR | BLOCKED BY EXTERNAL INFRASTRUCTURE (sender targets :8443; design is :443) |
+| Wazuh → SOAR push (token + HMAC, durable queue, worker, console realtime) | VERIFIED 2026-11-28 (owner + partner; `source_mode=live` 90 → 90) |
+| Staging deploy `64cf494`, `soar_db` `d3f5a7b9c1e2`, backup restore-tested | VERIFIED 2026-11-28 (owner-run) |
 | Wazuh Indexer pull | BLOCKED BY EXTERNAL INFRASTRUCTURE (D1–D4 in [integrations/WAZUH.md](integrations/WAZUH.md)) |
-| Neo4j Aura / ChromaDB contents | NOT VERIFIED since 4N.35 (claimed 218–221 nodes, 24 chunks) |
-| Live Gemini | PARTIALLY VERIFIED 2026-11-26 (3.5/3.1-flash-lite respond on the Free Tier key) |
+| Operator CLI on Ubuntu (`/usr/local/bin/soar`) | NOT VERIFIED (not installed yet) |
+| Neo4j Aura / ChromaDB contents | NOT VERIFIED since 4N.35 |
+| Live Gemini | PARTIALLY VERIFIED 2026-11-26 (Free Tier; 3.5/3.1-flash-lite respond) |
 
-## 7. Open defects (top; full list in TASKS.md)
-| ID | P | Defect | Label |
+## 5. Open defects and risks (full list in [TASKS.md](TASKS.md))
+| ID | P | Item | Label |
 |---|---|---|---|
-| SEC-01 | P0 | `soc_dashboard/web/login.html` ships plaintext demo passwords for every role | FIXED locally 2026-11-28 (uncommitted); copies remain in scripts/archive (SEC-05) and git history (rotate, A-04) |
-| CRED-02 | P1 | Staging may hold accounts with passwords published in this public repo | NOT VERIFIED |
-| AI-01 | P1 | Live Gemini path bypassed schema validation, cache and token budget | FIXED locally 2026-11-28 (ADR-33, uncommitted) |
-| SEC-02 | P2 | `?token=` accepted on every route (token in logs/Referer) | FIXED locally 2026-11-28 (uncommitted) |
-| W-05 | P2 | Webhook timestamp not covered by HMAC (replay mitigated only by dedup) | VERIFIED (code) |
-| RAG-01 | P2 | Vector/graph evidence labelled `OBSERVED_FACT` | FIXED locally 2026-11-28 (origin-derived category, uncommitted) |
-| AI-05 | P1 | AI-01 recorded `success` in lowercase → counted as errors → circuit breaker opened after 5 successful calls; usage visible only in the calling process | FIXED locally 2026-11-28 (ADR-34, `soar_ai_usage`, uncommitted) |
-| AI-03 | P2 | Single-flight follower could call the model and release the leader's entry; none on the production path | FIXED locally 2026-11-28 (ADR-34, uncommitted) |
-| PI-01 | P2 | Legacy prompt (`SOAR_PROMPT_VERSION=1.0.0`) let alert/evidence text close the UNTRUSTED_DATA frame | FIXED locally 2026-11-28 (sanitised; v2/v3 were already safe) |
-| AI-06 | P1 | Breaker had no half-open state (all callers probe at once), one counter for all providers; daily limit summed a bounded list | FIXED locally 2026-11-28 (ADR-35, uncommitted) |
-| PI-02 | P1 | Disguised delimiters (full-width/zero-width/spaced) and unsanitized host/IP/evidence-id fields; model could waive approval flags | FIXED locally 2026-11-28 (ADR-35, uncommitted) |
-| RAG-03 | P2 | Analyst `authoritative_knowledge`/`correlations` always empty in the pipeline; unverified retrieval called authoritative | FIXED locally 2026-11-28 (ADR-35, uncommitted) |
-| SEC-06 | P2 | Any authenticated user could wipe the AI cache via `/api/ai/cache/invalidate` | FIXED locally 2026-11-28 (uncommitted) |
-| APR-01 | P1 | Concurrent approvers in two API processes: last decision overwrote the first; stale payload could reopen | FIXED locally 2026-11-28 (ADR-36; PG race test; uncommitted) |
-| IAM-01 | P2 | 6 legacy roles still seeded next to the 5 canonical roles | VERIFIED (code) |
+| A-04 / CRED-02 | P1 | staging may hold accounts whose passwords were published in this public repo | NOT VERIFIED (owner) |
+| IAM-01 | P2 | 6 legacy roles still seeded; not narrowed by RBAC-LP-01 | VERIFIED (code) |
+| WEB-RL | P3 | webhook rate limit 120/min per client — owner to confirm the value for production bursts | decision pending |
 
-| Q-01 | P1 | Same-process retry after a post-ingestion failure marked PROCESSED without recommendation | FIXED locally 2026-11-28 (reproduced first) |
-| W-08 | P1 | Indexer TLS strictness depended on the Python version | FIXED locally (ADR-31); host OpenSSL must be ≥ 3.0 |
-| W-09 | P1 | Sync webhook path: 500 after durable commit; recovery depends on the worker | code FIXED (ADR-32); worker/DLQ on Ubuntu NOT VERIFIED |
-
-## 8. Immediate next priorities
-1. Owner: approve and deploy 4N.40 with `SOAR_WEBHOOK_TOKEN` set (W-04); partner then retargets push to :443 (W-01)
-   and provides pull prerequisites D1–D4 (W-02); then run `tests/test_mission4n40_wazuh_indexer_live.py` on Ubuntu (W-03).
-2. Agent: SEC-01 (remove plaintext credentials from `login.html`), then AI-01.
-3. Owner: decide on committing the ~290 legacy paths (GIT-01) and on deploying branch `feature/wazuh-live-integration`.
+## 6. Immediate next priorities
+1. Owner: approve commit + push of the 2026-11-29 work; then one code-only patch on the VM (`apply_patch.sh`), install
+   the CLI wrapper once, `soar login` + `soar services` on the host.
+2. Owner: rotate/remove published-password accounts on staging (A-04); confirm the webhook rate limit.
+3. Partner: Indexer pull prerequisites D1–D4 (W-02), then the live tests (W-03).
+4. Agent: PERF-01 (column projection for the summary list); browser verification of the role-bound console.

@@ -1,0 +1,61 @@
+# playbooks/lab/detection_catalog.yaml — detection contract of the SOC infrastructure lab (LAB-01, 2026-11-29)
+#
+# Source: the partner's "Dữ liệu đầu vào cho Playbook SOAR — SOC Infra Lab" (configs/wazuh/rules/*.xml and
+# docs/interface/README.md of soc-infra-lab, updated 2026-11-28). Only alerts with level >= 10 reach SOAR (webhook).
+# This file is AUTHORITATIVE for these rule ids: it wins over keyword/rule-range heuristics that were written for an
+# assumed numbering (e.g. 100201 was treated as SQL injection; in the lab it is a port scan).
+#
+# No lab IP ranges are stored here (public repository): network zones are implied by the rule id
+# (each S6 rule is one zone pair) and the source address comes from data.srcip at run time.
+#
+# action: what SOAR PROPOSES (advisory, executed: false, Four-Eyes for anything but MONITOR)
+#   BLOCK_SOURCE      block data.srcip at the perimeter (external attacker)
+#   MONITOR           record and watch; the control already stopped it or the signal is reconnaissance
+#   INVESTIGATE_HOST  investigate the INTERNAL source host (possible compromise / pivot) — never block an internal IP
+#   VERIFY_ACCOUNT    verify the account that performed the change (win.eventdata.subjectUserName)
+#
+# groups: a rule matches only when the alert carries at least one of these rule.groups. The lab RENUMBERED its rules:
+# an older export (datatest.zip, groups "modsec/sqli/xss/rce/lfi/scanner") used 100201-100206 for WAF classes. Matching on
+# id + group keeps those older alerts on the previous heuristics instead of misreading them as port scans/S6.
+version: "1.0"
+source: "soc-infra-lab detection rules (partner), 2026-11-28"
+rules:
+  "100101": {groups: [sqlinjection], scenario: S1, attack_type: "sql injection", category: web, severity: HIGH, risk: 80,
+             playbook: WAF-001, action: BLOCK_SOURCE, mitre: [T1190],
+             summary: "SQL injection against the web application detected by the WAF (CRS 942xxx)"}
+  "100103": {groups: [xss], scenario: S2, attack_type: "cross-site scripting", category: web, severity: HIGH, risk: 75,
+             playbook: WAF-002, action: BLOCK_SOURCE, mitre: [T1189, T1059.007],
+             summary: "Cross-site scripting against the web application detected by the WAF (CRS 941xxx)"}
+  "100110": {groups: [access_denied], scenario: "S1/S2/S4", attack_type: "waf block (companion)", category: web, severity: MEDIUM, risk: 40,
+             playbook: LAB-WAF-BLOCK, action: MONITOR, mitre: [],
+             summary: "The WAF denied the request (403, anomaly score exceeded); companion of an S1/S2/S4 detection from the same source"}
+  "100120": {groups: [brute_force, authentication_failures], scenario: S4, attack_type: "web login brute force", category: web, severity: HIGH, risk: 75,
+             playbook: WAF-009, action: BLOCK_SOURCE, mitre: [T1110.001],
+             summary: ">= 10 POST /login.php from one source within 60 s"}
+  "100201": {groups: [scan, recon], scenario: S5, attack_type: "port scan / reconnaissance", category: network, severity: MEDIUM, risk: 45,
+             playbook: NET-001, action: MONITOR, source_zone: WAN, mitre: [T1046],
+             summary: ">= 15 blocked connections from one external source within 60 s (port scan)"}
+  "100202": {groups: [policy_violation], scenario: S6, attack_type: "inter-zone policy violation", category: network, severity: HIGH, risk: 80,
+             playbook: NET-002, action: BLOCK_SOURCE, source_zone: WAN, destination_zone: Internal, mitre: [T1133],
+             summary: "Blocked access from WAN to the Internal zone"}
+  "100203": {groups: [policy_violation], scenario: S6, attack_type: "inter-zone policy violation", category: network, severity: HIGH, risk: 85,
+             playbook: NET-002, action: BLOCK_SOURCE, source_zone: WAN, destination_zone: SOC, mitre: [T1133],
+             summary: "Blocked access from WAN to the SOC zone"}
+  "100204": {groups: [policy_violation], scenario: S6, attack_type: "inter-zone policy violation", category: network, severity: HIGH, risk: 85,
+             playbook: NET-002, action: INVESTIGATE_HOST, source_zone: DMZ, destination_zone: Internal, mitre: [T1021],
+             summary: "Blocked access from the DMZ to the Internal zone (possible compromised DMZ host / pivot)"}
+  "100205": {groups: [policy_violation], scenario: S6, attack_type: "inter-zone policy violation", category: network, severity: HIGH, risk: 85,
+             playbook: NET-002, action: INVESTIGATE_HOST, source_zone: DMZ, destination_zone: SOC, mitre: [T1021],
+             summary: "Blocked access from the DMZ to the SOC zone (possible compromised DMZ host)"}
+  "100206": {groups: [policy_violation], scenario: S6, attack_type: "inter-zone policy violation", category: network, severity: HIGH, risk: 80,
+             playbook: NET-002, action: INVESTIGATE_HOST, source_zone: Internal, destination_zone: SOC, mitre: [T1021],
+             summary: "Blocked access from the Internal zone to the SOC zone (possible compromised internal host)"}
+  "100301": {groups: [authentication_failures, brute_force], scenario: S7, attack_type: "smb brute force against active directory", category: identity, severity: HIGH, risk: 80,
+             playbook: AD-001, action: BLOCK_SOURCE, mitre: [T1110, T1110.003],
+             summary: ">= 8 failed logons (event 4625) against the domain controller within 120 s"}
+  "100305": {groups: [adduser], scenario: S8, attack_type: "active directory user created", category: identity, severity: HIGH, risk: 80,
+             playbook: AD-002, action: VERIFY_ACCOUNT, mitre: [T1136.002],
+             summary: "A new domain user was created (event 4720)"}
+  "100304": {groups: [privilege_escalation, group_changed], scenario: S8, attack_type: "privileged group membership change", category: identity, severity: CRITICAL, risk: 95,
+             playbook: AD-003, action: VERIFY_ACCOUNT, mitre: [T1098, T1078.002],
+             summary: "A member was added to a privileged group (event 4728/4732/4756)"}

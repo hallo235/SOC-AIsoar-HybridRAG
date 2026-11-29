@@ -1,0 +1,15 @@
+playbook_id: "NET-002"
+name: "Inter-zone firewall policy violation"
+purpose: "Rules 100202-100206 (S6): blocked traffic between zones (WAN/DMZ/Internal/SOC). The zone pair is given by the rule id."
+severity: "HIGH"
+trigger_conditions: {rule_ids: ["100202", "100203", "100204", "100205", "100206"], groups: ["policy_violation"]}
+analysis_steps:
+  - {step_id: "S1", name: "Read the zone pair (detection.source_zone -> detection.destination_zone), data.srcip, data.dstip, data.dstport"}
+  - {step_id: "S2", name: "Compare with the zone policy matrix: which service on the destination was targeted"}
+  - {step_id: "S3", name: "External source (WAN): check for a preceding S5 scan from the same source"}
+  - {step_id: "S4", name: "Internal source (DMZ/Internal): treat the source host as possibly compromised; review its processes, logons and recent alerts"}
+recommended_actions:
+  - {action: "BLOCK_IP", target: "data.srcip", description: "Only when the source is external (WAN)"}
+  - {action: "INVESTIGATE_HOST", target: "data.srcip", description: "When the source is DMZ/Internal: investigate the host; never block an internal address"}
+escalation_conditions: ["an internal source keeps hitting the SOC zone", "the destination port belongs to an admin service (SMB, RDP, SSH, 9200)"]
+closure_criteria: ["source explained (misconfiguration) or contained after approval"]

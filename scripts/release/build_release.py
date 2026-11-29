@@ -27,7 +27,7 @@ from typing import List
 
 REPO = Path(__file__).resolve().parents[2]
 
-# Files the API, worker, Indexer puller and migrations need at runtime (A-01 inventory, docs/review/).
+# Files the API, worker, Indexer puller and migrations need at runtime (A-01 inventory; ADR-41).
 REQUIRED_RUNTIME_FILES = (
     "requirements.txt", "alembic.ini", "migrations/env.py",
     "soc_dashboard/server.py", "soc_dashboard/webhook_guard.py", "soc_dashboard/routes/__init__.py",

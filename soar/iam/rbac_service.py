@@ -7,12 +7,12 @@ Cung cấp kiểm tra quyền hạt mịn, quản lý User/Role, và ngăn chặ
 from __future__ import annotations
 
 import logging
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sqlalchemy.orm import Session as DBSession
 
 from soar.iam.audit_logger import IAMAuditLogger
-from soar.iam.models import Permission, Role, RolePermission, Session, User, UserRole, utc_now
+from soar.iam.models import IAMAuditLog, Permission, Role, RolePermission, Session, User, UserRole, utc_now
 from soar.iam.password_service import PasswordService
 from soar.iam.permission_catalog import ALL_PERMISSION_CODES, expand_permissions
 
@@ -320,6 +320,77 @@ class RBACService:
             metadata={"sessions_revoked": revoked, "must_change_password": bool(must_change_password)},
         )
         return True, None
+
+    @staticmethod
+    def _history_references(db: DBSession, user_id: str) -> Dict[str, int]:
+        """Rows that record what this user did: IAM audit entries as actor, plus every table whose foreign key to
+        iam_users is ON DELETE SET NULL (audit log, approvals requested/decided, cases, playbooks, …)."""
+        from sqlalchemy import inspect as sa_inspect, text
+
+        refs: Dict[str, int] = {}
+        n = db.query(IAMAuditLog).filter(IAMAuditLog.actor_user_id == user_id).count()
+        if n:
+            refs["iam_audit_logs.actor_user_id"] = n
+        insp = sa_inspect(db.get_bind())
+        for table in insp.get_table_names():
+            for fk in insp.get_foreign_keys(table):
+                if fk.get("referred_table") != "iam_users":
+                    continue
+                if str((fk.get("options") or {}).get("ondelete", "")).upper() != "SET NULL":
+                    continue
+                for col in fk.get("constrained_columns") or []:
+                    cnt = db.execute(text(f'SELECT COUNT(*) FROM "{table}" WHERE "{col}" = :uid'),
+                                     {"uid": user_id}).scalar() or 0
+                    if cnt:
+                        refs[f"{table}.{col}"] = int(cnt)
+        return refs
+
+    @classmethod
+    def delete_user(cls, db: DBSession, user_id: str,
+                    actor_user_id: Optional[str] = None) -> Tuple[bool, Optional[str], Optional[Dict[str, Any]]]:
+        """IAM-DEL-01: delete an account.
+
+        An account that never acted (no audit entry as actor, no approval/case/playbook reference) is removed. An
+        account with history is RETIRED instead: disabled, every session revoked and every role removed, so it can no
+        longer do anything, while the audit trail and Four-Eyes evidence keep its identity (the SOAR audit log is
+        append-only, and erasing who requested/decided an approval would destroy the evidence).
+        Guards: nobody deletes their own account; the last active SUPER_ADMIN cannot be deleted.
+        """
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            return False, "Người dùng không tồn tại.", None
+        if actor_user_id and actor_user_id == user.id:
+            return False, "Không thể tự xóa tài khoản của chính mình.", None
+        if any(r.name == "SUPER_ADMIN" for r in user.roles):
+            others = [u for u in db.query(User).filter(User.status == "ACTIVE", User.id != user.id).all()
+                      if any(r.name == "SUPER_ADMIN" for r in u.roles)]
+            if not others:
+                return False, "Không thể xóa SUPER_ADMIN đang hoạt động cuối cùng.", None
+
+        username, roles = user.username, sorted(r.name for r in user.roles)
+        refs = cls._history_references(db, user.id)
+        if refs:
+            revoked = cls._revoke_sessions(db, user.id)
+            db.query(UserRole).filter(UserRole.user_id == user.id).delete(synchronize_session=False)
+            user.status = "DISABLED"
+            user.updated_at = utc_now()
+            result = {"result": "RETIRED", "username": username, "user_id": user.id, "sessions_revoked": revoked,
+                      "history": refs}
+        else:
+            db.delete(user)
+            result = {"result": "DELETED", "username": username, "user_id": user_id}
+        db.flush()
+        IAMAuditLogger.log(
+            db,
+            action="USER_DELETE",
+            resource_type="iam_user",
+            result="SUCCESS",
+            actor_user_id=actor_user_id,
+            target_user_id=user_id,
+            resource_id=user_id,
+            metadata={"username": username, "roles": roles, "outcome": result["result"], "history": refs},
+        )
+        return True, None, result
 
     @classmethod
     def assign_roles_to_user(

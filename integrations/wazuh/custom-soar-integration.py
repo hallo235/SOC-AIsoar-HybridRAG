@@ -206,6 +206,10 @@ def generate_headers(payload_bytes: bytes, api_key: str) -> Dict[str, str]:
         # Compute HMAC-SHA256 signature
         sig = hmac.new(api_key.encode("utf-8"), payload_bytes, hashlib.sha256).hexdigest()
         headers["X-SOC-Signature"] = sig
+        # W-05: timestamp-bound signature (server enforces it with SOAR_WEBHOOK_HMAC_V2_REQUIRED=true)
+        sig_v2 = hmac.new(api_key.encode("utf-8"), now_ts.encode("utf-8") + b"." + payload_bytes,
+                          hashlib.sha256).hexdigest()
+        headers["X-SOC-Signature-V2"] = f"v2={sig_v2}"
 
     return headers
 

@@ -277,7 +277,7 @@
         <div><strong>Session Expired:</strong> Your authenticated session has timed out. Please sign in again.</div>
       </div>
 
-      <div id="error-message" class="alert-banner error" role="alert">
+      <div id="error-message" class="alert-banner error" role="alert" style="display:none;">
         <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
         <span id="error-text">Authentication failed.</span>
       </div>
@@ -326,7 +326,9 @@
 
       // Check URL parameters for session expiry
       const params = new URLSearchParams(window.location.search);
-      if (params.get('reason') === 'session_expired' || params.get('expired') === 'true') {
+      // The error banner is shown only after a failed sign-in attempt; an invalid/expired session link shows the
+      // neutral "session expired" notice instead of a red "Authentication failed".
+      if (params.get('reason') === 'session_expired' || params.get('expired') === 'true' || params.get('error') === 'invalid_token') {
         expiredBanner.style.display = 'flex';
       }
 

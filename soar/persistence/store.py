@@ -568,7 +568,10 @@ class PostgresRecommendationStore:
         status: Optional[str] = None,
         severity: Optional[str] = None,
         attack_type: Optional[str] = None,
+        summary: bool = False,
     ) -> List[Dict[str, Any]]:
+        if summary:
+            return self._list_summary(limit, status, severity, attack_type)
         query = select(SoarRecommendation).order_by(SoarRecommendation.created_at.desc()).limit(limit)
         if status:
             query = query.where(SoarRecommendation.status == status)
@@ -578,6 +581,47 @@ class PostgresRecommendationStore:
             query = query.where(SoarRecommendation.attack_type == attack_type)
         with SessionFactory() as session:
             return [self._row_to_dict(row) for row in session.scalars(query)]
+
+    def _list_summary(self, limit, status, severity, attack_type) -> List[Dict[str, Any]]:
+        """PERF-01: list-view columns only; the heavy JSON documents (playbook, evidence, knowledge refs) are not
+        transferred — three small JSON paths are extracted by the database."""
+        R = SoarRecommendation
+        cols = [R.recommendation_id, R.correlation_id, R.alert_id, R.fingerprint, R.source, R.source_mode,
+                R.dataset_id, R.domain, R.attack_type, R.severity, R.confidence, R.risk_score, R.summary,
+                R.proposed_actions_json, R.execution_mode, R.status, R.analyst_review_json, R.source_alert_json,
+                R.created_at, R.updated_at,
+                R.playbook_json["rag_mode"].as_string().label("rag_mode"),
+                R.playbook_json["ai_mode"].as_string().label("ai_mode"),
+                R.playbook_json["mitre_techniques"].label("mitre"),
+                R.evidence_json[0].label("first_evidence")]
+        query = select(*cols).order_by(R.created_at.desc()).limit(limit)
+        if status:
+            query = query.where(R.status == status)
+        if severity:
+            query = query.where(R.severity == severity)
+        if attack_type:
+            query = query.where(R.attack_type == attack_type)
+        out: List[Dict[str, Any]] = []
+        with SessionFactory() as session:
+            for row in session.execute(query):
+                m = row._mapping
+                source_alert = m["source_alert_json"] or {}
+                mitre = m["mitre"] if isinstance(m["mitre"], list) else []
+                out.append({
+                    "recommendation_id": m["recommendation_id"], "correlation_id": m["correlation_id"],
+                    "alert_id": m["alert_id"], "fingerprint": m["fingerprint"], "source": m["source"],
+                    "source_mode": m["source_mode"],
+                    "dataset_id": m["dataset_id"] or (source_alert.get("dataset_id") if isinstance(source_alert, dict) else None),
+                    "domain": m["domain"], "attack_type": m["attack_type"], "severity": m["severity"],
+                    "confidence": m["confidence"], "risk_score": m["risk_score"], "summary": m["summary"],
+                    "recommended_playbook": {"mitre_techniques": mitre},
+                    "rag_mode": m["rag_mode"], "ai_mode": m["ai_mode"],
+                    "enrichment_status": "ENRICHED" if m["first_evidence"] is not None else "NO_CONTEXT",
+                    "proposed_actions": m["proposed_actions_json"] or [], "execution_mode": m["execution_mode"],
+                    "status": m["status"], "analyst_review": m["analyst_review_json"] or {}, "source_alert": source_alert,
+                    "created_at": _timestamp(m["created_at"]), "updated_at": _timestamp(m["updated_at"]),
+                })
+        return out
 
     def aggregate_metrics(self) -> Dict[str, Any]:
         """Đếm bằng SQL (GROUP BY) trên toàn bảng — Mission 4N.32 (thay cho nạp 1000 bản ghi rồi đếm trong Python)."""

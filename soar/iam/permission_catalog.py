@@ -189,7 +189,8 @@ PERMISSION_ALIASES: Dict[str, Set[str]] = {
     "playbook.enable": {"playbook.manage"},
     "playbook.manage": {"playbook.enable", "playbook.disable"},
     # Knowledge
-    "knowledge.read": {"rag.view", "graph.view", "rag.query", "graph.query"},
+    # RBAC-LP-01: aliases are synonyms only; reading knowledge no longer implies the live Neo4j probe
+    # (graph.query), the knowledge configuration/dry-run (rag.view) or graph access — roles declare those explicitly.
     "knowledge.source.read": {"rag.view", "graph.view"},
     "knowledge.source.import": {"rag.ingest"},
     "rag.ingest": {"knowledge.source.import"},
@@ -200,7 +201,7 @@ PERMISSION_ALIASES: Dict[str, Set[str]] = {
     "rag.query": {"knowledge.read"},
     "graph.query": {"knowledge.read"},
     # Platform / Telemetry
-    "platform.health.read": {"telemetry.view"},
+    # RBAC-LP-01: reading health no longer implies the dataset catalog / dry-run (telemetry.view).
     "platform.config.read": {"telemetry.config"},
     "platform.dashboard.read": {"telemetry.view"},
     "telemetry.view": {"platform.health.read", "platform.dashboard.read"},
@@ -269,6 +270,8 @@ DEFAULT_ROLES_DEFINITIONS: Dict[str, Dict] = {
         "description": "Quản trị viên vận hành SOAR: Quản trị nền tảng, kích hoạt Playbook đã duyệt và quản trị người dùng IAM",
         "is_system": True,
         "permissions": {
+            # RBAC-LP-01: formerly granted implicitly through the knowledge.read alias; kept explicitly.
+            "graph.query", "rag.query",
             # Platform
             "platform.dashboard.read", "platform.config.read", "platform.health.read", "platform.environment.read",
             "system.health_check", "system.configure", "ingest.dlq.replay",
@@ -297,27 +300,23 @@ DEFAULT_ROLES_DEFINITIONS: Dict[str, Dict] = {
         "description": "Chuyên viên điều tra cấp cao SOC L2: Phân tích chuyên sâu, quản lý ca sự cố và phê duyệt phản ứng hạn chế",
         "is_system": True,
         "permissions": {
-            # Platform
-            "platform.dashboard.read", "platform.health.read",
-            # SOC Operations
-            "alert.read", "alert.assign", "alert.classify",
-            "investigation.read", "investigation.execute",
-            "case.read", "case.create", "case.update", "case.assign", "case.escalate",
-            # Response Approval
-            "approval.read", "approval.approve", "approval.reject",
-            "response.recommend", "response.request", "response.approve", "response.reject",
-            # Knowledge & Playbook Read
-            "knowledge.read", "knowledge.source.read",
-            "playbook.read",
-            # Scoped Audit
-            "audit.read",
-            # Legacy aliases
-            "alert.view", "alert.assign", "alert.update", "alert.close", "alert.export",
-            "case.view", "case.create", "case.update", "case.close", "case.export",
-            "investigation.view", "investigation.query", "investigation.trigger", "investigation.export",
-            "response.view", "response.recommend", "response.approve", "response.reject",
-            "playbook.view", "playbook.run", "telemetry.view", "telemetry.ingest",
-            "graph.view", "graph.query", "rag.view", "rag.query", "audit.view",
+            # RBAC-LP-01 (2026-11-29, least privilege): exactly what the L2 screens call — queue, investigation, cases,
+            # incidents, OSG, RAG lookup, approvals (Four-Eyes still applies) and the audit view. No telemetry
+            # ingestion, no synthetic-alert creation (case.create = /alerts/simulate), no live Neo4j probe, no AI cost
+            # data, no playbook/knowledge administration.
+            "alert.view", "alert.read",          # queue, detail, approvals list, incidents
+            "alert.update",                      # acknowledge / status / escalate
+            "case.view", "case.update",          # case file, notes, tasks (case.view: AI analyst tools)
+            "graph.view",                        # Operational Security Graph
+            "rag.query", "knowledge.read",       # Hybrid RAG lookup and knowledge search
+            "platform.health.read",              # integration health pill
+            "response.approve",                  # decide approvals (never your own: Four-Eyes in API + store)
+            "audit.view",                        # Audit & Activity view
+            # Job permissions of a senior analyst. No endpoint uses them to open an engineering/admin function.
+            "investigation.read", "investigation.view", "investigation.query", "investigation.execute",
+            "investigation.trigger", "case.read", "case.create", "case.escalate", "case.assign", "case.close",
+            "alert.assign", "alert.classify", "alert.close", "response.view", "response.recommend", "response.request",
+            "response.reject", "approval.read", "approval.request", "approval.approve", "approval.reject", "audit.read",
         },
     },
 
@@ -328,25 +327,19 @@ DEFAULT_ROLES_DEFINITIONS: Dict[str, Dict] = {
         "description": "Phân tích viên ca trực SOC L1: Triage cảnh báo ban đầu, ghi nhận bằng chứng và đề xuất phản ứng",
         "is_system": True,
         "permissions": {
-            # Platform
-            "platform.dashboard.read", "platform.health.read",
-            # SOC Operations
-            "alert.read", "alert.assign", "alert.classify",
-            "investigation.read", "investigation.execute",
-            "case.read", "case.create", "case.update", "case.escalate",
-            # Advisory Response Only
-            "response.recommend", "response.request",
-            "approval.read", "approval.request",
-            # Knowledge & Playbook Read
-            "knowledge.read",
-            "playbook.read",
-            # Legacy aliases
-            "alert.view", "alert.assign", "alert.update",
-            "case.view", "case.update",
-            "investigation.view", "investigation.query", "investigation.trigger",
-            "response.view", "response.recommend",
-            "playbook.view", "playbook.run", "telemetry.view",
-            "graph.view", "graph.query", "rag.view", "rag.query",
+            # RBAC-LP-01 (2026-11-29, least privilege): triage only — read alerts, acknowledge/escalate, notes/tasks,
+            # incidents, OSG, RAG lookup. No approval decisions, no audit, no synthetic alerts, no ingestion.
+            "alert.view", "alert.read",          # queue, detail, incidents
+            "alert.update",                      # acknowledge / status / escalate (request approval)
+            "case.view", "case.update",          # case file, notes, tasks
+            "graph.view",                        # Operational Security Graph
+            "rag.query", "knowledge.read",       # Hybrid RAG lookup and knowledge search
+            "platform.health.read",              # integration health pill
+            # Job permissions of a triage analyst (investigate, open/escalate a case, request a response).
+            # No endpoint uses them to open an engineering/admin function.
+            "investigation.read", "investigation.view", "investigation.query", "investigation.execute",
+            "investigation.trigger", "case.read", "case.create", "case.escalate", "alert.assign", "alert.classify",
+            "response.view", "response.recommend", "response.request", "approval.read", "approval.request",
         },
     },
 
@@ -357,6 +350,8 @@ DEFAULT_ROLES_DEFINITIONS: Dict[str, Dict] = {
         "description": "Tài khoản cứu hộ khẩn cấp Break-Glass: Chỉ kích hoạt trong tình huống khẩn cấp, có phiên ngắn hạn và audit nghiêm ngặt",
         "is_system": True,
         "permissions": {
+            # RBAC-LP-01: formerly granted implicitly through the knowledge.read alias; kept explicitly.
+            "graph.query", "graph.view", "rag.query", "rag.view",
             "platform.dashboard.read", "platform.config.read", "platform.health.read", "platform.environment.read",
             "system.health_check", "system.configure", "ingest.dlq.replay",
             "workflow.read", "knowledge.read", "playbook.read",
@@ -475,6 +470,8 @@ DEFAULT_ROLES_DEFINITIONS: Dict[str, Dict] = {
         "description": "Kiểm toán viên độc lập kế thừa: Chỉ đọc dữ liệu và nhật ký kiểm toán",
         "is_system": True,
         "permissions": {
+            # RBAC-LP-01: formerly granted implicitly through the knowledge.read alias; kept explicitly.
+            "graph.query", "rag.query",
             "platform.dashboard.read", "alert.read", "case.read", "investigation.read",
             "approval.read", "playbook.read", "knowledge.read", "iam.user.read",
             "audit.read", "audit.export",
@@ -550,6 +547,19 @@ def seed_permissions_and_roles(session: Session) -> None:
             if perm_obj and perm_obj.id not in current_perm_ids:
                 rp = RolePermission(role_id=role.id, permission_id=perm_obj.id)
                 session.add(rp)
+
+        # RBAC-LP-01: the catalog is authoritative for SYSTEM roles. A permission removed from the catalog is revoked
+        # from the database on the next start; seeding used to only add, so a narrowed role kept every old grant.
+        # Custom roles (is_system=False) are never touched.
+        if role_def["is_system"]:
+            target_ids = {existing_perms[c].id for c in target_perm_codes if c in existing_perms}
+            stale = [rp for rp in role.permission_associations if rp.permission_id not in target_ids]
+            if stale:
+                id_to_code = {p.id: code for code, p in existing_perms.items()}
+                logger.warning("RBAC-LP-01: revoking %d permission(s) from system role %s: %s", len(stale), role_name,
+                               ", ".join(sorted(id_to_code.get(rp.permission_id, "?") for rp in stale)))
+                for rp in stale:
+                    session.delete(rp)
 
     session.flush()
     logger.info("Hoàn tất đồng bộ Permissions và 5 Enterprise System Roles thành công.")

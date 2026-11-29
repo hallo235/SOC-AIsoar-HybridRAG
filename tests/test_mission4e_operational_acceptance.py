@@ -260,7 +260,9 @@ class TestMission4EConsoleUI:
         """Investigation workspace contains Observables Hub, SOP Checklist, Notes, and Approval block."""
         client_with_cookie = TestClient(app, cookies={"soc_session_token": analyst_token})
         res = client_with_cookie.get("/soc1", follow_redirects=False)
-        html = res.text
+        js = client_with_cookie.get("/soc1.js")  # MAINT-01: console logic is served as a separate file
+        assert js.status_code == 200 and js.headers.get("cache-control") == "no-cache"
+        html = res.text + js.text
 
         # Split master-detail investigation workspace components
         assert 'id="inv-switcher-items"' in html

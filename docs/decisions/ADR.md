@@ -1,9 +1,8 @@
 # ADR — architectural decision record
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-27
-Single register. Merged from three earlier series (originals archived): `docs/archive/ADR/ADR-00x` (IAM, 2026-11-07),
-`docs/archive/engineering/architecture_decisions/ADR-000x` (2026-11-18), `docs/archive/engineering/DECISIONS.md`
-(ADR-001…011, to 2026-11-25). "Formerly" lists the old IDs. Status: PROPOSED · ACCEPTED · SUPERSEDED · REJECTED.
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-29
+Single register. Merged from three earlier series (IAM ADR-00x 2026-11-07, engineering ADR-000x 2026-11-18,
+DECISIONS ADR-001…011 to 2026-11-25; originals in git history only since ADR-41). "Formerly" lists the old IDs. Status: PROPOSED · ACCEPTED · SUPERSEDED · REJECTED.
 "Alternatives: not recorded" means the source ADR did not document them. Add new decisions at the end.
 
 | ID | Date | Title | Status |
@@ -155,9 +154,9 @@ source IDs collapse (documented).
 ### ADR-28 — Canonical documentation and handoff system · 2026-11-27 · ACCEPTED
 **Context:** ~880 Markdown files with three competing state/handoff sets and three ADR series. **Decision:** `CLAUDE.md`
 entry point; `docs/STATE.md`, `PROJECT.md`, `HANDOFF.md`, `TASKS.md`; one document per subject under `docs/<area>/`;
-history moved to `docs/archive/<original path>` with `MANIFEST.csv`; agent roles in `.claude/agents/`; validators point at
+history moved to an archive folder (deleted later, ADR-41); agent roles in `.claude/agents/`; validators point at
 the canonical set. **Alternatives:** keep files in place with an index (rejected: duplicate sources of truth).
-**Consequences:** code comments citing archived docs point to `docs/archive/…`; `AGENTS.md` keeps only §2 anchors.
+**Consequences:** code comments citing archived docs pointed to the archive (re-pointed by ADR-41); `AGENTS.md` keeps only §2 anchors.
 
 ### ADR-29 — Raw Wazuh webhook envelope · 2026-11-28 · PROPOSED (uncommitted, owner review)
 **Context:** the webhook rejected authentic Wazuh JSON-decoder alerts (AWS CloudTrail, Office 365, K8s audit) with HTTP 400
@@ -288,3 +287,100 @@ the process's in-memory record.
 **Contract impact:** new endpoint; `POST /api/v1/approvals/{id}/decision` may now return 409 (previously a false 200);
 no schema change. **Residual:** correlation reads at most 2000 recent recommendations per request (reported as
 `record_limit_reached`); entities are exact-match only (no CIDR/user aliasing); hub threshold is global.
+
+### ADR-37 — Operator CLI is an API client of the console; lazy `soar` package exports · 2026-11-29 · ACCEPTED
+**Context:** the existing CLI read the database directly (no RBAC, no Four-Eyes, no audit identity), printed fixed
+integration values (`status`: "24 chunks", "195 nodes"), and every `python -m soar` call took ~3 s because
+`soar/__init__.py` imported the whole AI pipeline (Gemini SDK, LangChain, graph RAG).
+**Decision:** (1) CLI-01: new console commands (`soar login|whoami|overview|alerts …|approvals …|watch|health`) in
+`soar/cli_console.py` call the same endpoints with the same bodies as `soc_dashboard/web/soc1.html`, authenticated with
+the session's Bearer token (CSRF guard not involved). Authorization stays in the backend; the CLI only adds the
+console's input rules (reason ≥ 5 characters, confirmation before a decision). Session token stored 0600 under
+`~/.config/soar-cli`; passwords are never accepted as arguments. stdlib only (`urllib`), no new dependency; `watch`
+polls `view=summary&limit=50` (no WebSocket client library on the host). (2) `soar/cli_ubuntu.py`: read-only
+`services` (systemctl show), `logs` (journalctl), `completion bash` generated from the parser;
+`deploy/ubuntu/soar-cli.sh` installed as `/usr/local/bin/soar` by `deploy.sh`. (3) `soar/__init__.py` resolves its
+public names lazily (PEP 562); `from soar import X` and `soar.X` keep working; `--help` 3.0 s → 0.2 s.
+(4) `status` reports only measured values; `doctor` probes `/api/v1/system/readiness`; `deploy-check` reads the real
+Alembic head. **Contract impact:** none (no endpoint, schema or env-name change; new optional client-side env names
+`SOAR_API_URL`, `SOAR_CA_FILE`, `SOAR_TOKEN`, `SOAR_CLI_CONFIG_DIR`). **Residual:** the legacy maintenance commands
+(`doctor`, `status`, `db`, `queue`, `cases`, `triage`, `replay`) still read the database directly and need the service
+environment.
+
+### ADR-38 — Least privilege for the analyst roles; system roles synchronised exactly (RBAC-LP-01) · 2026-11-29 · ACCEPTED
+**Context:** SOC_ANALYST_L1 held 31 and SENIOR_SOC_ANALYST 44 grants. Through them (and two widening aliases:
+`knowledge.read` → `graph.query`/`rag.view`, `platform.health.read` → `telemetry.view`) analysts could inject synthetic
+alerts (`/alerts/simulate` checked `case.create`), probe Neo4j live, run dataset dry-runs, read AI cost data and the
+SOAR configuration. Role seeding only ever added grants, so narrowing the catalog never reached an existing database.
+**Decision:** (1) each analyst role reaches exactly the endpoints of its screens (L1: queue, investigation, cases,
+incidents, OSG, RAG lookup; L2: the same + approvals decisions + audit view); job permissions no endpoint uses for an
+admin/engineering function are kept. (2) `/api/v1/alerts/simulate` requires `telemetry.replay` (administrator,
+developer, break-glass). (3) The two widening aliases are removed; roles that relied on them declare the permission
+explicitly (no change for them). (4) `seed_permissions_and_roles` revokes grants missing from the catalog for SYSTEM roles
+on every start; custom roles are untouched. (5) The console derives the workspaces from the roles `/api/v1/auth/me`
+returns (SUPER_ADMIN: all; otherwise exactly its own; no mapped role or no answer: none) — navigation only, the API
+authorises every call. **Contract impact:** permission sets of two system roles and of one endpoint; tests
+`tests/test_rbac_lp01_least_privilege.py` compare the enforced permissions found in the code with the allow-list.
+Legacy roles (TIER1/TIER2, SOC_MANAGER, SOAR_OPERATOR, AUDITOR) are unchanged.
+
+### ADR-39 — Administrator account management; delete = remove or retire (IAM-DEL-01) · 2026-11-29 · ACCEPTED
+**Decision:** `DELETE /api/v1/iam/users/{id}` (`user.delete`, administrator only). An account that never acted is
+removed; an account with history (IAM audit as actor, or any row in a table whose foreign key to `iam_users` is
+`ON DELETE SET NULL`: audit log, approvals, cases, playbooks) is RETIRED — disabled, roles and sessions removed — because
+the SOAR audit log is append-only (PostgreSQL trigger) and the approval rows are the Four-Eyes evidence. Nobody deletes
+or disables their own account; the last active SUPER_ADMIN cannot be deleted. `PATCH` accepts `password` (admin reset,
+sessions revoked); role names must exist (unknown names were silently dropped). The console Accounts view offers
+create (with role) / edit / delete / unlock only when the server granted the permission.
+
+### ADR-40 — Governed playbooks and knowledge releases are the data the pipeline uses (PB-GOV-01, KB-GOV-01) · 2026-11-29 · ACCEPTED
+**Context:** governance actions were stored but had no effect: the registry started empty, the pipeline read only the
+YAML files, disabling a playbook changed nothing, the "test" step passed any content, and a knowledge import kept 5
+sample records and discarded the rest. **Decision:** (1) `soar/governance/playbook_registry.py`: the playbooks reviewed in
+git are imported at API start (WAF approved → PUBLISHED + ENABLED; EDR → DRAFT); a changed file becomes a DRAFT version,
+never auto-activated; a playbook an administrator disabled is never re-enabled. (2) The orchestrator asks the registry:
+ENABLED → the active version's content shapes the recommendation; disabled/invalid → no steps and no playbook-driven
+containment proposal (`PLAYBOOK_DISABLED`); no registry entry → repository file, labelled UNGOVERNED; registry outage →
+UNGOVERNED (triage never blocks). 10 s cache, invalidated by every governance change. (3) The test step validates the
+content (YAML, identity, name, steps, advisory-only). (4) A knowledge release keeps every record (≤ 5000); the newest
+RELEASED release of each active source is indexed by the BM25 retriever as `unverified_knowledge` (never outranks alert
+evidence, never licenses MITRE/playbook IDs; prompt-injection records quarantined); a rollback re-exposes the target
+release; all processes re-check within 30 s. **Contract impact:** no schema change; `playbook_recommendation.governance`
+added; audit endpoint adds `total_records`. **Residual:** the Gemini path may still name a disabled playbook in its own
+analysis text (the containment proposal and steps follow the registry).
+
+### ADR-41 — Documentation v2: one current set, history in git (DOC-02) · 2026-11-29 · ACCEPTED
+**Decision:** the canonical set (CLAUDE.md, AGENTS.md, README.md, docs/{PROJECT,STATE,TASKS,HANDOFF}.md, architecture/,
+operations/, security/, integrations/, decisions/, infrastructure/tailscale/) is the only documentation. `docs/archive/`
+(1,008 files) and the finished review files are deleted; the tracked part stays in git history, the untracked part in the
+owner's local backup. Code comments that cited archived files now cite this register.
+
+### ADR-42 — Lab detection contract drives triage for the lab rules (LAB-01) · 2026-11-29 · ACCEPTED
+**Context:** the partner's detection contract (S1, S2, S4–S8; 13 rules, level ≥ 10 pushed) did not match the numbering
+the heuristics assumed: 9 of 13 lab rules were misclassified (port scan → "web scanner" risk 85; firewall policy
+violations → "HTTP flood"/"directory traversal" with an internal host proposed for blocking; AD brute force → web login;
+level-12 privileged group change → generic HIGH). An older lab export (`datatest.zip`) used 100201–100206 for WAF classes.
+**Decision:** `playbooks/lab/detection_catalog.yaml` (no IP ranges) is authoritative for a rule id **and** one of its
+expected `rule.groups` (so the older numbering keeps the heuristics). It sets attack type, severity, risk, playbook
+(WAF-001/002/009, LAB-WAF-BLOCK, NET-001/002, AD-001/002/003 — new playbooks in `playbooks/lab/`, imported by the registry)
+and the proposed action: BLOCK only for an external source; DMZ/Internal sources are investigated, never blocked;
+S8 targets the acting account (`win.eventdata.subjectUserName`); MONITOR for the WAF-block companion and S5.
+`SOAR_INTERNAL_CIDRS` (optional, `.env` only) marks internal sources for the non-S6 rules — RFC 1918 cannot, because the
+lab's simulated WAN is private. Code-only patches now carry `playbooks/` (runtime data).
+
+### ADR-43 — List-view projection, split console assets, role-bound UI fixes (PERF-01, MAINT-01) · 2026-11-29 · ACCEPTED
+**Decision:** `list_recommendations(summary=True)` returns list-view columns only (SQLite `json_extract`, PostgreSQL JSON
+paths); the endpoint output is byte-identical to the previous path (test). `soc1.html` is split into markup
+(`soc1.html`), `soc1.css` and `soc1.js`, served by the asset route with `Cache-Control: no-cache`; CSP unchanged.
+`[hidden]` always hides; favicon answered with 204. The AI analysis no longer names a playbook the registry disabled.
+CLI adds `incidents`, `graph`, `audit`.
+
+### ADR-44 — Timestamp-bound webhook signature and server-side case workflow guard (W-05, WF-01) · 2026-11-29 · ACCEPTED
+**Context:** v1 HMAC signed only the body, so a captured request stayed valid with any fresh `X-SOC-Timestamp`.
+`update_status` accepted every status from any analyst: an L1 could close an escalated case whose approval was still
+PENDING (bypassing the L2 decision) or forge pipeline statuses; case tasks accepted any status and unknown task ids.
+**Decision:** `X-SOC-Signature-V2: v2=HMAC-SHA256(key, timestamp "." body)` (key = secret, else token); a present v2 is
+always verified; `SOAR_WEBHOOK_HMAC_V2_REQUIRED=true` refuses v1-only requests and makes the timestamp mandatory; the
+repository sender sends v1 + v2 (backward compatible). Status API: pipeline-only statuses ⇒ 400; `ESCALATED` case with a
+human-requested PENDING approval ⇒ 409 until the approval is decided (Four-Eyes endpoint); task status vocabulary
+`PENDING/OPEN/IN_PROGRESS/COMPLETED/SKIPPED`, unknown task ⇒ 404. Nginx login limit 10/min per IP; HSTS documented but
+off until a publicly trusted certificate is used. No schema, queue, fingerprint or env-name change (new env var only).

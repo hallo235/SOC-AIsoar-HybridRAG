@@ -347,6 +347,13 @@ class SOAROrchestrator:
         # Stage 3: Deterministic Rule Engine
         stages.append({"stage": "RULE_EVALUATION", "status": "IN_PROGRESS", "label": "Đánh giá Luật & Phân loại Hành động"})
         rule_dec = self.rule_engine.evaluate(alert_obj, evidence)
+        # LAB-01: the infrastructure lab's detection contract is authoritative for its rule ids.
+        from .detection_catalog import match_detection
+        lab_det = match_detection(alert_obj)
+        if lab_det is not None:
+            rule_dec = lab_det.apply_to(rule_dec)
+            audit.add_record(trace_id=trace_id, event_id=event_id, actor="detection_catalog", action="apply_lab_contract",
+                             result=lab_det.scenario, details=lab_det.to_dict())
         stages[-1]["status"] = "COMPLETED"
         audit.add_record(trace_id=trace_id, event_id=event_id, actor="rule_engine", action="evaluate_rule", result=rule_dec.verdict, details=rule_dec.to_dict())
 
@@ -442,7 +449,28 @@ class SOAROrchestrator:
             or (playbook_res.summary if (playbook_res and playbook_res.summary) else None)
             or rule_dec.reason
         )
-        rec_action = playbook_res.recommended_action if (playbook_res and playbook_res.recommended_action) else "MONITOR"
+        if lab_det is not None:
+            summary_text = lab_det.reason
+        # PB-GOV-01: the playbook registry decides whether this playbook may shape the recommendation.
+        from .governance.playbook_registry import governed_playbook, is_usable
+        waf_pb_id = (getattr(playbook_res, "waf_playbook_id", "") or "") if playbook_res else ""
+        if lab_det is not None:
+            waf_pb_id = lab_det.playbook_id
+        pb_governance = governed_playbook(waf_pb_id) if waf_pb_id else {"status": "NONE"}
+        playbook_usable = pb_governance.get("status") == "NONE" or is_usable(pb_governance)
+        audit.add_record(trace_id=trace_id, event_id=event_id, actor="playbook_registry", action="check_playbook_governance",
+                         result=pb_governance.get("status", "NONE"),
+                         details={k: v for k, v in pb_governance.items() if k != "spec"})
+        rec_action = (playbook_res.recommended_action
+                      if (playbook_res and playbook_res.recommended_action and playbook_usable) else "MONITOR")
+        # PB-GOV-R1: the AI analysis may name a playbook of its own; one the registry disabled is not proposed.
+        ai_result = analysis_block.get("result") if isinstance(analysis_block, dict) else None
+        if isinstance(ai_result, dict) and ai_result.get("playbook_id"):
+            ai_gov = governed_playbook(str(ai_result["playbook_id"]))
+            if ai_gov.get("status") not in ("NONE",) and not is_usable(ai_gov):
+                ai_result["playbook_registry_note"] = (
+                    f"{ai_result['playbook_id']} is {ai_gov.get('status')} in the playbook registry; not proposed.")
+                ai_result["playbook_id"] = ""
         if rule_dec.verdict == "MONITOR":
             effective_action = "MONITOR"
         elif rule_dec.verdict == "INVESTIGATE" and rule_dec.risk_score < 50:
@@ -454,6 +482,13 @@ class SOAROrchestrator:
 
         effective_target = (playbook_res.target if (playbook_res and playbook_res.target) else None) or rule_dec.target or alert_obj.ip or alert_obj.host or "unknown"
         effective_reason = (playbook_res.summary if (playbook_res and playbook_res.summary) else None) or rule_dec.reason
+        if lab_det is not None:
+            # The contract decides the action. If the administrator disabled its playbook, no containment is proposed
+            # from it (ADR-40): a BLOCK falls back to INVESTIGATE. MONITOR never creates an approval.
+            effective_action = lab_det.action if playbook_usable or lab_det.action != "BLOCK" else "INVESTIGATE"
+            effective_target, effective_reason = lab_det.target, lab_det.reason
+            if playbook_res is not None:
+                playbook_res.mitre_techniques = list(lab_det.mitre)  # techniques of the contract, not the heuristic
 
         if rule_dec.verdict != "MONITOR" and not (rule_dec.verdict == "INVESTIGATE" and rule_dec.risk_score < 50) and (rule_dec.requires_approval or effective_action in ("BLOCK", "KILL", "INVESTIGATE")):
             approval_rec = self.approval_store.create_request(
@@ -534,7 +569,9 @@ class SOAROrchestrator:
 
         # Determine attack type
         attack_type = "unknown_web_attack"
-        if ai_res and getattr(ai_res, "attack_type", None) and ai_res.attack_type != "UNKNOWN":
+        if lab_det is not None:
+            attack_type = lab_det.attack_type
+        elif ai_res and getattr(ai_res, "attack_type", None) and ai_res.attack_type != "UNKNOWN":
             attack_type = ai_res.attack_type
         elif playbook_res and playbook_res.playbook_name:
             attack_type = playbook_res.playbook_name.replace("Playbook", "").lower()
@@ -553,7 +590,9 @@ class SOAROrchestrator:
             confidence_val = conf_map.get(rule_dec.confidence, 0.75)
 
         summary_text = ""
-        if ai_res and getattr(ai_res, "alert_summary", None):
+        if lab_det is not None:
+            summary_text = lab_det.reason
+        elif ai_res and getattr(ai_res, "alert_summary", None):
             summary_text = ai_res.alert_summary
         elif playbook_res and playbook_res.summary:
             summary_text = playbook_res.summary
@@ -659,7 +698,8 @@ class SOAROrchestrator:
             },
             "source_alert": normalized_dict,
             "hybrid_rag": hybrid_res.to_dict() if hybrid_res else {"status": "NOT_RUN"},
-            "playbook_recommendation": build_playbook_recommendation(alert_obj, playbook_res, hybrid_res),
+            "playbook_recommendation": build_playbook_recommendation(alert_obj, playbook_res, hybrid_res, pb_governance,
+                                                                     detection=lab_det),
             "analysis": analysis_block,
             "confidence_source": "ai_analyst" if (ai_res and getattr(ai_res, "confidence", None) is not None) else "rule_engine",
             "extracted_entities": {k: [e.to_dict() for e in v] for k, v in extracted_entities.items()} if "extracted_entities" in locals() else {},
@@ -793,14 +833,35 @@ def hybrid_to_context_evidence(hybrid_res: Any) -> List[ContextEvidence]:
     return out
 
 
-def build_playbook_recommendation(alert_obj: NormalizedAlert, playbook_res: Any, hybrid_res: Any) -> Dict[str, Any]:
-    """Khuyến nghị playbook có căn cứ: rule khớp, evidence khớp, lý do, mức phù hợp, bước, rủi ro, phê duyệt."""
+def build_playbook_recommendation(alert_obj: NormalizedAlert, playbook_res: Any, hybrid_res: Any,
+                                  governance: Optional[Dict[str, Any]] = None, detection: Any = None) -> Dict[str, Any]:
+    """Khuyến nghị playbook có căn cứ: rule khớp, evidence khớp, lý do, mức phù hợp, bước, rủi ro, phê duyệt.
+    PB-GOV-01: nội dung lấy từ phiên bản đang ENABLED trong registry; playbook bị vô hiệu hóa thì không đề xuất."""
     if playbook_res is None:
         return {"status": "NOT_RUN"}
     cls = (hybrid_res.classification if hybrid_res else {}) or {}
     waf_id = getattr(playbook_res, "waf_playbook_id", "") or ""
+    if detection is not None:
+        waf_id = detection.playbook_id
+    governance = governance or {"status": "NONE"}
+    gov_public = {k: v for k, v in governance.items() if k != "spec"}
+    if waf_id and governance.get("status") not in ("ENABLED", "UNGOVERNED", "NONE"):
+        return {
+            "status": "PLAYBOOK_DISABLED",
+            "playbook_id": waf_id,
+            "engine_playbook_id": getattr(playbook_res, "playbook_id", ""),
+            "reason_for_selection": f"Playbook {waf_id} matched but is {governance.get('status')} in the registry: "
+                                    f"{governance.get('reason') or 'no enabled version'}. Its steps and actions are not proposed.",
+            "recommended_steps": [],
+            "recommended_actions": [],
+            "governance": gov_public,
+            "requires_human_approval": True,
+            "execution_mode": "ADVISORY_ONLY",
+        }
     spec: Dict[str, Any] = {}
-    if waf_id:
+    if waf_id and governance.get("status") == "ENABLED":
+        spec = governance.get("spec") or {}
+    elif waf_id:
         try:
             from .playbook_engine import get_waf_playbook_yaml
             spec = get_waf_playbook_yaml(waf_id) or {}
@@ -812,7 +873,10 @@ def build_playbook_recommendation(alert_obj: NormalizedAlert, playbook_res: Any,
         e["evidence_id"] for e in hybrid_evidence
         if waf_id and (waf_id in e.get("entities", {}).get("waf_playbook", []) or e.get("origin") == "alert_log")
     ]
-    if not waf_id or cls.get("attack_type") in (None, "unknown"):
+    if detection is not None:
+        status = "MATCHED"
+        reason = f"Lab detection contract: {detection.reason}"
+    elif not waf_id or cls.get("attack_type") in (None, "unknown"):
         status = "INSUFFICIENT_EVIDENCE"
         reason = "Không có tín hiệu phân loại đủ mạnh để khớp WAF playbook; dùng playbook tổng quát, cần analyst đánh giá."
     else:
@@ -843,4 +907,6 @@ def build_playbook_recommendation(alert_obj: NormalizedAlert, playbook_res: Any,
         "conflicts": hybrid_res.conflicts if hybrid_res else [],
         "requires_human_approval": True,
         "execution_mode": "ADVISORY_ONLY",
+        "governance": gov_public,
+        "detection": detection.to_dict() if detection is not None else None,
     }

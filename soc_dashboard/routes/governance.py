@@ -46,7 +46,7 @@ async def api_list_governance_playbooks(request: Request) -> JSONResponse:
         items = PlaybookGovernanceService.list_all_playbooks(db)
         return JSONResponse(
             {"playbooks": items, "total": len(items)},
-            headers={"Cache-Control": "private, max-age=60"},
+            headers={"Cache-Control": "no-store"},  # PB-GOV-01: a decision must be visible at once
         )
 
 

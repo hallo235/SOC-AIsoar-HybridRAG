@@ -200,6 +200,17 @@ async def api_list_users(request: Request) -> JSONResponse:
         return JSONResponse({"users": [u.to_dict(include_roles=True) for u in users]})
 
 
+def _require_known_roles(db, roles: Any) -> list:
+    """Role names must exist and be active; unknown names were silently dropped before (user left without a role)."""
+    if not isinstance(roles, list) or not roles or not all(isinstance(r, str) and r for r in roles):
+        raise HTTPException(status_code=400, detail="Field 'roles' must be a non-empty list of role names.")
+    known = {r.name for r in db.query(Role).filter(Role.is_active.is_(True)).all()}
+    unknown = sorted(set(roles) - known)
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown role(s): {', '.join(unknown)}")
+    return list(dict.fromkeys(roles))
+
+
 async def api_create_user(request: Request) -> JSONResponse:
     """POST /api/v1/iam/users — Tạo người dùng mới (cần user.create)."""
     actor, _, _ = require_auth(request)
@@ -214,6 +225,7 @@ async def api_create_user(request: Request) -> JSONResponse:
     must_change = bool(data.get("must_change_password", False))
 
     with get_iam_db() as db:
+        roles = _require_known_roles(db, roles)
         ok, err, new_user = RBACService.create_user(
             db,
             username=username,
@@ -227,6 +239,8 @@ async def api_create_user(request: Request) -> JSONResponse:
         if not ok or not new_user:
             raise HTTPException(status_code=400, detail=err or "Tạo người dùng thất bại.")
 
+        db.flush()
+        db.refresh(new_user)  # load the role links just written, so the response shows the assigned role
         return JSONResponse({"status": "success", "user": new_user.to_dict(include_roles=True)}, status_code=201)
 
 
@@ -237,7 +251,12 @@ async def api_update_user(request: Request) -> JSONResponse:
     user_id = request.path_params.get("user_id", "")
     data = await _read_json(request)
 
+    if user_id == actor.id and data.get("status") not in (None, "ACTIVE"):
+        raise HTTPException(status_code=400, detail="Không thể tự vô hiệu hóa tài khoản của chính mình.")
     with get_iam_db() as db:
+        if "roles" in data:
+            require_permission(request, "role.assign")
+            data["roles"] = _require_known_roles(db, data["roles"])
         ok, err, updated_user = RBACService.update_user(
             db,
             user_id=user_id,
@@ -250,16 +269,41 @@ async def api_update_user(request: Request) -> JSONResponse:
         if not ok or not updated_user:
             raise HTTPException(status_code=400, detail=err or "Cập nhật người dùng thất bại.")
 
-        # Nếu có cập nhật vai trò
-        if "roles" in data and isinstance(data["roles"], list):
-            require_permission(request, "role.assign")
+        # Nếu có cập nhật vai trò (chỉ khi thực sự thay đổi: gửi lại cùng vai trò không bị coi là "tự gán")
+        if "roles" in data and set(data["roles"]) != {r.name for r in updated_user.roles}:
             ok_roles, err_roles = RBACService.assign_roles_to_user(
                 db, user_id=user_id, role_names=data["roles"], actor_user_id=actor.id
             )
             if not ok_roles:
                 raise HTTPException(status_code=400, detail=err_roles)
 
+        # IAM-DEL-01: admin đặt lại mật khẩu (chính sách độ phức tạp, thu hồi mọi phiên của tài khoản đó)
+        if data.get("password"):
+            if user_id == actor.id:
+                raise HTTPException(status_code=400, detail="Use /api/v1/auth/change-password for your own password.")
+            ok_pw, err_pw = RBACService.admin_reset_password(
+                db, user_id=user_id, new_password=str(data["password"]), actor_user_id=actor.id,
+                must_change_password=bool(data.get("must_change_password", False)),
+            )
+            if not ok_pw:
+                raise HTTPException(status_code=400, detail=err_pw)
+        db.flush()
+        db.refresh(updated_user)
+
         return JSONResponse({"status": "success", "user": updated_user.to_dict(include_roles=True)})
+
+
+async def api_delete_user(request: Request) -> JSONResponse:
+    """DELETE /api/v1/iam/users/{user_id} — Xóa tài khoản (cần user.delete). Tài khoản đã có lịch sử thao tác được
+    giữ lại ở trạng thái RETIRED (vô hiệu hóa, không vai trò, không phiên) để không phá audit / bằng chứng Four-Eyes."""
+    actor, _, _ = require_auth(request)
+    require_permission(request, "user.delete")
+    user_id = request.path_params.get("user_id", "")
+    with get_iam_db() as db:
+        ok, err, result = RBACService.delete_user(db, user_id=user_id, actor_user_id=actor.id)
+        if not ok:
+            raise HTTPException(status_code=404 if err == "Người dùng không tồn tại." else 400, detail=err)
+    return JSONResponse({"status": "success", **result})
 
 
 async def api_unlock_user(request: Request) -> JSONResponse:
@@ -358,7 +402,8 @@ async def api_list_audit_logs(request: Request) -> JSONResponse:
                 "timestamp": l.timestamp.isoformat() if l.timestamp else None,
                 "metadata": json.loads(l.sanitized_metadata) if l.sanitized_metadata else {},
             })
-        return JSONResponse({"audit_logs": items, "total": len(items)})
+        # "total" stays the page size (existing clients); "total_records" is the real count of audit entries.
+        return JSONResponse({"audit_logs": items, "total": len(items), "total_records": db.query(IAMAuditLog).count()})
 
 
 # -------------------------------------------------------------------
@@ -438,6 +483,7 @@ iam_routes = [
     Route("/api/v1/iam/users", api_list_users, methods=["GET"]),
     Route("/api/v1/iam/users", api_create_user, methods=["POST"]),
     Route("/api/v1/iam/users/{user_id:str}", api_update_user, methods=["PUT", "PATCH"]),
+    Route("/api/v1/iam/users/{user_id:str}", api_delete_user, methods=["DELETE"]),
     Route("/api/v1/iam/users/{user_id:str}/unlock", api_unlock_user, methods=["POST"]),
     Route("/api/v1/iam/roles", api_list_roles, methods=["GET"]),
     Route("/api/v1/iam/roles", api_create_role, methods=["POST"]),

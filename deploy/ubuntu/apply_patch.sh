@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# deploy/ubuntu/apply_patch.sh — apply a CODE-ONLY patch (soar/ + soc_dashboard/) built by scripts/release/build_patch.py
+# deploy/ubuntu/apply_patch.sh — apply a CODE-ONLY patch (soar/ + soc_dashboard/ + playbooks/) built by scripts/release/build_patch.py
 #
 #   sudo bash /opt/soc-aisoar/deploy/ubuntu/apply_patch.sh /tmp/soar-patch-<sha12>.tar.gz
 #
@@ -27,7 +27,7 @@ tar xzf "${TARBALL}" -C "${STAGE_ROOT}"
 STAGE=$(find "${STAGE_ROOT}" -mindepth 1 -maxdepth 1 -type d -name 'soar-patch-*' | head -1)
 [ -n "${STAGE}" ] && [ -f "${STAGE}/PATCH.json" ] || { echo "not a code-only patch archive"; exit 1; }
 for entry in "${STAGE}"/*; do
-    case "$(basename "${entry}")" in soar|soc_dashboard|PATCH.json) ;; *) echo "unexpected entry in patch: ${entry}"; exit 1;; esac
+    case "$(basename "${entry}")" in soar|soc_dashboard|playbooks|PATCH.json) ;; *) echo "unexpected entry in patch: ${entry}"; exit 1;; esac
 done
 manifest() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "${STAGE}/PATCH.json" "$1"; }
 P_COMMIT=$(manifest commit); P_HEAD=$(manifest alembic_head); P_REQ=$(manifest requirements_sha256)
@@ -54,19 +54,21 @@ sudo -u "${SOC_USER}" env PYTHONPATH="${STAGE}:${APP_DIR}" "${APP_DIR}/.venv/bin
 echo "[5/7] backup current code"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 BACKUP="/opt/soc-aisoar-code-prepatch-${TS}.tgz"
-tar czf "${BACKUP}" -C "${APP_DIR}" soar soc_dashboard $( [ -f "${APP_DIR}/PATCH.json" ] && echo PATCH.json )
+tar czf "${BACKUP}" -C "${APP_DIR}" soar soc_dashboard $( [ -d "${APP_DIR}/playbooks" ] && echo playbooks ) $( [ -f "${APP_DIR}/PATCH.json" ] && echo PATCH.json )
 echo "backup: ${BACKUP}"
 
 rollback() {
     echo "ROLLING BACK to ${BACKUP}"
     tar xzf "${BACKUP}" -C "${APP_DIR}"
     chown -R "${SOC_USER}:${SOC_GROUP}" "${APP_DIR}/soar" "${APP_DIR}/soc_dashboard"
+    [ -d "${APP_DIR}/playbooks" ] && chown -R "${SOC_USER}:${SOC_GROUP}" "${APP_DIR}/playbooks"
     systemctl restart soar-api soar-worker
 }
 
 echo "[6/7] install code + restart"
 cp -a "${STAGE}/soar/." "${APP_DIR}/soar/"
 cp -a "${STAGE}/soc_dashboard/." "${APP_DIR}/soc_dashboard/"
+if [ -d "${STAGE}/playbooks" ]; then mkdir -p "${APP_DIR}/playbooks"; cp -a "${STAGE}/playbooks/." "${APP_DIR}/playbooks/"; chown -R "${SOC_USER}:${SOC_GROUP}" "${APP_DIR}/playbooks"; fi
 cp "${STAGE}/PATCH.json" "${APP_DIR}/PATCH.json"
 chown -R "${SOC_USER}:${SOC_GROUP}" "${APP_DIR}/soar" "${APP_DIR}/soc_dashboard" "${APP_DIR}/PATCH.json"
 find "${APP_DIR}/soar" "${APP_DIR}/soc_dashboard" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true

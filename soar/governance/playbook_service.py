@@ -25,6 +25,12 @@ from soar.iam.models import (
 logger = logging.getLogger("soar.governance.playbook")
 
 
+def _invalidate_registry_cache() -> None:
+    """PB-GOV-01: the pipeline reads the registry through a short cache; a decision takes effect at once."""
+    from soar.governance.playbook_registry import invalidate_cache
+    invalidate_cache()
+
+
 class PlaybookGovernanceService:
     """Quản lý vòng đời và kiểm soát thay đổi Playbook."""
 
@@ -148,23 +154,28 @@ class PlaybookGovernanceService:
         if not pb_ver:
             return False, f"Không tìm thấy phiên bản Playbook '{playbook_id}:{version}'.", None
 
-        # Cập nhật trạng thái test
-        pb_ver.test_status = "TEST_PASSED"
+        # PB-GOV-01: a real test (structure, identity, steps, advisory-only) instead of an unconditional TEST_PASSED.
+        from soar.governance.playbook_registry import validate_playbook_yaml
+        ok, errors, _ = validate_playbook_yaml(pb_ver.content_yaml, expected_id=playbook_id)
+        pb_ver.test_status = "TEST_PASSED" if ok else "TEST_FAILED"
         defn = db.query(PlaybookDefinition).filter(PlaybookDefinition.playbook_id == playbook_id).first()
-        if defn:
-            defn.status = "TEST_PASSED"
+        if defn and defn.status not in ("ENABLED",):
+            defn.status = "TEST_PASSED" if ok else "DRAFT"
 
         db.flush()
 
         IAMAuditLogger.log(
             db,
-            action="PLAYBOOK_TEST_PASSED",
+            action="PLAYBOOK_TEST_PASSED" if ok else "PLAYBOOK_TEST_FAILED",
             resource_type="soar_playbook",
-            result="SUCCESS",
+            result="SUCCESS" if ok else "FAILURE",
             actor_user_id=actor_id,
             resource_id=f"{playbook_id}:{version}",
-            metadata={"playbook_id": playbook_id, "version": version, "test_status": "TEST_PASSED"},
+            metadata={"playbook_id": playbook_id, "version": version, "test_status": pb_ver.test_status,
+                      "errors": errors},
         )
+        if not ok:
+            return False, "Kiểm thử thất bại: " + "; ".join(errors), pb_ver
         return True, None, pb_ver
 
     @classmethod
@@ -210,6 +221,7 @@ class PlaybookGovernanceService:
             resource_id=f"{playbook_id}:{version}",
             metadata={"playbook_id": playbook_id, "version": version, "content_hash": pb_ver.content_hash},
         )
+        _invalidate_registry_cache()
         return True, None, pb_ver
 
     @classmethod
@@ -281,6 +293,7 @@ class PlaybookGovernanceService:
             resource_id=f"{playbook_id}:{version}",
             metadata={"playbook_id": playbook_id, "version": version, "reason": reason},
         )
+        _invalidate_registry_cache()
         return True, None, new_act
 
     @classmethod
@@ -318,6 +331,7 @@ class PlaybookGovernanceService:
             resource_id=playbook_id,
             metadata={"playbook_id": playbook_id, "reason": reason},
         )
+        _invalidate_registry_cache()
         return True, None
 
     @classmethod

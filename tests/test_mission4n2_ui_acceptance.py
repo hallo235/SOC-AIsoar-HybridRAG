@@ -22,7 +22,8 @@ STYLES_CSS = WEB_DIR / "styles.css"
 @pytest.fixture(scope="module")
 def html_content():
     assert SOC1_HTML.exists(), "soc1.html missing!"
-    return SOC1_HTML.read_text(encoding="utf-8")
+    from console_source import console_source  # MAINT-01: markup + css + js
+    return console_source()
 
 
 @pytest.fixture(scope="module")

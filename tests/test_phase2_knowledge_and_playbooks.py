@@ -250,7 +250,7 @@ def client():
     test_store = RecommendationStore(db_path=":memory:")
     service.orchestrator.recommendation_store = test_store
     c = TestClient(app)
-    login_client(c, "soc_l2")  # strict IAM (production mode): the API needs a session
+    login_client(c, "admin")  # simulation needs telemetry.replay (RBAC-LP-01): administration, not analysts
     yield c
     service.orchestrator.recommendation_store = orig_store
 
@@ -303,7 +303,7 @@ def test_api_approval_decision_does_not_execute_or_resolve_incident(client):
     assert rec_res.status_code == 200
     updated_rec = rec_res.json()
     assert updated_rec["status"] == "IN_REVIEW"
-    assert updated_rec["analyst_review"]["reviewed_by"] == "soc_l2"  # F-04: authenticated identity, not the body value
+    assert updated_rec["analyst_review"]["reviewed_by"] == "admin"  # F-04: authenticated identity, not the body value
     assert updated_rec["analyst_review"]["approval"]["executed"] is False
     assert updated_rec["analyst_review"]["case_file"]["status"] == "IN_PROGRESS"
     assert all(

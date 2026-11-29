@@ -1,4 +1,4 @@
-"""Code-only patch builder (scripts/release/build_patch.py): archive holds only soar/, soc_dashboard/, PATCH.json."""
+"""Code-only patch builder (scripts/release/build_patch.py): archive holds only soar/, soc_dashboard/, playbooks/, PATCH.json."""
 import importlib.util
 import json
 import shutil
@@ -32,7 +32,7 @@ def test_patch_contains_only_code_and_manifest(tmp_path):
         manifest = json.load(t.extractfile(next(n for n in t.getnames() if n.endswith("/PATCH.json"))))
         scripts = [n for n in t.getnames() if n.endswith((".py", ".html"))]
         assert all(b"\r" not in t.extractfile(n).read() for n in scripts[:200])
-    assert tops == {"soar", "soc_dashboard", "PATCH.json"}
+    assert tops == {"soar", "soc_dashboard", "playbooks", "PATCH.json"}  # playbooks/: runtime data (LAB-01)
     assert manifest["kind"] == "code-only-patch" and len(manifest["requirements_sha256"]) == 64
     assert manifest["alembic_head"]
     sha_line = (tmp_path / (archives[0].name + ".sha256")).read_bytes()

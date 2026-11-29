@@ -28,7 +28,9 @@ from soar.recommendation.store import RecommendationStore
 from soc_dashboard.server import app, service
 
 ROOT = Path(__file__).resolve().parent.parent
-SOC1 = (ROOT / "soc_dashboard" / "web" / "soc1.html").read_text(encoding="utf-8")
+from console_source import console_source  # MAINT-01: markup + css + js
+
+SOC1 = console_source()
 HANDLER_RE = re.compile(r'on(?:click|change|input|submit|keyup|keydown)="[^"]*\$\{[^"]*"')
 
 

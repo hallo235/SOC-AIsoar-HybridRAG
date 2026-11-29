@@ -3,7 +3,7 @@ Build a CODE-ONLY patch (business logic + console) from ONE git commit — never
 
     python scripts/release/build_patch.py <commit-sha> [--out DIR]
 
-The archive contains only `soar/` and `soc_dashboard/` plus PATCH.json (commit, alembic head, requirements.txt sha256).
+The archive contains only `soar/`, `soc_dashboard/` and `playbooks/` (runtime playbook data) plus PATCH.json (commit, alembic head, requirements.txt sha256).
 `deploy/ubuntu/apply_patch.sh` refuses it on a host whose database head or requirements differ: schema and dependency
 changes need the full release path (build_release.py + deploy.sh). Connection settings (.env, TLS, nginx, systemd,
 Tailscale) are never part of a patch. Same byte-exact LF archiving and CR gate as build_release.py.
@@ -26,7 +26,7 @@ from typing import List
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_release as br  # noqa: E402  (same directory)
 
-PATCH_PATHS = ("soar", "soc_dashboard")
+PATCH_PATHS = ("soar", "soc_dashboard", "playbooks")  # playbooks/: runtime data the pipeline reads (LAB-01)
 CHECK_PATHS = PATCH_PATHS + ("migrations", "requirements.txt")
 
 

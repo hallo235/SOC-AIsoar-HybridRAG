@@ -300,14 +300,51 @@ class RecommendationStore:
 
         return self.get_recommendation(rec_id) or rec
 
+    # PERF-01: columns of the list view. The heavy JSON documents (playbook ~100 KB per row: hybrid RAG, analysis,
+    # audit trail, pipeline stages; evidence; knowledge refs) are not decoded — only three small paths are extracted
+    # in SQLite itself. 500 rows went from ~615 ms (51 MB decoded) to the figure in tests/test_perf01_summary_list.py.
+    _SUMMARY_SELECT = (
+        "SELECT recommendation_id, correlation_id, alert_id, fingerprint, source, source_mode, dataset_id, domain, "
+        "attack_type, severity, confidence, risk_score, summary, proposed_actions_json, execution_mode, status, "
+        "analyst_review_json, source_alert_json, created_at, updated_at, "
+        "json_extract(playbook_json, '$.rag_mode') AS rag_mode, json_extract(playbook_json, '$.ai_mode') AS ai_mode, "
+        "json_extract(playbook_json, '$.mitre_techniques') AS mitre_json, "
+        "(evidence_json NOT IN ('[]', '', 'null')) AS has_evidence "
+        "FROM recommendations WHERE 1=1"
+    )
+
+    @staticmethod
+    def _summary_row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
+        source_alert = json.loads(row["source_alert_json"])
+        try:
+            mitre = json.loads(row["mitre_json"]) if row["mitre_json"] else []
+        except (TypeError, ValueError):
+            mitre = []
+        dataset_id = row["dataset_id"] or (source_alert.get("dataset_id") if isinstance(source_alert, dict) else None)
+        return {
+            "recommendation_id": row["recommendation_id"], "correlation_id": row["correlation_id"],
+            "alert_id": row["alert_id"], "fingerprint": row["fingerprint"], "source": row["source"],
+            "source_mode": row["source_mode"], "dataset_id": dataset_id, "domain": row["domain"],
+            "attack_type": row["attack_type"], "severity": row["severity"], "confidence": row["confidence"],
+            "risk_score": row["risk_score"], "summary": row["summary"],
+            "recommended_playbook": {"mitre_techniques": mitre if isinstance(mitre, list) else []},
+            "rag_mode": row["rag_mode"], "ai_mode": row["ai_mode"],
+            "enrichment_status": "ENRICHED" if row["has_evidence"] else "NO_CONTEXT",
+            "proposed_actions": json.loads(row["proposed_actions_json"]),
+            "execution_mode": row["execution_mode"], "status": row["status"],
+            "analyst_review": json.loads(row["analyst_review_json"]), "source_alert": source_alert,
+            "created_at": row["created_at"], "updated_at": row["updated_at"],
+        }
+
     def list_recommendations(
         self,
         limit: int = 100,
         status: Optional[str] = None,
         severity: Optional[str] = None,
         attack_type: Optional[str] = None,
+        summary: bool = False,
     ) -> List[Dict[str, Any]]:
-        query = "SELECT * FROM recommendations WHERE 1=1"
+        query = self._SUMMARY_SELECT if summary else "SELECT * FROM recommendations WHERE 1=1"
         params: List[Any] = []
 
         if status:
@@ -326,7 +363,8 @@ class RecommendationStore:
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(query, params)
-            return [self._row_to_dict(row) for row in cursor.fetchall()]
+            convert = self._summary_row_to_dict if summary else self._row_to_dict
+            return [convert(row) for row in cursor.fetchall()]
 
     def aggregate_metrics(self) -> Dict[str, Any]:
         """

@@ -16,7 +16,7 @@ def _reset_service():
 def test_health_and_graph_status_are_mock_by_default():
     _reset_service()
     with TestClient(__import__("soc_dashboard.server", fromlist=["app"]).app) as client:
-        login_client(client, "soc_l2")
+        login_client(client, "admin")  # dataset/knowledge dry-runs are admin/engineering (RBAC-LP-01)
         health = client.get("/api/health").json()
         graph = client.get("/api/graph/status").json()
 
@@ -43,7 +43,7 @@ def test_mock_demo_and_websocket_history_reconnect():
         "Direction": "%%14593",
     }
     with TestClient(app) as client:
-        login_client(client, "soc_l2")
+        login_client(client, "admin")  # dataset/knowledge dry-runs are admin/engineering (RBAC-LP-01)
         dry_run = client.post("/api/dry-runs", json={"file_name": "demo.json", "content": json.dumps([record])})
         assert dry_run.status_code == 200
         run_id = dry_run.json()["run_id"]
@@ -85,7 +85,7 @@ def test_multipart_upload_custom_mapping_reaches_mock_analysis():
         "direction": "network.direction",
     }
     with TestClient(app) as client:
-        login_client(client, "soc_l2")
+        login_client(client, "admin")  # dataset/knowledge dry-runs are admin/engineering (RBAC-LP-01)
         dry_run = client.post(
             "/api/dry-runs",
             files={
@@ -112,7 +112,7 @@ def test_selected_repository_fixture_completes_mock_graph_context_analysis_and_e
     _reset_service()
     app = __import__("soc_dashboard.server", fromlist=["app"]).app
     with TestClient(app) as client:
-        login_client(client, "soc_l2")
+        login_client(client, "admin")  # dataset/knowledge dry-runs are admin/engineering (RBAC-LP-01)
         dry_run = client.post("/api/dry-runs", json={"source_path": "data/extracted_logs/cmd_lsass_memory_dumpert_syscalls_2020-10-1822561997.json"})
         assert dry_run.status_code == 200
         preview = dry_run.json()
@@ -150,7 +150,7 @@ def test_analysis_failure_is_published_without_exposing_exception_details():
         "SourcePort": "4444",
     }
     with TestClient(app) as client:
-        login_client(client, "soc_l2")
+        login_client(client, "admin")  # dataset/knowledge dry-runs are admin/engineering (RBAC-LP-01)
         dry_run = client.post("/api/dry-runs", json={"file_name": "failure.json", "content": json.dumps([record])}).json()
         with patch("soc_dashboard.core.analyze_mock", side_effect=RuntimeError("private failure detail")):
             response = client.post(f"/api/ingest/{dry_run['run_id']}", json={"confirm_mock_ingestion": True})
@@ -181,7 +181,7 @@ def test_curated_knowledge_dry_run_is_allowlisted_and_does_not_scan_existing_dat
     _reset_service()
     app = __import__("soc_dashboard.server", fromlist=["app"]).app
     with TestClient(app) as client:
-        login_client(client, "soc_l2")
+        login_client(client, "admin")  # dataset/knowledge dry-runs are admin/engineering (RBAC-LP-01)
         catalog = client.get("/api/knowledge/sources")
         rejected = client.post("/api/knowledge/dry-run", json={
             "source_id": "sigma_rules",
@@ -222,7 +222,7 @@ def test_knowledge_dry_run_api_reports_synthetic_kev_scope_without_writes(monkey
     app = __import__("soc_dashboard.server", fromlist=["app"]).app
 
     with TestClient(app) as client:
-        login_client(client, "soc_l2")
+        login_client(client, "admin")  # dataset/knowledge dry-runs are admin/engineering (RBAC-LP-01)
         response = client.post("/api/knowledge/dry-run", json={"source_id": "cisa_kev", "source_path": str(snapshot)})
 
     result = response.json()

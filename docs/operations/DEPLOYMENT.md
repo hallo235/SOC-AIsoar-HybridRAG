@@ -1,79 +1,100 @@
 # DEPLOYMENT — Windows → GitHub → Ubuntu
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-27
-**Production deployment requires explicit approval from the project owner for every run. Agents never deploy.**
-Target: Ubuntu 24.04 host `<soar-tailnet-ip>` (`tag:soar`), `/opt/soc-aisoar`, user `socuser`. Diagnostics: [RUNBOOK.md](RUNBOOK.md).
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-29
+**Every production run needs explicit approval from the project owner. Agents never deploy, SSH or restart services.**
+Host: Ubuntu 22.04.5 (`<soar-tailnet-ip>`, `tag:soar`), `/opt/soc-aisoar`, user `socuser`, PostgreSQL 14, nginx 1.18,
+Python 3.10 (A-02, VERIFIED 2026-11-28). Diagnostics: [RUNBOOK.md](RUNBOOK.md).
 
-## 1. Process and current reality
-| Step | Intended process | Current tooling | Status |
+## 1. Two delivery paths
+| Path | When | Tool | Touches |
 |---|---|---|---|
-| Source | reviewed commit on a branch in the Windows repo | same | branch `feature/wazuh-live-integration` (`274bd76`) not pushed |
-| Transfer | `git push` to GitHub → `git fetch` + checkout of the approved commit on Ubuntu | `deploy_to_vm.bat` (copies with `scp`); GitHub `origin/main` is far behind | NOT VERIFIED; the repo is public — check what you push |
-| Install | `deploy/ubuntu/deploy.sh` (venv, `pip install -r requirements.txt`, `alembic upgrade head`, IAM bootstrap, systemd units, nginx) | same | last run NOT VERIFIED |
-| Rollback | `deploy/ubuntu/rollback.sh` (+ explicit `ROLLBACK_RESTORE_DB=1`, `ROLLBACK_GIT_REF=<ref>`) | same | NOT VERIFIED on the host |
+| **Code-only patch** (normal) | change limited to `soar/` and `soc_dashboard/`, same Alembic head and `requirements.txt` | `scripts/release/build_patch.py <sha>` → `deploy/ubuntu/apply_patch.sh` | code only; backs up, restarts `soar-api` + `soar-worker`, rolls back automatically if liveness fails |
+| **Full release** | schema migration, new dependency, systemd/nginx/wrapper change | `scripts/release/build_release.py <sha>` → `deploy/ubuntu/deploy.sh` | venv, migrations, IAM bootstrap, systemd units, nginx, `/usr/local/bin/soar` |
 
-## 2. Pre-deployment verification (dev host)
-1. `git status -s` — know exactly what is in the commit; uncommitted legacy work is not deployed by `git` transfer.
-2. `python -m pytest -rs -q` and the PostgreSQL suite with `SOAR_EPHEMERAL_PG_URL` (record counts in [../STATE.md](../STATE.md)).
-3. `python scripts/documentation/run_all_checks.py`; `gitleaks git --redact` on the commits to be pushed.
-4. Record the commit SHA; after transfer compare `git rev-parse HEAD` on Ubuntu (artifact integrity).
+Both build from ONE commit (never the working tree) and refuse a tree with CRLF or missing runtime files.
+`deploy_to_vm.bat` (copies the working tree) must not be used.
 
-## 3. Environment (`/opt/soc-aisoar/.env`, `root:socgroup 0640`; names only here)
-Existing: `SESSION_SECRET_KEY`, `IAM_DATABASE_URL` or `POSTGRES_*`, `SOC_IAM_STRICT=true`, `SOC_ALLOW_REMOTE=true`,
-`SOC_COOKIE_SECURE=true`, `SOAR_QUEUE_REQUIRE_DB=1`, Gemini/Neo4j settings.
-Webhook (4N.40): `SOAR_WEBHOOK_TOKEN` = `SOAR_WEBHOOK_SECRET` (random ≥ 32 chars, = Wazuh `api_key`),
-`SOAR_WEBHOOK_REQUIRE_AUTH=true`, `SOAR_WEBHOOK_REQUIRE_TIMESTAMP=true` (needs NTP on both sides). Without a token the
-webhook answers 503 to every proxied request.
-Pull (only after [../integrations/WAZUH.md](../integrations/WAZUH.md) §6 D1–D4): `WAZUH_PULL_ENABLED=true`,
-`WAZUH_INDEXER_URL`, `WAZUH_INDEXER_USERNAME`, `WAZUH_INDEXER_PASSWORD_FILE=/etc/soc-aisoar/wazuh-indexer.password`
-(`root:socgroup 0640`), `WAZUH_INDEXER_CA_CERT=/etc/soc-aisoar/wazuh-indexer-root-ca.pem` (`0644`), optional tuning
-variables (see `.env.example`). Directory `/etc/soc-aisoar` `root:socgroup 0750`.
+## 2. Before building (dev host)
+1. `git status -s` is empty; the commit is pushed to `origin` (public repository: check what you push).
+2. `python -m pytest -rs -q` (hermetic, strict IAM) and, for database changes, the PostgreSQL suite with
+   `SOAR_EPHEMERAL_PG_URL` ([RUNBOOK.md](RUNBOOK.md) §2). Record the counts in [../STATE.md](../STATE.md).
+3. `python scripts/documentation/run_all_checks.py`; `gitleaks git --redact` on the pushed range.
 
-## 4. Dependencies and network
-`requirements.txt` (no new runtime dependency in 4N.40; `cryptography` only in `requirements-dev.txt`). Outbound:
-`tag:soar → <wazuh-tailnet-fqdn>:9200` (Tailscale), Gemini and Neo4j Aura (internet). Inbound: `tailscale0` and LAN →
-Nginx 443/80 only. If `ufw` is active: `sudo ufw allow in on tailscale0 to any port 443 proto tcp`. Do not open 8443,
-8765 or 5432. Nginx config `deploy/ubuntu/nginx-soar.conf` (webhook location 256 KiB, `X-Forwarded-For $remote_addr`);
-its TLS certificate must have a SAN matching the name Wazuh uses (Let's Encrypt cannot issue for tailnet IPs — use
-`tailscale cert` or a lab CA) and must exist before `deploy.sh` runs (preflight aborts otherwise).
+## 3. Code-only patch **[APPROVAL]**
+```bash
+python scripts/release/build_patch.py <sha> --out D:/soar-release        # dev host: soar-patch-<sha12>.tar.gz + .sha256
+# copy the archive and deploy/ubuntu/apply_patch.sh to the host (/tmp), then on the host:
+sudo bash /tmp/apply_patch.sh /tmp/soar-patch-<sha12>.tar.gz              # --check first for a dry run
+```
+The patch carries `soar/`, `soc_dashboard/` and `playbooks/` (runtime playbook data, ADR-42). The script refuses a patch whose Alembic head or `requirements.txt` hash differs from the host, never touches `.env`,
+TLS, nginx, systemd, `.venv`, the database or Tailscale, and restores the previous code if `/api/v1/system/liveness`
+does not answer. Browsers need Ctrl+F5 after a console change.
+One-time after the first patch that ships the operator CLI (the wrapper is not part of a code-only patch):
+`sudo install -m 0755 /opt/soc-aisoar/deploy/ubuntu/soar-cli.sh /usr/local/bin/soar` (from a full checkout) — see
+[RUNBOOK.md](RUNBOOK.md) §1a.
 
-## 5. Database migrations
-Code head `d3f5a7b9c1e2` (uncommitted, ADR-34). Live `soar_db` was last seen at `f4a91b2c3d4e`, so `alembic upgrade head`
-also applies `a7c3e5d9b1f2` (Four-Eyes CHECK — **fails if existing approvals violate it**; check first), `b8d4f6a0c2e3`
-(append-only audit triggers), `c9e2a4f6b8d1` (new table only) and `d3f5a7b9c1e2` (`soar_ai_usage`, new table only).
-Always back up first (`deploy/scripts/backup_postgres.sh`). All four were verified on an isolated PostgreSQL 18, never on
-the live DB.
+## 4. Full release **[APPROVAL]**
+### 4.1 Environment (`/opt/soc-aisoar/.env`, `root:socgroup 0640`; names only)
+`SESSION_SECRET_KEY`, `IAM_DATABASE_URL` or `POSTGRES_*`, `SOC_IAM_STRICT=true`, `SOC_ALLOW_REMOTE=true`,
+`SOC_COOKIE_SECURE=true`, `SOAR_QUEUE_REQUIRE_DB=1`, Gemini/Neo4j settings; webhook: `SOAR_WEBHOOK_TOKEN` =
+`SOAR_WEBHOOK_SECRET` (≥ 32 random chars, = Wazuh `api_key`), `SOAR_WEBHOOK_REQUIRE_AUTH=true`,
+`SOAR_WEBHOOK_REQUIRE_TIMESTAMP=true`, `SOAR_WEBHOOK_HMAC_V2_REQUIRED` (`true` once the Wazuh side runs the updated
+sender), `SOAR_WEBHOOK_RATE_LIMIT` (default 120/min per client). Optional
+`SOAR_INTERNAL_CIDRS` (comma-separated internal ranges of the lab/production network; never in git): sources inside them
+are investigated instead of blocked for the non-S6 lab rules (ADR-42). Indexer pull only after
+[../integrations/WAZUH.md](../integrations/WAZUH.md) §6: `WAZUH_PULL_ENABLED`, `WAZUH_INDEXER_URL`,
+`WAZUH_INDEXER_USERNAME`, `WAZUH_INDEXER_PASSWORD_FILE`, `WAZUH_INDEXER_CA_CERT` (files in `/etc/soc-aisoar`,
+`root:socgroup 0750`).
 
-## 6. Install, restart, health checks **[APPROVAL]**
+### 4.2 Network
+Inbound: `tailscale0` and LAN → nginx 443/80 only (never 8443, 8765, 5432). Outbound: `tag:soar →
+<wazuh-tailnet-fqdn>:9200`, Gemini and Neo4j Aura. The nginx certificate needs a SAN matching the name Wazuh uses
+(`tailscale cert` or a lab CA) and must exist before `deploy.sh` runs.
+
+### 4.3 Read-only preflight
+```bash
+cd /opt/soc-aisoar && sudo -u socuser git rev-parse HEAD && soar services        # or systemctl status soar-api soar-worker nginx
+sudo -u socuser bash -c 'set -a; . /opt/soc-aisoar/.env; set +a; cd /opt/soc-aisoar; .venv/bin/alembic current'
+df -h /opt/soc-aisoar /var/lib/postgresql; pg_dump --version                       # client major >= server major
+```
+```sql
+SELECT version_num FROM alembic_version;                              -- the head the release expects as its base
+SELECT count(*) FROM soar_approvals WHERE requested_by IS NOT NULL AND requested_by = decided_by;   -- MUST be 0
+SELECT status, count(*) FROM soar_ingest_queue GROUP BY status;       -- note in-flight rows
+```
+Stop if any value differs from what the release notes expect; never edit violating rows.
+
+### 4.4 Backup with a restore test
 ```bash
 sudo -u socuser bash -c 'set -a; . /opt/soc-aisoar/.env; set +a; /opt/soc-aisoar/deploy/scripts/backup_postgres.sh'
+sudo -u socuser bash -c 'set -a; . /opt/soc-aisoar/.env; set +a; /opt/soc-aisoar/deploy/scripts/restore_postgres.sh /opt/soc-aisoar/backups/<file>.sql.gz soar_restore_check_<ts>'   # scratch DB, never the primary
 sudo cp -p /opt/soc-aisoar/.env /opt/soc-aisoar/.env.bak.$(date -u +%Y%m%dT%H%M%SZ)
-cd /opt/soc-aisoar && sudo -u socuser git fetch origin && sudo -u socuser git checkout <approved-sha>
-sudoedit /opt/soc-aisoar/.env                       # webhook token/secret; pull settings only when unblocked
-sudo -u socuser bash -c 'set -a; . /opt/soc-aisoar/.env; set +a; cd /opt/soc-aisoar; .venv/bin/pip install -r requirements.txt; .venv/bin/alembic upgrade head'
-sudo cp deploy/ubuntu/nginx-soar.conf /etc/nginx/sites-available/soar.conf && sudo nginx -t
-sudo cp deploy/ubuntu/soar-api.service deploy/ubuntu/soar-worker.service deploy/ubuntu/soar-wazuh-pull.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl restart soar-api soar-worker && sudo systemctl reload nginx
+sudo -u socuser git -C /opt/soc-aisoar rev-parse HEAD > /tmp/soar_previous_sha
 ```
-Then run the read-only checks in [RUNBOOK.md](RUNBOOK.md) §3. Enable `soar-wazuh-pull` only after
-`python -m soar.wazuh_indexer.health` reports `integration_verified: true`. `deploy/ubuntu/deploy.sh` performs the
-same install steps with preflight checks (required env vars, TLS files, `SOC_IAM_STRICT`).
 
-## 7. Rollback **[APPROVAL]**
+### 4.5 Install the exact commit
 ```bash
-sudo systemctl disable --now soar-wazuh-pull                     # pull off; push unaffected
-cd /opt/soc-aisoar && sudo -u socuser git checkout <previous-sha>
-sudo cp deploy/ubuntu/soar-api.service /etc/systemd/system/ && sudo cp deploy/ubuntu/nginx-soar.conf /etc/nginx/sites-available/soar.conf
-sudo systemctl daemon-reload && sudo nginx -t && sudo systemctl restart soar-api soar-worker && sudo systemctl reload nginx
-sudo -u socuser bash -c 'set -a; . /opt/soc-aisoar/.env; set +a; cd /opt/soc-aisoar; .venv/bin/alembic downgrade b8d4f6a0c2e3'   # optional: drops only the checkpoint table
-sudo cp -p /opt/soc-aisoar/.env.bak.<timestamp> /opt/soc-aisoar/.env
+cd /opt/soc-aisoar && sudo -u socuser git fetch origin && sudo -u socuser git checkout --detach <sha>
+sudo systemctl stop soar-worker                                       # no new leases during the migration
+sudo bash deploy/ubuntu/deploy.sh                                     # venv, alembic upgrade head, IAM bootstrap, units, nginx, soar CLI
 ```
-Restoring the database (`deploy/ubuntu/rollback.sh` with `ROLLBACK_RESTORE_DB=1`) loses data written after the backup.
-Rolling code back to before 4N.40 reopens the anonymous-webhook hole if `SOAR_WEBHOOK_TOKEN` is empty — keep the token.
+`deploy.sh` checks required variables, TLS files and `SOC_IAM_STRICT`, then waits up to 90 s for liveness and
+readiness. `soar-wazuh-pull` stays disabled until `python -m soar.wazuh_indexer.health` reports
+`integration_verified: true`.
 
-## Release archive from a commit (2026-11-28, `scripts/release/build_release.py`)
-`python scripts/release/build_release.py <sha> --out dist/` extracts `git archive <sha>` into a temp directory and writes
-`dist/soc-aisoar-<sha12>.tar.gz` + `.sha256` (with `VERSION.json` inside) **only if** every gate passes: required runtime
-files present, exactly one Alembic head, `soc_dashboard.server` / `soar.worker` / `soar.wazuh_indexer.puller` import in a
-clean interpreter without `.env`. Status: **BLOCKED until A-01** — on the current HEAD the gate fails and lists the
-untracked runtime files (`tests/test_release_builder.py`). Do not use `deploy_to_vm.bat` (it packs the working tree).
+### 4.6 After the install (read-only)
+`soar health` (or `curl -fsS http://127.0.0.1:8765/api/v1/system/readiness`), `soar services`, `soar logs worker -n 50`;
+in SQL: `alembic_version` = code head (`d3f5a7b9c1e2`), `ck_soar_approvals_four_eyes` validated, 4 audit triggers
+(`trg_%audit_logs_no_%`), no growth of `DEAD_LETTER`. On start the API synchronises the IAM role catalog (system roles
+exactly, ADR-38) and imports the repository playbooks into the registry (ADR-40).
+
+## 5. Rollback **[APPROVAL]**
+| Situation | Action |
+|---|---|
+| Code-only patch fails | `apply_patch.sh` restores the backup it took; manual: `sudo bash <patch dir>/rollback.sh` |
+| Full release: migration failed | single transaction rolled back; `git checkout $(cat /tmp/soar_previous_sha)`, restart services |
+| Code fails, DB migrated, data fine | check out the previous commit, restart, keep the DB; watch `journalctl` for trigger/constraint errors |
+| DB must return to the pre-deploy state | do **not** restore a `--clean` dump over a migrated DB; restore into a new database (`restore_postgres.sh <backup> soar_db_rollback_<ts>`), verify, then switch `POSTGRES_DB` in `.env` (owner) and restart — data written after the backup is lost |
+
+`deploy/ubuntu/rollback.sh` (`ROLLBACK_GIT_REF=<ref>`, optional `ROLLBACK_RESTORE_DB=1`) restores over the primary
+database: use it only with a backup taken after the migration. Keep `SOAR_WEBHOOK_TOKEN` set when rolling code back.

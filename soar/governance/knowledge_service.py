@@ -22,6 +22,7 @@ from soar.iam.audit_logger import IAMAuditLogger
 from soar.iam.models import KnowledgeRelease, KnowledgeSource, utc_now
 
 logger = logging.getLogger("soar.governance.knowledge")
+MAX_RELEASE_RECORDS = 5000
 
 
 def _is_non_public_ip(ip: "ipaddress._BaseAddress") -> bool:
@@ -203,9 +204,16 @@ class KnowledgeGovernanceService:
         if existing_release and existing_release.status == "RELEASED":
             return False, f"Phiên bản tri thức '{version}' đã được phát hành và không thể ghi đè.", None
 
+        # KB-GOV-01: every record is kept (it used to keep 5 samples and drop the rest) so a release is usable data:
+        # RELEASED releases are indexed by the Hybrid RAG lexical retriever (soar/hybrid_rag.py).
+        if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
+            return False, "records phải là danh sách các object JSON.", None
+        if len(records) > MAX_RELEASE_RECORDS:
+            return False, f"Tối đa {MAX_RELEASE_RECORDS} bản ghi cho mỗi phiên bản tri thức.", None
         c_hash = cls.compute_manifest_hash(records)
         manifest = {
             "record_count": len(records),
+            "records": records,
             "sample_records": records[:5] if records else [],
             "source_type": source.source_type,
             "generated_at": utc_now().isoformat(),

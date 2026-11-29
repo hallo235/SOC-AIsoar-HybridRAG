@@ -46,7 +46,7 @@ rules + Hybrid RAG + Gemini → recommendation/case/approval → SOC console. De
 | AI analyst | `soar/ai_analyst.py`, `soar/model_router.py`, `soar/gemini_models.py` |
 | IAM / approvals | `soar/iam/`, `soc_dashboard/iam_guard.py`, `soar/approval_store.py` |
 | Persistence | `soar/persistence/models.py`, `migrations/versions/` |
-| CLI | `soar/cli.py` (`python -m soar …`, `soar.bat`) |
+| CLI | `soar/cli.py`, `soar/cli_console.py`, `soar/cli_ubuntu.py` (`python -m soar …`, `soar.bat`; `/usr/local/bin/soar` on Ubuntu) |
 
 ## 7. Technology stack
 Python 3.13 · Starlette + Uvicorn · SQLAlchemy 2 + Alembic + psycopg 3 · PostgreSQL 16 (Ubuntu) / 18 (local isolated
@@ -65,5 +65,6 @@ console · Nginx + systemd on Ubuntu 24.04 · Tailscale between SOAR and the Waz
 **SKG/OSG** — Security Knowledge Graph (curated, read-only) / Operational Security Graph (built from alerts) in Neo4j.
 **Four-Eyes** — approver must differ from requester. **AI_DEGRADED** — Gemini unavailable, deterministic triage used.
 **Fencing token** — monotonically increasing lease counter that rejects stale workers. **DLQ** — dead-letter queue.
-**Provenance tiers** — see [security/SECURITY.md](security/SECURITY.md). Full historical glossary:
-`docs/archive/glossary/`.
+**Provenance tiers** — see [security/SECURITY.md](security/SECURITY.md).
+**Playbook registry** — governed playbook versions the pipeline uses (ENABLED / DISABLED / DRAFT; ADR-40).
+**Least privilege** — each role holds exactly the permissions its screens use (ADR-38).
