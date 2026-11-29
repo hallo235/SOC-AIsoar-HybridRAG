@@ -38,7 +38,8 @@ MIN_REASON_CHARS = 10
 # capability -> (lệnh active-response theo OS). Các script "soar-*" là custom, phải được triển khai + kiểm thử trước khi bật.
 AR_COMMANDS = {
     "block_ip": {"linux": "firewall-drop", "windows": "netsh"},
-    "unblock_ip": {"linux": "firewall-drop", "windows": "netsh"},
+    # EDR-AR-01: no "unblock_ip" mapping. The Wazuh API has no delete command; a block is removed by the active-response
+    # <timeout> configured on the manager (lab: 900 s). Early unblock is a manual action on the agent.
     "isolate_endpoint": {"linux": "soar-isolate", "windows": "soar-isolate"},
     "release_isolation": {"linux": "soar-release", "windows": "soar-release"},
     "kill_process": {"linux": "soar-kill-process", "windows": "soar-kill-process"},
@@ -56,7 +57,8 @@ class ResponseState(str, enum.Enum):
     REJECTED = "REJECTED"
     EXPIRED = "EXPIRED"
     DRY_RUN_NOT_EXECUTED = "DRY_RUN_NOT_EXECUTED"
-    SUCCEEDED = "SUCCEEDED"
+    SUCCEEDED = "SUCCEEDED"  # legacy name; live execution now ends in SUBMITTED until an observed effect is verified
+    SUBMITTED = "SUBMITTED"  # EDR-AR-01: manager accepted the command (error:0), NOT proof that the agent applied it
     PARTIAL = "PARTIAL"
     FAILED = "FAILED"
     TIMED_OUT = "TIMED_OUT"
@@ -111,6 +113,10 @@ class ResponseGateway:
         self.live_enabled = env_live if live_enabled is None else bool(live_enabled)
         self.clock = clock
         self.ar_timeout_s = ar_timeout_s
+        try:  # EDR-AR-01: equals the manager's active-response <timeout> (lab: 900 s); no repeat block inside it
+            self.block_ttl_s = max(60, int(os.getenv("SOAR_EDR_BLOCK_TTL_S", "900")))
+        except ValueError:
+            self.block_ttl_s = 900
         self._requests: Dict[str, ResponseRequest] = {}
         self._by_idem: Dict[str, str] = {}
         self.audit_log: List[Dict[str, Any]] = []
@@ -132,6 +138,24 @@ class ResponseGateway:
                 return False
             prev = rec["hash"]
         return True
+
+    def _active_block(self, req: ResponseRequest) -> Optional[ResponseRequest]:
+        """Another block of the same IP on the same agent that may still be in force (SOAR-side dedup, EDR-AR-01)."""
+        live = {ResponseState.SUBMITTED.value, ResponseState.VERIFIED.value, ResponseState.PARTIAL.value,
+                ResponseState.TIMED_OUT.value, ResponseState.SUCCEEDED.value}
+        now = self.clock()
+        for other in self._requests.values():
+            if (other is req or other.capability != "block_ip" or other.agent_id != req.agent_id
+                    or other.params.get("ip") != req.params.get("ip") or other.state not in live):
+                continue
+            sent = (other.execution_result or {}).get("submitted_at")
+            try:
+                age = (now - datetime.fromisoformat(sent)).total_seconds() if sent else 0.0
+            except ValueError:
+                age = 0.0
+            if age < self.block_ttl_s:
+                return other
+        return None
 
     def get(self, request_id: str) -> ResponseRequest:
         if request_id not in self._requests:
@@ -240,18 +264,43 @@ class ResponseGateway:
             req.state = ResponseState.EXPIRED.value
             self._audit("execute_response", executor, req, "EXPIRED")
             raise ResponsePolicyError("phê duyệt đã hết hạn — cần yêu cầu mới")
-        command = AR_COMMANDS[req.capability][req.os_platform]
-        arguments = [f"{k}={v}" for k, v in sorted(req.params.items())]
+        command = (AR_COMMANDS.get(req.capability) or {}).get(req.os_platform or "")
+        if not command:  # e.g. unblock_ip: recorded as a failure (audited), nothing is sent
+            hint = " (unblock happens through the active-response timeout)" if req.capability == "unblock_ip" else ""
+            req.state, req.executed = ResponseState.FAILED.value, False
+            req.execution_result = {"mode": "LIVE" if self.live_enabled else "DRY_RUN", "outcome": "NOT_SUPPORTED",
+                                    "error": f"'{req.capability}' has no Wazuh active-response command for "
+                                             f"{req.os_platform}{hint}"}
+            self._audit("execute_response", executor, req, req.state, error="not_supported")
+            return req
+        if req.capability == "block_ip":
+            # EDR-AR-01: firewall-drop/netsh read the IP from alert.data.srcip; arguments are ignored by the script.
+            arguments, alert_data = [], {"srcip": str(req.params["ip"])}
+            active = self._active_block(req)
+            if active:
+                self._deny("execute_response", executor, req,
+                           f"IP already blocked on this agent by {active.request_id} (within {self.block_ttl_s} s): "
+                           "a repeated call duplicates the firewall rule")
+        else:
+            arguments, alert_data = [f"{k}={v}" for k, v in sorted(req.params.items())], None
         if not self.live_enabled:
             req.state = ResponseState.DRY_RUN_NOT_EXECUTED.value
             req.executed = False
             req.execution_result = {"mode": "DRY_RUN", "would_run": {"agent_id": req.agent_id, "command": command,
                                                                       "arguments": arguments},
+                                    "alert_data": alert_data or {},
                                     "note": "SOAR_EDR_LIVE_RESPONSE_ENABLED != true — không gửi lệnh tới endpoint"}
             self._audit("execute_response", executor, req, req.state, command=command)
             return req
         try:
-            res = self.api.run_active_response(req.agent_id, command, arguments, timeout_s=self.ar_timeout_s)
+            res = self.api.run_active_response(req.agent_id, command, arguments, timeout_s=self.ar_timeout_s,
+                                               alert_data=alert_data)
+        except ValueError as exc:  # command outside the allowlist / malformed agent id: nothing was sent
+            req.state = ResponseState.FAILED.value
+            req.executed = False
+            req.execution_result = {"mode": "LIVE", "error": f"refused before sending: {exc}"}
+            self._audit("execute_response", executor, req, req.state, error="refused")
+            return req
         except TimeoutError:
             req.state = ResponseState.TIMED_OUT.value
             req.executed = False  # không xác định — không khẳng định đã thực thi
@@ -271,15 +320,21 @@ class ResponseGateway:
         elif failed or not affected:
             req.state = ResponseState.FAILED.value
         else:
-            req.state = ResponseState.SUCCEEDED.value
-        req.executed = req.state in (ResponseState.SUCCEEDED.value, ResponseState.PARTIAL.value)
-        req.execution_result = {"mode": "LIVE", "affected": affected, "failed": failed, "is_mock": bool(res.get("is_mock"))}
+            req.state = ResponseState.SUBMITTED.value
+        # EDR-AR-01: error:0 means "sent to the agent", and the confirmation rule 651 fires even when the script failed.
+        # Only verify() with an observed effect marks the response executed.
+        req.executed = False
+        req.execution_result = {"mode": "LIVE", "outcome": "SUBMITTED_UNVERIFIED", "requires_verification": True,
+                                "affected": affected, "failed": failed, "is_mock": bool(res.get("is_mock")),
+                                "submitted_at": self.clock().isoformat(), "command": command,
+                                "alert_data": alert_data or {}}
         self._audit("execute_response", executor, req, req.state, affected=len(affected), failed=len(failed))
         return req
 
     def verify(self, request_id: str, *, verifier: str, observed_effect: bool, evidence: str) -> ResponseRequest:
         req = self.get(request_id)
-        if req.state not in (ResponseState.SUCCEEDED.value, ResponseState.PARTIAL.value, ResponseState.TIMED_OUT.value):
+        if req.state not in (ResponseState.SUBMITTED.value, ResponseState.SUCCEEDED.value, ResponseState.PARTIAL.value,
+                             ResponseState.TIMED_OUT.value):
             self._deny("verify_response", verifier, req, f"không có gì để xác minh ở trạng thái {req.state}")
         req.verification = {"verifier": verifier, "observed_effect": bool(observed_effect), "evidence": evidence,
                             "verified_at": self.clock().isoformat()}
@@ -296,8 +351,13 @@ class ResponseGateway:
         cap = get_capability(orig.capability)
         if not cap.rollback_capability:
             self._deny("request_rollback", requester, orig, f"'{orig.capability}' không có thao tác rollback")
-        if orig.state not in (ResponseState.SUCCEEDED.value, ResponseState.PARTIAL.value, ResponseState.VERIFIED.value,
-                              ResponseState.TIMED_OUT.value):
+        if orig.os_platform not in AR_COMMANDS.get(cap.rollback_capability, {}):
+            # EDR-AR-01: e.g. block_ip -> unblock_ip: the Wazuh API has no delete command
+            self._deny("request_rollback", requester, orig,
+                       f"'{cap.rollback_capability}' cannot be sent through the Wazuh API: the block is removed by the "
+                       f"active-response timeout ({self.block_ttl_s} s)")
+        if orig.state not in (ResponseState.SUBMITTED.value, ResponseState.SUCCEEDED.value, ResponseState.PARTIAL.value,
+                              ResponseState.VERIFIED.value, ResponseState.TIMED_OUT.value):
             self._deny("request_rollback", requester, orig, f"không cần rollback ở trạng thái {orig.state}")
         rb_params = {k: v for k, v in orig.params.items() if k in get_capability(cap.rollback_capability).params}
         rb = self.request(capability=cap.rollback_capability, endpoint_id=orig.endpoint_id, params=rb_params,

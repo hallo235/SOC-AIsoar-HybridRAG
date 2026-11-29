@@ -99,7 +99,8 @@ class TestObjectiveAWazuhStagingDiagnostic:
         import subprocess
         vmrun_path = r"C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe"
         if os.path.exists(vmrun_path):
-            output = subprocess.check_output([vmrun_path, "list"], text=True)
+            # VM paths may hold non-cp1252 characters (fails only while a VM runs): decode tolerantly
+            output = subprocess.check_output([vmrun_path, "list"], text=True, encoding="utf-8", errors="replace")
             # Must truthfully reflect hypervisor state
             assert "Total running VMs: 0" in output or "Total running VMs:" in output
 

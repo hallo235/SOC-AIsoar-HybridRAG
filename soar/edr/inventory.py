@@ -91,6 +91,23 @@ class EndpointRecord:
         return d
 
 
+# EDR-AR-01: Wazuh agents report the distribution in os.platform (ubuntu, centos, rhel, debian, amzn, ...), never
+# "linux"; the response catalog is keyed by OS family, so a Linux agent was refused every response capability.
+_LINUX_PLATFORMS = frozenset({"linux", "ubuntu", "debian", "centos", "rhel", "redhat", "fedora", "amzn", "ol",
+                              "oracle", "rocky", "almalinux", "sles", "opensuse", "opensuse-leap", "opensuse-tumbleweed",
+                              "arch", "kali", "alpine", "raspbian", "linuxmint"})
+
+
+def normalize_os_platform(os_info: Dict[str, Any]) -> Optional[str]:
+    raw = str(os_info.get("platform") or "").strip().lower()
+    uname = str(os_info.get("uname") or "").strip().lower()
+    if raw in ("windows", "darwin"):
+        return raw
+    if raw in _LINUX_PLATFORMS or uname.startswith("linux"):
+        return "linux"
+    return raw or None
+
+
 class EndpointInventory:
     """Kho inventory trong bộ nhớ, idempotent theo endpoint_id (= wazuh agent id nếu có, nếu không = hash hostname)."""
 
@@ -124,7 +141,7 @@ class EndpointInventory:
             "wazuh_agent_id": aid,
             "hostname": agent.get("name"),
             "os_name": os_.get("name"),
-            "os_platform": (os_.get("platform") or "").lower() or None,
+            "os_platform": normalize_os_platform(os_),
             "os_version": os_.get("version"),
             "ip_addresses": [agent["ip"]] if agent.get("ip") else [],
             "agent_version": agent.get("version"),

@@ -384,3 +384,17 @@ repository sender sends v1 + v2 (backward compatible). Status API: pipeline-only
 human-requested PENDING approval ⇒ 409 until the approval is decided (Four-Eyes endpoint); task status vocabulary
 `PENDING/OPEN/IN_PROGRESS/COMPLETED/SKIPPED`, unknown task ⇒ 404. Nginx login limit 10/min per IP; HSTS documented but
 off until a publicly trusted certificate is used. No schema, queue, fingerprint or env-name change (new env var only).
+
+### ADR-45 — Active-response contract from lab evidence (EDR-AR-01) · 2026-11-29 · ACCEPTED (code); live use pending
+**Context:** the lab probed Wazuh 4.14.11 (PUT /active-response, TEST-NET IP): the script reads the target from
+`alert.data.srcip` and ignores `arguments`; error:0 only means "sent", and rule 651 fires even when the script failed;
+`!<script>` bypasses the `<command>`/`<active-response>` configuration (no timeout, duplicated firewall rules on repeat);
+Wazuh RBAC restricts `active-response:command` by agent id/group only, never by command; the API has no delete command.
+SOAR's `soar/edr` client sent the IP in `arguments` (would have blocked nothing) and marked error:0 as SUCCEEDED/executed.
+Wazuh reports `os.platform` as the distribution (`ubuntu`), so Linux agents were refused every capability.
+**Decision:** body `{"command", "arguments": [], "alert": {"data": {"srcip": ip}}}`; command allowlist enforced by SOAR
+(`SOAR_EDR_AR_ALLOWED_COMMANDS`, default `firewall-drop,netsh`; `!` commands always refused, even if listed); a live call
+ends in `SUBMITTED` with `executed=false` until `verify()` records an observed effect (651 is not evidence); no repeated
+block of the same IP on the same agent inside `SOAR_EDR_BLOCK_TTL_S` (= manager AR timeout, 900 s); `unblock_ip` cannot be
+requested through Wazuh (removal by AR timeout); OS platform normalised to its family. Still off by default and not wired to
+the console; using it live changes the "advisory only" claim for S4/S7 and needs the owner's decision.

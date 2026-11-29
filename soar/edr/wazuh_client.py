@@ -40,7 +40,27 @@ class WazuhApiPort(Protocol):
 
     def get_agent(self, agent_id: str) -> Optional[Dict[str, Any]]: ...
 
-    def run_active_response(self, agent_id: str, command: str, arguments: List[str], *, timeout_s: float) -> Dict[str, Any]: ...
+    def run_active_response(self, agent_id: str, command: str, arguments: List[str], *, timeout_s: float,
+                            alert_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]: ...
+
+
+# EDR-AR-01 (lab evidence, Wazuh 4.14.11): Wazuh RBAC restricts active-response only by agent id/group, never by command
+# name, and a "!<script>" command bypasses the <command>/<active-response> configuration (no timeout, duplicated rules).
+# The caller therefore enforces the command allowlist itself and never sends a "!" command.
+DEFAULT_AR_ALLOWED_COMMANDS = ("firewall-drop", "netsh")
+
+
+def allowed_ar_commands() -> frozenset:
+    raw = os.getenv("SOAR_EDR_AR_ALLOWED_COMMANDS", "").strip()
+    names = [c.strip() for c in raw.split(",") if c.strip()] if raw else list(DEFAULT_AR_ALLOWED_COMMANDS)
+    return frozenset(c for c in names if not c.startswith("!"))
+
+
+def check_ar_command(command: str) -> None:
+    if not command or command.startswith("!"):
+        raise ValueError("active-response command must be a configured name, never a '!<script>' call")
+    if command not in allowed_ar_commands():
+        raise ValueError(f"active-response command '{command}' is not in the SOAR allowlist")
 
 
 class _CircuitBreaker:
@@ -189,10 +209,14 @@ class WazuhHttpClient:
         items = ((self._call("GET", f"/agents?agents_list={agent_id}").get("data") or {}).get("affected_items")) or []
         return items[0] if items else None
 
-    def run_active_response(self, agent_id: str, command: str, arguments: List[str], *, timeout_s: float) -> Dict[str, Any]:
+    def run_active_response(self, agent_id: str, command: str, arguments: List[str], *, timeout_s: float,
+                            alert_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         if not str(agent_id).isdigit():
             raise ValueError("agent_id phải là số")
-        body = {"command": command, "arguments": list(arguments), "alert": {"data": {"soar": "governed_response"}}}
+        check_ar_command(command)
+        # EDR-AR-01: Wazuh >= 4.2 scripts (firewall-drop, netsh) read the target from alert.data.srcip; "arguments" only
+        # reach parameters.extra_args and are ignored. The old body (IP in arguments) was sent but blocked nothing.
+        body = {"command": command, "arguments": list(arguments), "alert": {"data": dict(alert_data or {})}}
         data = self._call("PUT", f"/active-response?agents_list={agent_id}", json_body=body, timeout_s=timeout_s)
         d = data.get("data") or {}
         return {"affected": d.get("affected_items") or [], "failed": d.get("failed_items") or [], "is_mock": False}
@@ -225,9 +249,12 @@ class MockWazuhApi:
         self._check()
         return self.agents.get(str(agent_id))
 
-    def run_active_response(self, agent_id: str, command: str, arguments: List[str], *, timeout_s: float) -> Dict[str, Any]:
+    def run_active_response(self, agent_id: str, command: str, arguments: List[str], *, timeout_s: float,
+                            alert_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         self._check()
-        self.calls.append({"agent_id": agent_id, "command": command, "arguments": list(arguments)})
+        check_ar_command(command)
+        self.calls.append({"agent_id": agent_id, "command": command, "arguments": list(arguments),
+                           "alert_data": dict(alert_data or {})})
         if self.ar_timeout:
             raise TimeoutError("mock: active response timed out")
         if str(agent_id) in self.ar_partial_fail_agents:

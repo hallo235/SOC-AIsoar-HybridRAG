@@ -238,7 +238,9 @@ def test_live_success_requires_verification_and_audit_chain_intact(env):
     _, api, gw, _ = env
     r = _approved(gw)
     gw.execute(r.request_id, executor="l2", executor_permissions=EXEC_PERMS)
-    assert r.state == ResponseState.SUCCEEDED.value and api.calls[0]["arguments"] == ["ip=192.168.1.10"]
+    # EDR-AR-01: error:0 is "submitted", not success; the IP travels in alert.data.srcip (lab evidence, Wazuh 4.14.11)
+    assert r.state == ResponseState.SUBMITTED.value and r.executed is False
+    assert api.calls[0]["arguments"] == [] and api.calls[0]["alert_data"] == {"srcip": "192.168.1.10"}
     gw.verify(r.request_id, verifier="l2", observed_effect=True, evidence="netsh rule present")
     assert r.state == ResponseState.VERIFIED.value
     assert gw.verify_audit_chain()
@@ -271,13 +273,24 @@ def test_partial_execution_reported(env):
     assert r.state == ResponseState.FAILED.value and r.executed is False
 
 
-def test_rollback_requires_four_eyes_and_failure_is_recorded(env):
+def test_block_ip_rollback_refused_because_wazuh_api_has_no_delete(env):
+    """EDR-AR-01: unblocking goes through the active-response timeout, never through an API call SOAR cannot make."""
     _, api, gw, _ = env
     r = _approved(gw)
     gw.execute(r.request_id, executor="l2", executor_permissions=EXEC_PERMS)
+    with pytest.raises(ResponsePolicyError, match="timeout"):
+        gw.request_rollback(r.request_id, requester="l2.senior", requester_id="u-2", requester_permissions=REQ_PERMS,
+                            reason="IP thuộc dải quản trị, gỡ chặn", ticket_ref="INC-1001")
+
+
+def test_rollback_requires_four_eyes_and_failure_is_recorded(env):
+    _, api, gw, _ = env
+    r = _approved(gw, capability="isolate_endpoint", params={}, reason="ransomware beacon từ endpoint")
+    gw.execute(r.request_id, executor="l2", executor_permissions=EXEC_PERMS)
+    r.state = ResponseState.SUBMITTED.value  # custom isolation script is not deployed; simulate an accepted submission
     rb = gw.request_rollback(r.request_id, requester="l2.senior", requester_id="u-2", requester_permissions=REQ_PERMS,
-                             reason="IP thuộc dải quản trị, gỡ chặn", ticket_ref="INC-1001")
-    assert rb.capability == "unblock_ip" and rb.state == ResponseState.PENDING_APPROVAL.value
+                             reason="endpoint đã sạch, gỡ cô lập", ticket_ref="INC-1001")
+    assert rb.capability == "release_isolation" and rb.state == ResponseState.PENDING_APPROVAL.value
     with pytest.raises(ResponsePolicyError, match="Four-Eyes"):
         gw.approve(rb.request_id, approver="l2.senior", approver_permissions=APPROVER_PERMS, reason="tự duyệt rollback")
     gw.approve(rb.request_id, approver="soc.manager", approver_id="u-3", approver_permissions=APPROVER_PERMS, reason="đồng ý gỡ chặn")
