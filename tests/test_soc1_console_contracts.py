@@ -31,9 +31,10 @@ def test_ui01_simulate_response_declares_non_durable(monkeypatch):
     monkeypatch.setattr(server.service.orchestrator, "process_raw_alert",
                         lambda *a, **k: type("R", (), {"alert": {}, "ai_analysis": {}, "recommendation": None,
                                                        "to_dict": lambda self: {}})())
-    r = TestClient(server.app, raise_server_exceptions=False).post("/api/v1/alerts/simulate", json={"scenario": "sqli"})
-    if r.status_code in (401, 403):
-        pytest.skip("simulate requires an authenticated role in this configuration")
+    from iam_test_support import login_client
+    client = TestClient(server.app, raise_server_exceptions=False)
+    login_client(client, "soc_l2")  # strict IAM is the suite default (as in production)
+    r = client.post("/api/v1/alerts/simulate", json={"scenario": "sqli"})
     body = r.json()
     assert r.status_code == 200 and body["durable"] is False and body["provenance"] == "simulation"
 

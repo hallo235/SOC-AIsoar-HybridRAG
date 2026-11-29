@@ -4958,9 +4958,39 @@ steps:
   appState.wsTimer = null;
   appState.wsReloadTimer = null;
 
-  function scheduleWsReload() {
+  function scheduleWsReload(mode = 'full') {
+    // 'full' wins over 'new' inside one debounce window (status changes need the whole list).
+    appState.wsReloadMode = (appState.wsReloadMode === 'full' || mode === 'full') ? 'full' : 'new';
     if (appState.wsReloadTimer) return;
-    appState.wsReloadTimer = setTimeout(() => { appState.wsReloadTimer = null; loadAllData(); }, 400);
+    appState.wsReloadTimer = setTimeout(() => {
+      const m = appState.wsReloadMode; appState.wsReloadTimer = null; appState.wsReloadMode = null;
+      if (m === 'new' && appState.loaded && !appState.loadError && (appState.recommendations || []).length) loadNewAlerts();
+      else loadAllData();
+    }, 400);
+  }
+  /* OPT-01: on 'new-alert' fetch the newest 50 summaries and merge (instead of 500 on every alert). Falls back to a full
+     reload on any error or when all 50 are unseen (more may have arrived than one page covers). */
+  async function loadNewAlerts() {
+    try {
+      const res = await apiFetch('/api/v1/recommendations?view=summary&limit=50');
+      if (!res || !res.ok) return loadAllData();
+      const data = await res.json();
+      const fresh = data.recommendations || [];
+      const known = new Set(appState.recommendations.map(r => r.recommendation_id));
+      const added = fresh.filter(r => !known.has(r.recommendation_id));
+      if (fresh.length >= 50 && added.length === fresh.length) return loadAllData();
+      if (added.length) appState.recommendations = [...added, ...appState.recommendations].slice(0, 500);
+      if (data.total_available != null) {
+        appState.totalAvailable = data.total_available;
+        if ($('nav-count-alerts')) $('nav-count-alerts').textContent = data.total_available;
+        if ($('nav-count-cases')) $('nav-count-cases').textContent = data.total_available;
+      }
+      await loadOverviewMetrics();
+      renderQueueTable(); renderInvestigationWorkspace(); renderCasesView(); renderMyDashboard();
+    } catch (e) {
+      console.warn('incremental refresh failed, reloading', e);
+      loadAllData();
+    }
   }
 
   function scheduleWsReconnect() {
@@ -5021,7 +5051,7 @@ steps:
         }
 
         if (['new-alert', 'analysis-completed', 'approval-decided', 'recommendation-updated'].includes(ev.type)) {
-          scheduleWsReload();
+          scheduleWsReload(ev.type === 'new-alert' ? 'new' : 'full');  // new alerts: fetch only the newest page
         }
       } catch(e) {}
     });

@@ -203,22 +203,60 @@ async def system_liveness(request: Request) -> JSONResponse:
     return JSONResponse({"status": "alive"})
 
 
+def _readiness_checks() -> Dict[str, str]:
+    """Real, cheap, read-only probes of what the API needs to serve requests. Values are "ok" or "error" only:
+    the endpoint is unauthenticated (deploy/patch scripts curl it), so exception details go to the log, not the body."""
+    checks: Dict[str, str] = {}
+    try:
+        from soar.iam.db import check_database_connection
+        check_database_connection()
+        checks["iam_db"] = "ok"
+    except Exception as exc:  # noqa: BLE001 - reported as a failed check
+        logger.warning("readiness: IAM database check failed: %s", type(exc).__name__)
+        checks["iam_db"] = "error"
+    try:
+        from soc_dashboard.server import service  # lazy: avoids a circular import at module load
+        service.orchestrator.recommendation_store.list_recommendations(limit=1)
+        checks["recommendation_store"] = "ok"
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("readiness: recommendation store check failed: %s", type(exc).__name__)
+        checks["recommendation_store"] = "error"
+    return checks
+
+
 async def system_readiness(request: Request) -> JSONResponse:
-    """GET /api/v1/system/readiness: Readiness probe checking operational readiness."""
-    return JSONResponse({"status": "ready"})
+    """GET /api/v1/system/readiness: 200 only when the IAM database and the recommendation store answer now.
+
+    Before 2026-11-29 this returned {"status": "ready"} unconditionally, so deploy.sh / apply_patch.sh / rollback.sh
+    could not detect a broken database. 503 makes those scripts roll back as designed."""
+    import anyio
+    checks = await anyio.to_thread.run_sync(_readiness_checks)
+    ready = all(v == "ok" for v in checks.values())
+    return JSONResponse({"status": "ready" if ready else "not_ready", "checks": checks},
+                        status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
 async def system_health(request: Request) -> JSONResponse:
-    """GET /api/v1/system/health: Comprehensive subsystem health status."""
+    """GET /api/v1/system/health: measured database state; the AI engine is reported as configured or not, never as
+    "OPERATIONAL" without a probe (the evidence-based view is /api/v1/system/integrations)."""
+    import anyio
+    checks = await anyio.to_thread.run_sync(_readiness_checks)
+    db_ok = checks.get("iam_db") == "ok" and checks.get("recommendation_store") == "ok"
+    try:
+        from soc_dashboard.server import service
+        ai_configured = bool(getattr(service.orchestrator.ai_analyst, "client", None))
+    except Exception:  # noqa: BLE001
+        ai_configured = False
     return JSONResponse({
         "service": "SOC-AIsoar-HybridRAG",
-        "database": {"status": "connected"},
+        "database": {"status": "connected" if db_ok else "error", "checks": checks},
         "ai_engine": {
             "provider": "google_gemini",
             "exclusive": True,
-            "status": "OPERATIONAL",
+            "status": "CONFIGURED" if ai_configured else "NOT_CONFIGURED",
+            "probed": False,
         },
-    })
+    }, status_code=200, headers={"Cache-Control": "no-store"})
 
 
 def get_ai_routes() -> List[Route]:

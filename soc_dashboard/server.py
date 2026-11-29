@@ -44,6 +44,24 @@ SUMMARY_EXCLUDED_FIELDS = (
 )
 
 
+class SelectiveGZipMiddleware:
+    """Gzip for the console page and API reads (soc1.html ~290 KB -> ~65 KB; the 500-alert summary list on every
+    realtime reload). Never compresses authentication or webhook responses: compressing a secret next to
+    attacker-influenced input enables BREACH-style length oracles. WebSocket traffic is passed through untouched."""
+    SKIP_PREFIXES = ("/api/v1/auth", "/api/webhook", "/ws/", "/login", "/logout")
+
+    def __init__(self, app: Any, minimum_size: int = 1024, compresslevel: int = 6) -> None:
+        from starlette.middleware.gzip import GZipMiddleware
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size, compresslevel=compresslevel)
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") == "http" and not str(scope.get("path", "")).startswith(self.SKIP_PREFIXES):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
 class ObservabilityMiddleware:
     """Enterprise Distributed Observability Middleware: X-Correlation-ID & X-Response-Time-Ms."""
     def __init__(self, app: Any) -> None:
@@ -1781,7 +1799,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
 app = Starlette(
     debug=False,
     routes=routes,
-    middleware=[Middleware(ObservabilityMiddleware)],
+    middleware=[Middleware(ObservabilityMiddleware), Middleware(SelectiveGZipMiddleware)],
     exception_handlers={HTTPException: http_exception_handler},
 )
 
