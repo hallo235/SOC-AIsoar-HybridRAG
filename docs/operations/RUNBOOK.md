@@ -3,6 +3,7 @@
 **Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-29 · Deployment: [DEPLOYMENT.md](DEPLOYMENT.md)
 Marked **[APPROVAL]** = changes state; needs explicit owner approval (and `sudo` on Ubuntu). No command prints secrets.
 Ubuntu paths: `/opt/soc-aisoar`, user `socuser`, services `soar-api`, `soar-worker`, `soar-wazuh-pull`, `nginx`, `postgresql`.
+Operator guide (Vietnamese): CLI commands and the patch update procedure on Ubuntu — [deploy/ubuntu/HUONG_DAN_LENH_UBUNTU.md](../../deploy/ubuntu/HUONG_DAN_LENH_UBUNTU.md).
 
 ## 1. Read-only (dev host, Windows)
 ```bash
