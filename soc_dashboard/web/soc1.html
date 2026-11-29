@@ -4072,14 +4072,18 @@ steps:
     const grid = $('cases-grid');
     if (!grid) return;
     grid.innerHTML = appState.recommendations.map(r => {
-      const cf = r.case_file || {};
+      // OPT-03: the summary list carries case_meta/task_progress; full case_file only after the detail is loaded.
+      const cf = r.case_file || r.case_meta || {};
       const caseId = cf.case_id || (`CASE-${(r.alert_id || 'UNKNOWN').substring(0, 8)}`);
-      const tlp = cf.tlp || 'TLP:AMBER';
-      const pap = cf.pap || 'PAP:GREEN';
-      const prio = cf.priority || 'P1';
-      const tasks = cf.tasks || r.tasks || [];
-      const completed = tasks.filter(t => t.status === 'COMPLETED').length;
-      const pct = tasks.length ? Math.round((completed / tasks.length) * 100) : 100;
+      const tlp = cf.tlp || '';
+      const pap = cf.pap || '';
+      const prio = cf.priority || '';
+      const fullTasks = (r.case_file && r.case_file.tasks) || r.tasks;
+      const tp = Array.isArray(fullTasks)
+        ? { done: fullTasks.filter(t => t.status === 'COMPLETED').length, total: fullTasks.length }
+        : (r.task_progress || { done: 0, total: 0 });
+      const completed = tp.done;
+      const pct = tp.total ? Math.round((completed / tp.total) * 100) : 0;
 
       return `
         <div class="kpi-card" style="cursor:pointer;" onclick="selectAndInvestigate(${jsArg(r.recommendation_id)})">
@@ -4090,12 +4094,12 @@ steps:
           <strong style="font-size:13px;color:var(--text-main);margin:4px 0;">${esc(r.attack_type || 'Security Incident')}</strong>
           <p style="font-size:11px;color:var(--text-muted);margin:0 0 8px;line-height:1.4;">${esc(r.summary || r.description || '').substring(0, 100)}...</p>
           <div style="display:flex;gap:4px;margin-bottom:8px;">
-            <span class="badge-status" style="color:#d97706;border-color:rgba(217,119,6,0.4);">${esc(tlp)}</span>
-            <span class="badge-status" style="color:#059669;border-color:rgba(5,150,105,0.4);">${esc(pap)}</span>
-            <span class="badge-status" style="color:#3b82f6;">${esc(prio)}</span>
+            ${tlp ? `<span class="badge-status">${esc(tlp)}</span>` : ''}
+            ${pap ? `<span class="badge-status">${esc(pap)}</span>` : ''}
+            ${prio ? `<span class="badge-status">${esc(prio)}</span>` : ''}
           </div>
           <div style="font-size:10px;color:var(--text-muted);margin-bottom:4px;display:flex;justify-content:space-between;">
-            <span>Tasks: ${completed}/${tasks.length || 2}</span>
+            <span>Tasks: ${completed}/${tp.total}</span>
             <span>${pct}%</span>
           </div>
           <div style="height:4px;background:var(--border-subtle);border-radius:2px;overflow:hidden;">
@@ -4958,15 +4962,32 @@ steps:
   appState.wsTimer = null;
   appState.wsReloadTimer = null;
 
+  const WS_MODE_RANK = { meta: 1, new: 2, full: 3 };
   function scheduleWsReload(mode = 'full') {
-    // 'full' wins over 'new' inside one debounce window (status changes need the whole list).
-    appState.wsReloadMode = (appState.wsReloadMode === 'full' || mode === 'full') ? 'full' : 'new';
+    // Strongest mode requested inside one debounce window wins: full > new > meta.
+    const cur = appState.wsReloadMode;
+    appState.wsReloadMode = (!cur || WS_MODE_RANK[mode] > WS_MODE_RANK[cur]) ? mode : cur;
     if (appState.wsReloadTimer) return;
     appState.wsReloadTimer = setTimeout(() => {
       const m = appState.wsReloadMode; appState.wsReloadTimer = null; appState.wsReloadMode = null;
-      if (m === 'new' && appState.loaded && !appState.loadError && (appState.recommendations || []).length) loadNewAlerts();
+      const incremental = appState.loaded && !appState.loadError && (appState.recommendations || []).length;
+      if (m === 'new' && incremental) loadNewAlerts();
+      else if (m === 'meta' && incremental) refreshMeta();
       else loadAllData();
     }, 400);
+  }
+  function renderAllAlertViews() { renderQueueTable(); renderInvestigationWorkspace(); renderCasesView(); renderMyDashboard(); }
+  async function refreshMeta() {
+    try {
+      await loadOverviewMetrics();
+      if ($('approvals-tbody') && appState.currentView === 'response-approval') await loadApprovals();
+      renderAllAlertViews();
+    } catch (e) { loadAllData(); }
+  }
+  function applyRecUpdate(ev) {
+    const rec = ev.recommendation_id && (appState.recommendations || []).find(r => r.recommendation_id === ev.recommendation_id);
+    if (rec && ev.status) { rec.status = String(ev.status).toUpperCase(); renderAllAlertViews(); }
+    scheduleWsReload('meta');  // counters (NEW / IN_REVIEW / pending approvals) changed server-side
   }
   /* OPT-01: on 'new-alert' fetch the newest 50 summaries and merge (instead of 500 on every alert). Falls back to a full
      reload on any error or when all 50 are unseen (more may have arrived than one page covers). */
@@ -4976,9 +4997,11 @@ steps:
       if (!res || !res.ok) return loadAllData();
       const data = await res.json();
       const fresh = data.recommendations || [];
-      const known = new Set(appState.recommendations.map(r => r.recommendation_id));
-      const added = fresh.filter(r => !known.has(r.recommendation_id));
+      const byId = new Map(appState.recommendations.map(r => [r.recommendation_id, r]));
+      const added = fresh.filter(r => !byId.has(r.recommendation_id));
       if (fresh.length >= 50 && added.length === fresh.length) return loadAllData();
+      // analysis-completed changes alerts already in the list: refresh their summary fields in place
+      fresh.forEach(f => { const cur = byId.get(f.recommendation_id); if (cur) { const kept = cur.detail_loaded; Object.assign(cur, f); if (kept) cur.detail_loaded = true; } });
       if (added.length) appState.recommendations = [...added, ...appState.recommendations].slice(0, 500);
       if (data.total_available != null) {
         appState.totalAvailable = data.total_available;
@@ -4986,7 +5009,7 @@ steps:
         if ($('nav-count-cases')) $('nav-count-cases').textContent = data.total_available;
       }
       await loadOverviewMetrics();
-      renderQueueTable(); renderInvestigationWorkspace(); renderCasesView(); renderMyDashboard();
+      renderAllAlertViews();
     } catch (e) {
       console.warn('incremental refresh failed, reloading', e);
       loadAllData();
@@ -5050,8 +5073,14 @@ steps:
           if (stream.children.length > 20) stream.lastElementChild.remove();
         }
 
-        if (['new-alert', 'analysis-completed', 'approval-decided', 'recommendation-updated'].includes(ev.type)) {
-          scheduleWsReload(ev.type === 'new-alert' ? 'new' : 'full');  // new alerts: fetch only the newest page
+        // OPT-02: every ingest publishes new-alert AND analysis-completed; both only need the newest page.
+        // Status changes carry the new status in the event, so they are applied in place (no list download).
+        if (ev.type === 'new-alert' || ev.type === 'analysis-completed') {
+          scheduleWsReload('new');
+        } else if (ev.type === 'recommendation-updated') {
+          applyRecUpdate(ev);
+        } else if (ev.type === 'approval-decided') {
+          scheduleWsReload('meta');
         }
       } catch(e) {}
     });

@@ -70,3 +70,18 @@ def test_auth_and_webhook_responses_are_never_compressed():
     for path in ("/api/v1/auth/login", "/api/v1/auth/me", "/api/webhook/wazuh", "/login", "/logout"):
         assert "content-encoding" not in client.get(path, headers={"Accept-Encoding": "gzip"}).headers, path
     assert client.get("/api/v1/recommendations", headers={"Accept-Encoding": "gzip"}).headers.get("content-encoding") == "gzip"
+
+
+def test_health_reports_queue_backlog_and_stalled_worker(monkeypatch):
+    """A backlog is reported by /health (never by readiness, so it cannot trigger a deploy rollback)."""
+    from soar.durable_queue import durable_queue
+    cases = [({"queued_count": 0, "oldest_pending_age_seconds": 0, "in_flight_count": 0}, "ok"),
+             ({"queued_count": 4, "oldest_pending_age_seconds": 300, "in_flight_count": 1}, "backlog"),
+             ({"queued_count": 9, "oldest_pending_age_seconds": 900, "in_flight_count": 0}, "stalled_suspected")]
+    with TestClient(app) as client:
+        for metrics, expected in cases:
+            monkeypatch.setattr(durable_queue, "get_metrics", lambda m=metrics: {**m, "dead_letter_count": 2, "backend": "sqlite"})
+            body = client.get("/api/v1/system/health").json()
+            assert body["queue"]["status"] == expected, metrics
+            assert body["queue"]["dead_letter"] == 2
+            assert client.get("/api/v1/system/readiness").status_code == 200

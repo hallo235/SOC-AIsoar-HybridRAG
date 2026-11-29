@@ -42,6 +42,11 @@ SUMMARY_EXCLUDED_FIELDS = (
     "recommended_playbook", "analysis", "audit_trail", "hybrid_rag", "evidence", "knowledge_references",
     "playbook_recommendation", "pipeline_stages", "source_alert", "investigation", "workflow",
 )
+# OPT-03 (2026-11-29): case/triage detail that only the investigation view reads (it lazy-loads the detail endpoint).
+# Measured: these made a "summary" record ~14.5 KB (6.2 MB for 500, 880 ms); the list keeps compact case_meta/task_progress.
+SUMMARY_DETAIL_ONLY_FIELDS = (
+    "analyst_review", "case_file", "thehive", "tasks", "observables", "notes", "extracted_entities", "operational_graph",
+)
 
 
 class SelectiveGZipMiddleware:
@@ -971,7 +976,12 @@ class DashboardService:
             if summary_view:
                 # Danh sách chỉ cần trường hiển thị; chi tiết nặng (playbook đầy đủ, phân tích, audit trail...)
                 # được tải lười qua GET /api/v1/recommendations/{id}. Giảm ~78 KB/bản ghi (đo ở 4N.32).
-                for heavy in SUMMARY_EXCLUDED_FIELDS:
+                tasks_list = [t for t in (case_file.get("tasks") or []) if isinstance(t, dict)]
+                item["case_meta"] = {k: case_file.get(k) for k in ("case_id", "tlp", "pap", "priority", "status")
+                                     if case_file.get(k) is not None}
+                item["task_progress"] = {"done": sum(1 for t in tasks_list if t.get("status") == "COMPLETED"),
+                                         "total": len(tasks_list)}
+                for heavy in SUMMARY_EXCLUDED_FIELDS + SUMMARY_DETAIL_ONLY_FIELDS:
                     item.pop(heavy, None)
                 item["detail_loaded"] = False
             items.append(item)

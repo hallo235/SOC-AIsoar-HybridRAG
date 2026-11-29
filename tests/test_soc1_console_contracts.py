@@ -221,3 +221,13 @@ def test_design_v3_text_tokens_meet_wcag_aa_in_both_themes():
         for fg in ("--nav-text", "--nav-group", "--nav-active"):
             hi, lo = sorted((_luminance(tokens[fg]), _luminance(tokens["--nav-bg"])), reverse=True)
             assert (hi + 0.05) / (lo + 0.05) >= 4.5, (selector, fg)
+
+
+def test_realtime_events_do_not_download_the_whole_list():
+    """OPT-01/02: ingest events (new-alert + analysis-completed, published together) fetch only the newest page;
+    status changes are applied from the event payload; only resyncs reload all 500 summaries."""
+    assert "ev.type === 'new-alert' || ev.type === 'analysis-completed'" in SCRIPT
+    assert "applyRecUpdate(ev)" in SCRIPT and "function applyRecUpdate" in SCRIPT
+    assert "limit=50" in SCRIPT and "WS_MODE_RANK" in SCRIPT
+    block = SCRIPT[SCRIPT.index("function applyRecUpdate"):SCRIPT.index("function applyRecUpdate") + 400]
+    assert "loadAllData" not in block and "apiFetch" not in block

@@ -12,6 +12,8 @@ F-17  /api/v1/recommendations: limit không giới hạn / không phải số ->
 
 from __future__ import annotations
 
+import json
+
 import os
 import re
 import shutil
@@ -126,3 +128,16 @@ def test_summary_view_drops_heavy_fields_and_detail_endpoint_restores_them(clien
         client.get("/api/v1/recommendations?limit=5").content) / 2
     detail = client.get(f"/api/v1/recommendations/{item['recommendation_id']}").json()
     assert "recommended_playbook" in detail
+
+
+def test_summary_view_is_compact_and_still_feeds_the_cases_view(client):
+    """OPT-03: analyst_review/case_file/thehive/tasks/... made a "summary" record ~14.5 KB (6.2 MB per 500).
+    The list keeps case_meta + task_progress for the Cases view; the investigation lazy-loads the full case file."""
+    _seed_alert()
+    item = client.get("/api/v1/recommendations?limit=1&view=summary").json()["recommendations"][0]
+    for gone in ("analyst_review", "case_file", "thehive", "tasks", "observables", "notes", "extracted_entities"):
+        assert gone not in item, gone
+    assert set(item["task_progress"]) == {"done", "total"} and isinstance(item["case_meta"], dict)
+    assert len(json.dumps(item)) < 6000
+    detail = client.get(f"/api/v1/recommendations/{item['recommendation_id']}").json()
+    assert "case_file" in detail or "analyst_review" in detail

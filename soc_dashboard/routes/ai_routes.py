@@ -236,11 +236,38 @@ async def system_readiness(request: Request) -> JSONResponse:
                         status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
+QUEUE_BACKLOG_SECONDS = 120     # oldest pending item older than this: backlog
+QUEUE_STALLED_SECONDS = 600     # ... and nothing in flight: the worker is probably not consuming
+
+
+def _queue_health() -> Dict[str, Any]:
+    """Ingest queue state for /health (not readiness: a backlog must not make a deploy roll back)."""
+    try:
+        from soar.durable_queue import durable_queue
+        m = durable_queue.get_metrics()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("health: queue metrics failed: %s", type(exc).__name__)
+        return {"status": "unknown"}
+    pending = int(m.get("queued_count") or 0)
+    age = float(m.get("oldest_pending_age_seconds") or 0.0)
+    in_flight = int(m.get("in_flight_count") or 0)
+    if pending and age >= QUEUE_STALLED_SECONDS and not in_flight:
+        status = "stalled_suspected"
+    elif pending and age >= QUEUE_BACKLOG_SECONDS:
+        status = "backlog"
+    else:
+        status = "ok"
+    return {"status": status, "pending": pending, "in_flight": in_flight,
+            "oldest_pending_age_seconds": round(age, 1), "dead_letter": int(m.get("dead_letter_count") or 0),
+            "backend": m.get("backend")}
+
+
 async def system_health(request: Request) -> JSONResponse:
     """GET /api/v1/system/health: measured database state; the AI engine is reported as configured or not, never as
     "OPERATIONAL" without a probe (the evidence-based view is /api/v1/system/integrations)."""
     import anyio
     checks = await anyio.to_thread.run_sync(_readiness_checks)
+    queue = await anyio.to_thread.run_sync(_queue_health)
     db_ok = checks.get("iam_db") == "ok" and checks.get("recommendation_store") == "ok"
     try:
         from soc_dashboard.server import service
@@ -256,6 +283,7 @@ async def system_health(request: Request) -> JSONResponse:
             "status": "CONFIGURED" if ai_configured else "NOT_CONFIGURED",
             "probed": False,
         },
+        "queue": queue,
     }, status_code=200, headers={"Cache-Control": "no-store"})
 
 
