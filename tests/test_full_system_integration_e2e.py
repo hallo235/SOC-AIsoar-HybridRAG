@@ -57,6 +57,7 @@ class TestE2EScenarioA_NormalEvent:
         }
 
         with TestClient(app) as client:
+            login_client(client, "soc_l2")
             resp = client.post(
                 "/api/webhook/wazuh",
                 json=alert_payload,
@@ -205,6 +206,7 @@ class TestE2EScenarioF_MultiWorkerConcurrency:
 
 
 from iam_test_support import TEST_IAM_USERS
+from iam_test_support import login_client  # strict IAM (production mode) needs a session
 
 
 class TestE2EScenarioG_FrontendConsistency:

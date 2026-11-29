@@ -32,12 +32,28 @@ def test_invalid_reference_rejected():
         _mod().resolve_commit("HEAD; rm -rf /")
 
 
-def test_incomplete_commit_fails_gate_without_writing_archive(tmp_path, capsys):
-    """A commit that lacks runtime files must fail the gate and list them. The repository's root commit predates the
-    worker/queue code in every clone (HEAD itself became complete with the 2026-11-28 release baseline)."""
+def test_incomplete_commit_fails_gate_without_writing_archive(tmp_path, capsys, monkeypatch):
+    """A commit that lacks runtime files must fail the gate and list them.
+
+    The incomplete commit is synthesised (a tree with only README.md) in a throw-away object directory that borrows the real objects
+    as alternates: nothing is written to the repository's .git, and it works in shallow CI clones, where the old
+    "root commit" trick saw HEAD itself (complete) and the gate passed."""
+    import subprocess
     m = _mod()
-    root_commit = m._git("rev-list", "--max-parents=0", "HEAD").split()[0]
-    rc = m.build(root_commit, tmp_path / "dist", skip_import_check=True)
+    real_objects = Path(m._git("rev-parse", "--absolute-git-dir")) / "objects"
+    scratch = tmp_path / "objects"
+    scratch.mkdir()
+    monkeypatch.setenv("GIT_OBJECT_DIRECTORY", str(scratch))
+    monkeypatch.setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", str(real_objects))
+    for k, v in {"GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@example.test",
+                 "GIT_COMMITTER_NAME": "test", "GIT_COMMITTER_EMAIL": "test@example.test"}.items():
+        monkeypatch.setenv(k, v)
+    git = lambda *a, data=b"": subprocess.run(["git", *a], cwd=ROOT, input=data, check=True,  # noqa: E731
+                                              capture_output=True).stdout.decode().strip()
+    blob = git("hash-object", "-w", "--stdin", data=b"incomplete fixture\n")
+    tree = git("mktree", data=f"100644 blob {blob}\tREADME.md\n".encode())   # no soar/worker.py etc.
+    incomplete = m._git("commit-tree", tree, "-m", "incomplete fixture")
+    rc = m.build(incomplete, tmp_path / "dist", skip_import_check=True)
     out = capsys.readouterr().out
     assert rc == 1 and not (tmp_path / "dist").exists()
     assert "missing_runtime_files" in out and "soar/worker.py" in out

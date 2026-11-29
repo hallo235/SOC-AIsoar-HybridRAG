@@ -94,6 +94,7 @@ class TestDurableQueueCore:
 class TestIngestionAPIIntegration:
     def test_webhook_with_durable_queue_and_metrics(self):
         client = TestClient(app, raise_server_exceptions=False)
+        login_client(client, "soc_l2")
 
         alert_payload = {
             "id": "wh-durable-001",
@@ -127,6 +128,7 @@ class TestIngestionAPIIntegration:
 
 import os
 from iam_test_support import TEST_IAM_USERS
+from iam_test_support import login_client  # strict IAM (production mode) needs a session
 
 
 class TestDLQSecurityAndReplayAuthorization:

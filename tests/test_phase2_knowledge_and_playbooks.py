@@ -10,6 +10,7 @@ Kiểm thử toàn diện cho Phase 2 & Phase 3:
 from unittest.mock import MagicMock, patch
 import pytest
 from starlette.testclient import TestClient
+from iam_test_support import login_client
 
 from soar.schemas import NormalizedAlert
 from soar.knowledge_retriever import Neo4jKnowledgeRetriever, knowledge_retriever, WAF_ATTACK_MITRE_MAPPING
@@ -248,7 +249,9 @@ def client():
     orig_store = service.orchestrator.recommendation_store
     test_store = RecommendationStore(db_path=":memory:")
     service.orchestrator.recommendation_store = test_store
-    yield TestClient(app)
+    c = TestClient(app)
+    login_client(c, "soc_l2")  # strict IAM (production mode): the API needs a session
+    yield c
     service.orchestrator.recommendation_store = orig_store
 
 
@@ -300,7 +303,7 @@ def test_api_approval_decision_does_not_execute_or_resolve_incident(client):
     assert rec_res.status_code == 200
     updated_rec = rec_res.json()
     assert updated_rec["status"] == "IN_REVIEW"
-    assert updated_rec["analyst_review"]["reviewed_by"] == "soc1_senior_analyst"
+    assert updated_rec["analyst_review"]["reviewed_by"] == "soc_l2"  # F-04: authenticated identity, not the body value
     assert updated_rec["analyst_review"]["approval"]["executed"] is False
     assert updated_rec["analyst_review"]["case_file"]["status"] == "IN_PROGRESS"
     assert all(

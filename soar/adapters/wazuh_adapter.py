@@ -12,6 +12,7 @@ Implements:
 from __future__ import annotations
 
 import logging
+import ntpath  # Windows agents send C:\...\x.exe; posix basename would keep the whole path on Ubuntu
 import os
 import uuid
 from typing import Any, Dict, List, Optional
@@ -158,7 +159,7 @@ class WazuhAdapter(BaseSecurityAdapter):
             or win_eventdata.get("Image")
         )
         if process_name and ("\\" in str(process_name) or "/" in str(process_name)):
-            proc_basename = os.path.basename(str(process_name))
+            proc_basename = ntpath.basename(str(process_name))
         else:
             proc_basename = str(process_name) if process_name else None
 

@@ -181,6 +181,17 @@ def test_wazuh_adapter_normalization_ransomware_vss(wazuh_fixtures):
     assert "delete shadows" in event.process_command_line
 
 
+def test_windows_process_paths_are_split_on_a_linux_host(wazuh_fixtures, monkeypatch):
+    """Production runs on Ubuntu: os.path is posixpath there and does not split C:\...\vssadmin.exe.
+    Simulate it on any OS by swapping os.path for posixpath inside both adapters."""
+    import posixpath
+    from soar.adapters import endpoint_adapter, wazuh_adapter
+    monkeypatch.setattr(wazuh_adapter.os, "path", posixpath)
+    monkeypatch.setattr(endpoint_adapter.os, "path", posixpath)
+    event = WazuhAdapter().normalize_event(wazuh_fixtures[3])
+    assert event.process_name == "vssadmin.exe"
+
+
 def test_wazuh_adapter_interoperability_with_normalized_alert(wazuh_fixtures):
     """Verify to_normalized_alert produces fully compatible dictionary for existing SOAR pipelines."""
     adapter = WazuhAdapter()

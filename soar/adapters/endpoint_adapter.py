@@ -13,6 +13,7 @@ Implements:
 from __future__ import annotations
 
 import logging
+import ntpath  # Windows agents send C:\...\x.exe; posix basename would keep the whole path on Ubuntu
 import os
 import re
 import uuid
@@ -148,7 +149,7 @@ class EndpointAdapter(BaseSecurityAdapter):
 
         if isinstance(proc_obj, dict):
             image_path = str(proc_obj.get("path") or proc_obj.get("name") or "")
-            process_name = str(proc_obj.get("name") or (os.path.basename(image_path) if image_path else "unknown_process"))
+            process_name = str(proc_obj.get("name") or (ntpath.basename(image_path) if image_path else "unknown_process"))
             command_line = str(proc_obj.get("command_line") or image_path)
             raw_pid = proc_obj.get("pid")
             process_id = int(str(raw_pid), 0) if raw_pid and str(raw_pid).isalnum() else None
@@ -160,7 +161,7 @@ class EndpointAdapter(BaseSecurityAdapter):
                 or raw_event.get("process")
                 or ""
             )
-            process_name = os.path.basename(image_path) if image_path else "unknown_process"
+            process_name = ntpath.basename(image_path) if image_path else "unknown_process"
             command_line = str(
                 event_data.get("CommandLine")
                 or event_data.get("command_line")
@@ -172,12 +173,12 @@ class EndpointAdapter(BaseSecurityAdapter):
 
         if isinstance(parent_obj, dict):
             parent_image = str(parent_obj.get("path") or parent_obj.get("name") or "")
-            parent_process_name = str(parent_obj.get("name") or (os.path.basename(parent_image) if parent_image else ""))
+            parent_process_name = str(parent_obj.get("name") or (ntpath.basename(parent_image) if parent_image else ""))
             raw_ppid = parent_obj.get("pid")
             parent_pid = int(str(raw_ppid), 0) if raw_ppid and str(raw_ppid).isalnum() else None
         else:
             parent_image = str(event_data.get("ParentImage") or event_data.get("ParentProcessName") or "")
-            parent_process_name = os.path.basename(parent_image) if parent_image else None
+            parent_process_name = ntpath.basename(parent_image) if parent_image else None
             raw_ppid = event_data.get("ParentProcessId") or event_data.get("ppid")
             parent_pid = int(str(raw_ppid), 0) if raw_ppid and str(raw_ppid).isalnum() else None
 

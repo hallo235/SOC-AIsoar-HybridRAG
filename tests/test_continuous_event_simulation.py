@@ -24,6 +24,7 @@ from starlette.testclient import TestClient
 
 from soar.durable_queue import durable_queue
 from soc_dashboard.server import app
+from iam_test_support import login_client  # strict IAM (production mode) needs a session
 
 
 def generate_synthetic_event(
@@ -142,6 +143,7 @@ class TestContinuousSimulation:
     def test_continuous_ingestion_and_latency_profile(self):
         """Xác thực khả năng nạp liên tục 40 sự kiện, kiểm tra tỷ lệ chấp nhận và phân vị độ trễ."""
         client = TestClient(app, raise_server_exceptions=False)
+        login_client(client, "soc_l2")
         simulator = ContinuousStreamSimulator(client)
 
         results = simulator.run_stream(total_events=40, duplicate_ratio=0.25)

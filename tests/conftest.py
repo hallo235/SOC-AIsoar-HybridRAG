@@ -31,6 +31,11 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
+# Production (deploy/ubuntu .env) and CI run with SOC_IAM_STRICT=true. Run the suite in the same mode unless the caller
+# sets it explicitly; otherwise soc_dashboard.iam_guard falls back to non-strict under pytest and API tests pass
+# without a session — which hid 20 failures that CI reported (2026-11-29).
+os.environ.setdefault("SOC_IAM_STRICT", "true")
+
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DB = (ROOT / "data" / "recommendations.db").resolve()
 REAL_CHROMA = (ROOT / "chroma_db").resolve()

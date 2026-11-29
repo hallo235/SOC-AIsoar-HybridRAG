@@ -18,6 +18,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from soar import integration_health as ih
+from iam_test_support import login_client  # strict IAM (production mode) needs a session
 
 KEY = "4n39-test-webhook-key"
 TAILSCALE_ONLINE = {"available": True, "state": "Running", "online": True, "peers_total": 3, "peers_online": 3}
@@ -166,6 +167,7 @@ def test_webhook_rejections_and_acceptance_are_recorded_without_secrets():
 
     with patch.dict(os.environ, {"SOAR_WEBHOOK_TOKEN": KEY}):
         with TestClient(app) as client:
+            login_client(client, "soc_l2")
             bad = client.post("/api/webhook/wazuh", json={"id": "x1", "rule": {"id": "1", "description": "t"}},
                               headers={"X-SOAR-Webhook-Token": "wrong"})
             assert bad.status_code == 401
@@ -217,7 +219,11 @@ def test_real_wazuh_sender_to_real_http_server_end_to_end(tmp_path, monkeypatch)
                 sender.send_to_soar({**alert, "id": "e2e-4n39-badkey"}, url, "not-the-key", max_retries=1)
             assert info.value.status == 401
             import urllib.request
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/integrations/health", timeout=10) as resp:
+            from starlette.testclient import TestClient
+            token = login_client(TestClient(app), "soc_l1")  # strict IAM: health needs a session (same IAM DB)
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/integrations/health",
+                                         headers={"Authorization": f"Bearer {token}"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 report = json.loads(resp.read())
         finally:
             server.should_exit = True
@@ -236,6 +242,7 @@ def test_system_integrations_reflects_evidence_not_constants():
 
     with patch.dict(os.environ, {"SOAR_WEBHOOK_TOKEN": KEY}):
         with TestClient(app) as client:
+            login_client(client, "soar_admin")
             before = client.get("/api/v1/system/integrations").json()
             assert before["subsystems"]["wazuh"]["state"] == "NOT VERIFIED"
             assert "27 tables intact" not in json.dumps(before)          # old hard-coded claim is gone
