@@ -1,17 +1,17 @@
 # STATE — SOC-AIsoar-HybridRAG
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-27 (Mission 4N.41, documentation consolidation)
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-29 (release branch is the single working line; working tree cleaned)
 **Rule:** facts only, each with a label; history lives in git and `docs/archive/`. Update when status changes.
 
 ## 1. Snapshot
 | Item | Value |
 |---|---|
-| Current branch | `docs/documentation-consolidation` (docs commit `0c385b7`, from `feature/wazuh-live-integration` @ `274bd76`) |
-| Last verified code commit | `cb2b9be` (full suite incl. isolated PostgreSQL, §5). `274bd76` adds only docs + a skipped live test; the docs branch adds docs/comments only (suite re-run, §5) |
+| Current branch | `release/2026-11-28-baseline` (pushed; PR open against `main`). `docs/documentation-consolidation` keeps 18 local commits with tailnet identifiers — never push it |
+| Last verified code commit | `dc423df` — GitHub Actions run 46223706082 green (offline-tests 1523 passed + postgres-integration); local suite with requirements-pinned deps (Starlette 1.10) 1523 passed |
 | `main` | `af33651` (unchanged; nothing pushed) |
-| Uncommitted work | ~290 pre-existing modified/untracked paths from Missions 4N.2–4N.39 (never committed; never discard) + untracked `docs/archive/` content |
-| Phase | 4N.40 Wazuh connectivity — code complete, waiting for external infrastructure; 4N.41 docs consolidation |
-| Overall status | **READY FOR REAL INFRASTRUCTURE TESTING** — nothing verified against the real Wazuh lab or the Ubuntu host |
+| Uncommitted work | none on the release branch (`git status` clean, 2026-11-29). The old working tree is kept in `git stash` (`pre-cleanup snapshot 2026-11-29`) and in local backups; 426 of its 434 changed files were byte-identical to `dc423df`, the other 8 were older copies. `docs/archive/`, `reports/`, `artifacts/` stay ignored and untracked |
+| Phase | Realtime Wazuh push → SOAR VERIFIED on staging (2026-11-28); code-only patch `soar-patch-dc423df372c2` built, not yet applied on the VM |
+| Overall status | **STAGING LIVE (push path)** — Indexer pull path still BLOCKED on the partner (W-02/W-03) |
 | Alembic code head | `d3f5a7b9c1e2` (`soar_ai_usage`, uncommitted, ADR-34) ← `c9e2a4f6b8d1` (Indexer pull checkpoints) ← `b8d4f6a0c2e3` ← `a7c3e5d9b1f2` ← `f4a91b2c3d4e` … |
 | SQLAlchemy tables | 27 (metadata count, 2026-11-27) |
 
@@ -29,19 +29,21 @@
 | 4N.39 evidence-based integration health, hardened Wazuh sender, Tailscale package | TESTED (offline) | `docs/infrastructure/tailscale/`, `tests/test_mission4n39_*.py` |
 
 ## 3. In progress
-- **D-01** documentation consolidation (this branch) — see [HANDOFF.md](HANDOFF.md).
+- Apply `soar-patch-dc423df372c2` on the VM and measure (owner) — see [HANDOFF.md](HANDOFF.md).
 
 ## 4. Blocked (needs people)
 Infrastructure partner: read-only Indexer account, Indexer CA (with RFC 5280 key identifiers), ACL
 `tag:soar → tag:wazuh:9200`, real index mappings, integratord retargeted from `:8443` to `https://<soar>:443/api/webhook/wazuh`,
 trust of the SOAR certificate, authorisation for a controlled test alert.
-Owner: commit/push approval for the ~290 legacy paths (GIT-01), production `.env` webhook token, migration of live
+Owner: apply the code-only patch on the VM, production `.env` webhook token, migration of live
 `soar_db` (DB-01), Gemini billing/key rotation (GEM-02/03), staging/production host access (RUN-01).
 Task IDs and details: [TASKS.md](TASKS.md).
 
 ## 5. Latest verified test results
 | Date | Command | Result |
 |---|---|---|
+| 2026-11-29 | GitHub Actions on `dc423df` (Ubuntu, `SOC_IAM_STRICT=true`) | **1523 passed, 33 skipped**; postgres-integration PASS |
+| 2026-11-29 | `.venv` from `requirements.txt` (Starlette 1.10.0): `python -m pytest -q --ignore=tests/live` | **1523 passed, 0 failed, 33 skipped** |
 | 2026-11-27 | `SOAR_EPHEMERAL_PG_URL=…soar_4n40_ephemeral python -m pytest -rs -q` (tree of `cb2b9be`) | **1208 passed, 1 failed, 7 skipped** (227.9 s) |
 | 2026-11-27 | Alembic full chain on empty isolated PostgreSQL 18 + downgrade/upgrade round-trip | PASS (20 PostgreSQL tests) |
 | 2026-11-27 | `python -m pytest -rs -q` on the docs branch (no PostgreSQL URL) | 1188 passed, 1 failed (same vmrun test), 27 skipped |

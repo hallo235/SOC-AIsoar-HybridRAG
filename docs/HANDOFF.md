@@ -227,3 +227,59 @@ Committing these is part of A-01 (owner decision).
   fixed to read `/api/v1/integrations/health` (commit `db01b9f`, hot-patched `soc1.html` sha256 `07ab1efa…`).
   Next: webhook key rotation (both sides, no key in chat/history); L1 dashboard counters show 0 while the queue has
   hundreds of NEW alerts (display bug); sender should not retry on 401.
+- **UI design v2 (2026-11-28, pushed, NOT deployed):** `origin/release/2026-11-28-baseline` = `dfd9b1253e1e` (on top of
+  `9198586`: OBS-01 rejection logging, IAM account CLI, code-only patch channel). Console only (`soc_dashboard/web/soc1.html`):
+  brief tokens dark+light with WCAG AA test, queue chips + bursts, L1 next-actions/bursts/attackers/latency panels,
+  investigation timeline + evidence provenance, approve/reject reason dialog (typed reason is the audit note), approver
+  column fix, header fits 1440 px. No backend/schema/webhook/worker/auth/approval-rule change.
+  Tests: full suite 1508 passed / 3 failed before fixes → the 3 (advisory label wording ×2, stale TLS-02 assertion) fixed,
+  55/55 in those files. Headless Edge screenshots (stub API, synthetic data) in the session scratchpad `ui_harness/out_v2`.
+  Patch: `D:/soar-release/soar-patch-dfd9b1253e1e.tar.gz` sha256 `adc9230b915f213d061b396d8594ccbe425a5bd1a9f512b7a65ea9084267b6d7`.
+  **Next action (owner):** copy tarball + `.sha256` to the VM, `sudo bash /opt/soc-aisoar/deploy/ubuntu/apply_patch.sh
+  /tmp/soar-patch-dfd9b1253e1e.tar.gz`; then account clean-up via `soar/iam/cli.py`. Later: `/dev` page, CI Linux 401s.
+- **UI design v3 (2026-11-29, pushed, NOT deployed):** `origin/release/2026-11-28-baseline` = `4dfb1e0` (on `dfd9b12`).
+  Frontend only (`soc1.html` + console tests). Colorful enterprise SOC design system (4 colour families, AA test),
+  L1 dashboard charts from API data, queue/approval/investigation redesign, removed fabricated UI values (static
+  pipeline strip, pre-ticked SOP, default host/attack, admin "HEALTHY"), AI DEGRADED now matches real `ai_mode`
+  values, L1 Escalate/Request approval via existing `ESCALATED` status. Full suite 1514 passed / 0 failed.
+  Frontend-only patch (local, gitignored): `artifacts/releases/soc-console-visual-redesign.tar.gz`
+  sha256 `090911cfd8cc3b00d3e419c2e25088bc8df8586f6e4d5ca9fa78f7100c11e5df`; accepts VM baseline `db01b9f` (07ab1efa…),
+  no restart. **Next action (owner):** `bash apply_patch.sh --check` then `sudo bash apply_patch.sh` on the VM.
+  Backend follow-ups found: `/api/v1/system/readiness` and `/health` return static values; approval API has no severity.
+- **CI green (2026-11-29):** `origin/release/2026-11-28-baseline` = `81dd24d`; GitHub Actions run 46220142253:
+  offline-tests success (1514 passed, 34 skipped, Ubuntu) + postgres-integration success. Suite now defaults to
+  `SOC_IAM_STRICT=true` (conftest) like CI/production; `login_client()` in `tests/iam_test_support.py` for API tests.
+  Fixed: shallow-clone builder test (synthetic commit in a scratch object dir), Windows process paths on Linux
+  (`ntpath.basename` in wazuh/endpoint adapters — code change, needs the next code-only patch to reach Ubuntu).
+  Known flaky (Windows only): `test_real_wazuh_sender_to_real_http_server_end_to_end` WinError 10053 race.
+  Next: step 2 of the audit — GZip middleware, readiness/health truthfulness, approval risk default 50.
+- **Audit steps 2–4 (2026-11-29):** `origin/release/2026-11-28-baseline` = `d654c17`, CI run 46221337425 green
+  (1520 passed). Truthful `/api/v1/system/readiness` (IAM DB + recommendation store, 503 on failure) and `/health`;
+  `SelectiveGZipMiddleware` (never auth/webhook); console fetches only the newest 50 on `new-alert`.
+  Not changed on purpose: approval `risk_score` default 50 (only legacy hydration path; orchestrator always passes the
+  rule risk; the PG column is NOT NULL, a change would need a migration).
+  Code-only patch: `D:/soar-release/soar-patch-d654c171bb44.tar.gz` sha256
+  `6fde5d60b6df58e9d6b567344dc78142c15d9258404c84837661af9339f29e12` (+ `D:/soar-release/apply_patch.sh`, not on
+  the VM release 64cf494). Supersedes the frontend-only package. **Next action (owner):** copy both + `.sha256` to the VM,
+  `sudo bash apply_patch.sh /tmp/soar-patch-d654c171bb44.tar.gz`.
+  Worktree for release work: a second git worktree (branch release/2026-11-28-baseline, removed after the 2026-11-29 cleanup;
+  clean, suite 1520 passed). This directory stays on docs/documentation-consolidation with the uncommitted history.
+- **Towards 9.0 (2026-11-29):** release tip `dc423df`, CI run 46223706082 green (1523 passed). Realtime: ingest events
+  (new-alert + analysis-completed) fetch the newest 50; status changes applied from the event payload; approvals
+  refresh counters only. `view=summary` slimmed (case_meta/task_progress instead of analyst_review/case_file/...):
+  measured 500-row list 6.2 MB -> 1.2 MB raw / 57 KB gzip, newest-50 7 KB gzip; 500-row list still ~800 ms
+  (store decodes full JSON rows — next optimisation is column projection in the store). `/health` reports the ingest
+  queue (ok/backlog/stalled_suspected). Finding: webhook rate limit is 120/min per client
+  (`SOAR_WEBHOOK_RATE_LIMIT`), a single Wazuh manager bursting above it gets 429.
+  Patch: `D:/soar-release/soar-patch-dc423df372c2.tar.gz` sha256
+  `9185251c6ec6ba6648c3e16e13108a63034af509f03ad10a1058113b99faeabc` (supersedes d654c171bb44) + `apply_patch.sh`.
+  Backups of this directory's uncommitted work: `D:/soar-backups/untracked-20261129T041520Z.tar.gz` (328 files) and
+  `D:/soar-backups/uncommitted-modified-20261129T041520Z.patch`.
+- **Working tree cleanup (2026-11-29):** the repository directory now works directly on `release/2026-11-28-baseline`
+  (`dc423df`, `git status` clean); the temporary second worktree was removed. Before switching, every changed file was
+  compared with `dc423df`: 426 of 434 were byte-identical, 8 were older copies (5 code/tests superseded, HANDOFF notes
+  ported here, TASKS A-01 updated). Kept, nothing deleted: `git stash` entry "pre-cleanup snapshot 2026-11-29",
+  local tarball/patch backups outside the repository (untracked files, uncommitted diff, previously-ignored
+  `docs/archive/`, `reports/`, `artifacts/`, `scratch/`). Ignored local state (`.env`, `data/*.db`, `chroma_db/`) untouched.
+  Restore if ever needed: `git switch docs/documentation-consolidation && git stash pop`.
+
