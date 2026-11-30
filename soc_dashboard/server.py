@@ -1367,8 +1367,28 @@ class DashboardService:
                 "reviewed_by": approver,
             })
 
+        # EDR-LIVE-01 (ADR-47): an APPROVED block of an executable scenario (S4/S7) runs through the governed gateway
+        # when live response is enabled; every refusal is recorded with its rule. Off => advisory behaviour unchanged.
+        response_execution = None
+        if rec and str(record.status).upper() == "APPROVED":
+            from soar.edr.live_bridge import KEY as EXEC_KEY, execute_for_approval
+            store_r = self.orchestrator.recommendation_store
+            fresh = store_r.get_recommendation(rec["recommendation_id"]) or rec
+            response_execution = await run_in_threadpool(
+                lambda: execute_for_approval(record, fresh, approver=approver, approver_user_id=approver_user_id,
+                                             store=store_r))
+            if response_execution is not None:
+                review_x = dict(fresh.get("analyst_review") or {})
+                review_x[EXEC_KEY] = response_execution
+                store_r.update_review(fresh["recommendation_id"], status=fresh.get("status") or new_status,
+                                      analyst_review=review_x, reviewed_by=approver, actor_user_id=approver_user_id,
+                                      audit_action="active_response_execution")
+                logger.warning("active response %s for approval %s: %s", response_execution.get("state"),
+                               approval_id, response_execution.get("reason") or response_execution.get("error") or "")
+
         await self.events.publish("approval-decided", {"approval": record.to_dict(), "mode": "SOAR_PIPELINE"})
-        return JSONResponse({"status": "SUCCESS", "approval": record.to_dict(), "recommendation_status": new_status})
+        return JSONResponse({"status": "SUCCESS", "approval": record.to_dict(), "recommendation_status": new_status,
+                             "response_execution": response_execution})
 
     async def simulate_web_alert(self, request: Request) -> JSONResponse:
         _require_local(request)

@@ -416,3 +416,17 @@ overview and CLI show `source_mode=live` only, and `/api/v1/alerts/simulate` is 
 the database (nothing deleted). The console derives BACKLOG for a stored NEW alert of an earlier local day (display and
 filter only; stored status and workflow unchanged); a Vietnamese display layer (I18N-01) keeps API values English; the AI
 card no longer shows the model id; the active-response contract was checked against the lab's real curl samples.
+
+### ADR-47 — Controlled execution through Four-Eyes for S4/S7, off by default (EDR-LIVE-01) · 2026-11-30 · ACCEPTED
+**Context:** the owner and the lab closed the active-response contract (real curl samples, 651/652/100150 bodies). The
+thesis now states "controlled execution through Four-Eyes, off by default" for S4 (web01) and S7 (dc01) instead of
+"advisory only"; every other scenario stays advisory.
+**Decision:** `soar/edr/live_bridge.py` runs an APPROVED BLOCK through the existing `ResponseGateway` only when
+`SOAR_EDR_LIVE_RESPONSE_ENABLED` and `WAZUH_API_ENABLED` are true, the requester is a human (escalation) distinct from the
+L2 approver, the alert is live, its rule id is in `SOAR_EDR_RULE_IDS`, its agent in `SOAR_EDR_AGENTS`, and the IP is not
+protected (`SOAR_EDR_NEVER_BLOCK`: wazuh01, the SOAR host, the VMware host's management IP, the four fw01 gateways —
+values in `.env` only; kali01 deliberately not listed — plus `SOAR_INTERNAL_CIDRS`), and no block of the same IP on the
+agent was submitted within `SOAR_EDR_BLOCK_TTL_S` (persisted check). Strict TLS transport (stdlib, lab root CA in
+`WAZUH_API_CA_FILE`). The outcome is persisted in `analyst_review.response_execution` (the approval keeps the decision
+and `executed: false`); 651/652/100150 are folded into it from any process. Refusals are recorded with their rule.
+`SOAR_WEBHOOK_HMAC_V2_REQUIRED` is turned on only after the lab confirms the v2 sender.

@@ -63,7 +63,7 @@ Skips: live tests (need `SOAR_LIVE_TESTS`), POSIX file modes, `SOAR_POSTGRES_INT
 
 ## 6. Immediate next priorities
 1. Owner: apply `soar-patch-17219470beed` when ready (live-only console, backlog, Vietnamese UI, fixes).
-2. Owner decision: real active response for S4/S7 (changes the advisory-only claim); partner rotates `soar_response`.
+2. Active response S4/S7: DECIDED and wired (ADR-47, off by default); S4 live test from the SOAR host after the `.env` setup; S7 waits for the lab's netsh dry-run.
 3. Owner: A-04 (published-password accounts) — staging passwords were reset 2026-11-30 to one shared demo password,
    acceptable only for the lab demo (one person can act as L1 and L2).
 4. Partner: Indexer pull prerequisites D1–D4 (W-02), then the live tests (W-03).

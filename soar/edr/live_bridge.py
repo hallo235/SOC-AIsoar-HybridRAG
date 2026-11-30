@@ -1,0 +1,264 @@
+"""
+soar/edr/live_bridge.py — controlled execution of an APPROVED Four-Eyes block (EDR-LIVE-01, ADR-47).
+
+Decision 2026-11-30 (owner + lab): S4 (web01) and S7 (dc01) move from "advisory only" to "controlled execution through
+Four-Eyes, off by default". Nothing runs unless ALL of these hold:
+  * SOAR_EDR_LIVE_RESPONSE_ENABLED=true and WAZUH_API_ENABLED=true (both default off);
+  * the approval is APPROVED by an L2 who is not the requester, and the requester is a human (escalation), never the
+    orchestrator;
+  * the alert is a live record, its rule id is in SOAR_EDR_RULE_IDS and its agent id in SOAR_EDR_AGENTS;
+  * the target is a valid external IP: never one in SOAR_EDR_NEVER_BLOCK (lab: wazuh01, the SOAR host, the VMware host's
+    management IP, the four fw01 gateways) or in SOAR_INTERNAL_CIDRS; real values live in .env only (public repo);
+  * no block of the same IP on the same agent was submitted in the last SOAR_EDR_BLOCK_TTL_S seconds (persisted check,
+    works across the API and worker processes and across restarts).
+The result is persisted in ``analyst_review.response_execution`` (the approval record keeps the decision only and its
+advisory ``executed: false``). Wazuh results (651/652/100150) arriving through the webhook — usually in the worker
+process — are folded into that persisted record by :func:`fold_ar_event_persisted`.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import http.client
+import ipaddress
+import json as _json
+import logging
+import os
+import urllib.parse
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+from .ar_telemetry import BLOCK_FAILED, BLOCK_REPORTED, UNBLOCKED, ArEvent
+from .inventory import EndpointInventory
+from .response_gateway import ResponseGateway, ResponsePolicyError, ResponseState
+from .wazuh_client import WazuhApiError, WazuhHttpClient
+
+logger = logging.getLogger("soar.edr.live_bridge")
+
+KEY = "response_execution"
+IN_FORCE = {"SUBMITTED", "APPLIED_REPORTED", "PARTIAL", "TIMED_OUT", "VERIFIED"}
+SYSTEM_REQUESTERS = {"", "system:orchestrator", None}
+
+
+def _truthy(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def live_enabled() -> bool:
+    return _truthy("SOAR_EDR_LIVE_RESPONSE_ENABLED") and _truthy("WAZUH_API_ENABLED")
+
+
+def _csv(name: str) -> List[str]:
+    return [x.strip() for x in os.getenv(name, "").split(",") if x.strip()]
+
+
+def _networks(name: str) -> List[ipaddress._BaseNetwork]:
+    out = []
+    for item in _csv(name):
+        try:
+            out.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            logger.warning("ignoring invalid network in %s", name)
+    return out
+
+
+def protected_reason(ip: str) -> Optional[str]:
+    """Why this IP may never be blocked, or None."""
+    try:
+        addr = ipaddress.ip_address(str(ip).strip())
+    except ValueError:
+        return "not a valid IP address"
+    if addr.is_loopback or addr.is_unspecified or addr.is_multicast or addr.is_link_local:
+        return "loopback/unspecified/multicast/link-local"
+    if any(addr in n for n in _networks("SOAR_EDR_NEVER_BLOCK")):
+        return "listed in SOAR_EDR_NEVER_BLOCK (infrastructure)"
+    if any(addr in n for n in _networks("SOAR_INTERNAL_CIDRS")):
+        return "internal source (SOAR_INTERNAL_CIDRS)"
+    return None
+
+
+def ttl_seconds() -> int:
+    try:
+        return max(60, int(os.getenv("SOAR_EDR_BLOCK_TTL_S", "900")))
+    except ValueError:
+        return 900
+
+
+def _parse(ts: Any) -> Optional[datetime]:
+    try:
+        d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+# ── real HTTPS transport (stdlib, strict TLS — same context builder as the Indexer client) ──────────────────────────
+
+def make_transport(ca_file: str) -> Callable[..., Dict[str, Any]]:
+    from soar.wazuh_indexer.client import build_tls_context
+    ctx = build_tls_context(ca_file)
+
+    def transport(method: str, url: str, headers: Optional[Dict[str, str]] = None, json: Any = None,
+                  timeout: float = 10.0, verify: bool = True, auth: Optional[tuple] = None) -> Dict[str, Any]:
+        if not verify:
+            raise ValueError("TLS verification cannot be disabled")
+        u = urllib.parse.urlsplit(url)
+        if u.scheme != "https":
+            raise ValueError("Wazuh API must use HTTPS")
+        h = dict(headers or {})
+        if auth:
+            h["Authorization"] = "Basic " + base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
+        body = None
+        if json is not None:
+            body = _json.dumps(json).encode("utf-8")
+            h["Content-Type"] = "application/json"
+        conn = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=timeout, context=ctx)
+        try:
+            conn.request(method, u.path + (("?" + u.query) if u.query else ""), body=body, headers=h)
+            resp = conn.getresponse()
+            raw = resp.read(1_000_000)
+            status = resp.status
+        finally:
+            conn.close()
+        try:
+            doc = _json.loads(raw.decode("utf-8")) if raw else {}
+        except ValueError:
+            doc = {}
+        return {"status": status, "json": doc}
+
+    return transport
+
+
+def default_api() -> WazuhHttpClient:
+    ca = os.getenv("WAZUH_API_CA_FILE", "").strip()
+    if not ca:
+        raise WazuhApiError("WAZUH_API_CA_FILE is not set (the lab root CA for the Manager API)")
+    return WazuhHttpClient(transport=make_transport(ca))
+
+
+# ── eligibility and execution ─────────────────────────────────────────────────────────────────────────────────────
+
+def _field(record: Any, name: str) -> Any:
+    return record.get(name) if isinstance(record, dict) else getattr(record, name, None)
+
+
+def eligibility(record: Any, rec: Dict[str, Any]) -> tuple:
+    """(ok, reason, context) — every refusal names its rule."""
+    if str(_field(record, "status") or "").upper() != "APPROVED":
+        return False, "approval is not APPROVED", {}
+    if str(_field(record, "action") or "").upper() != "BLOCK":
+        return False, "proposed action is not BLOCK", {}
+    if str(rec.get("source_mode") or "") != "live":
+        return False, "alert is not a live record", {}
+    if _field(record, "requested_by") in SYSTEM_REQUESTERS:
+        return False, "no human requester (escalate first: Four-Eyes needs two people)", {}
+    alert = rec.get("source_alert") if isinstance(rec.get("source_alert"), dict) else {}
+    raw = alert.get("original_source") if isinstance(alert.get("original_source"), dict) else alert
+    agent = raw.get("agent") if isinstance(raw.get("agent"), dict) else {}
+    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
+    agent_id = str(agent.get("id") or "").strip()
+    rule_id = str(rule.get("id") or alert.get("rule_id") or "").strip()
+    ip = str(_field(record, "target") or "").strip()
+    ctx = {"agent_id": agent_id, "agent_name": agent.get("name"), "rule_id": rule_id, "ip": ip}
+    if not agent_id.isdigit() or agent_id not in _csv("SOAR_EDR_AGENTS"):
+        return False, f"agent '{agent_id or '?'}' is not in SOAR_EDR_AGENTS", ctx
+    if rule_id not in _csv("SOAR_EDR_RULE_IDS"):
+        return False, f"rule '{rule_id or '?'}' is not an executable scenario (SOAR_EDR_RULE_IDS)", ctx
+    why = protected_reason(ip)
+    if why:
+        return False, f"target {ip or '?'} is protected: {why}", ctx
+    return True, "", ctx
+
+
+def _executions(store: Any, limit: int = 500) -> List[Dict[str, Any]]:
+    try:
+        recs = store.list_recommendations(limit=limit, source_mode="live")
+    except TypeError:
+        recs = store.list_recommendations(limit=limit)
+    return [r for r in recs if isinstance((r.get("analyst_review") or {}).get(KEY), dict)]
+
+
+def _active_block(store: Any, agent_id: str, ip: str, now: datetime) -> Optional[str]:
+    for r in _executions(store):
+        ex = r["analyst_review"][KEY]
+        sent = _parse(ex.get("submitted_at"))
+        if (ex.get("agent_id") == agent_id and ex.get("ip") == ip and ex.get("state") in IN_FORCE and sent
+                and (now - sent).total_seconds() < ttl_seconds()):
+            return r.get("recommendation_id")
+    return None
+
+
+def _ticket(approval_id: str) -> str:
+    return "SOC-" + str(int(hashlib.sha256(str(approval_id).encode()).hexdigest()[:8], 16) % 10**8)
+
+
+def execute_for_approval(record: Any, rec: Dict[str, Any], *, approver: str, approver_user_id: Optional[str],
+                         store: Any, api: Any = None, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """Run the approved block when every rule allows it. None = live response off (advisory behaviour unchanged)."""
+    if not live_enabled():
+        return None
+    now = now or datetime.now(timezone.utc)
+    base = {"decided_by": approver, "approval_id": _field(record, "approval_id"), "at": now.isoformat()}
+    ok, reason, ctx = eligibility(record, rec)
+    if not ok:
+        return {**base, **ctx, "state": "NOT_EXECUTED", "reason": reason, "executed": False}
+    existing = _active_block(store, ctx["agent_id"], ctx["ip"], now)
+    if existing:
+        return {**base, **ctx, "state": "NOT_EXECUTED", "executed": False,
+                "reason": f"already blocked on this agent by {existing} within {ttl_seconds()} s"}
+    try:
+        api = api or default_api()
+        inv = EndpointInventory()
+        ep = inv.upsert_from_wazuh(api.get_agent(ctx["agent_id"]) or {"id": ctx["agent_id"]})
+        gw = ResponseGateway(inv, api, live_enabled=True, clock=lambda: now)
+        req = gw.request(capability="block_ip", endpoint_id=ep.endpoint_id, params={"ip": ctx["ip"]},
+                         requester=str(_field(record, "requested_by")),
+                         requester_id=_field(record, "requested_by_user_id"),
+                         requester_permissions=["edr:respond:network"],
+                         reason=str(_field(record, "reason") or "Four-Eyes approved block")[:500],
+                         ticket_ref=_ticket(base["approval_id"]))
+        gw.approve(req.request_id, approver=approver, approver_id=approver_user_id,
+                   approver_permissions=["edr:respond:approve"], reason="Four-Eyes approval in SOAR")
+        gw.execute(req.request_id, executor=approver, executor_permissions=["edr:respond:execute"])
+        res = req.execution_result or {}
+        return {**base, **ctx, "request_id": req.request_id, "state": req.state, "executed": bool(req.executed),
+                "command": res.get("command"), "submitted_at": res.get("submitted_at"),
+                "error": res.get("error"), "audit": [{"action": a["action"], "result": a["result"], "hash": a["hash"]}
+                                                      for a in gw.audit_log]}
+    except (ResponsePolicyError, WazuhApiError, ValueError, OSError) as exc:
+        return {**base, **ctx, "state": "FAILED", "executed": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+# ── Wazuh results folded into the persisted execution (any process) ───────────────────────────────────────────────
+
+def fold_ar_event_persisted(store: Any, event: ArEvent, *, match_window_s: float = 120.0) -> List[str]:
+    """Update the persisted execution(s) a 651/652/100150 result answers. Returns the recommendation ids changed."""
+    ev_time = _parse(event.timestamp) or datetime.now(timezone.utc)
+    rows = [r for r in _executions(store) if r["analyst_review"][KEY].get("agent_id") == event.agent_id]
+    evidence = {"rule_id": event.rule_id, "alert_id": event.alert_id, "timestamp": event.timestamp}
+    targets: List[tuple] = []
+    if event.kind == BLOCK_REPORTED:
+        targets = [(r, "APPLIED_REPORTED") for r in rows
+                   if r["analyst_review"][KEY].get("ip") == event.ip and r["analyst_review"][KEY].get("state") == "SUBMITTED"]
+    elif event.kind == UNBLOCKED:
+        targets = [(r, "UNBLOCKED") for r in rows if r["analyst_review"][KEY].get("ip") == event.ip
+                   and r["analyst_review"][KEY].get("state") in ("SUBMITTED", "APPLIED_REPORTED", "VERIFIED")]
+    elif event.kind == BLOCK_FAILED:
+        near = [r for r in rows if r["analyst_review"][KEY].get("state") == "SUBMITTED"
+                and _parse(r["analyst_review"][KEY].get("submitted_at"))
+                and abs((ev_time - _parse(r["analyst_review"][KEY]["submitted_at"])).total_seconds()) <= match_window_s]
+        if len(near) == 1:
+            targets = [(near[0], "FAILED")]
+    changed = []
+    for r, state in targets:
+        review = dict(r.get("analyst_review") or {})
+        ex = dict(review[KEY])
+        ex["state"] = state
+        ex["executed"] = state in ("APPLIED_REPORTED", "UNBLOCKED")
+        ex.setdefault("results", []).append({**evidence, "state": state})
+        review[KEY] = ex
+        store.update_review(r["recommendation_id"], status=r.get("status") or "IN_REVIEW", analyst_review=review,
+                            reviewed_by="wazuh:active-response", audit_action="active_response_result")
+        changed.append(r["recommendation_id"])
+    return changed

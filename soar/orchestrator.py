@@ -189,6 +189,13 @@ class SOAROrchestrator:
             ar_telemetry_log.record(ar_event)
             gateway = getattr(self, "response_gateway", None)
             changed = gateway.apply_ar_event(ar_event) if gateway is not None else []
+            folded: List[str] = []
+            if self.recommendation_store is not None:  # EDR-LIVE-01: persisted executions (API or worker process)
+                try:
+                    from .edr.live_bridge import fold_ar_event_persisted
+                    folded = fold_ar_event_persisted(self.recommendation_store, ar_event)
+                except Exception as exc:  # a telemetry fold must never fail the ingestion
+                    errors.append(f"active-response fold failed: {type(exc).__name__}")
             stages.append({"stage": "INGESTION", "status": "COMPLETED", "label": "Active-response result recorded"})
             return OrchestrationResult(
                 status="RESPONSE_TELEMETRY",
@@ -196,7 +203,7 @@ class SOAROrchestrator:
                 event_id=str(ar_event.alert_id or "unknown"),
                 alert={"active_response": ar_event.to_dict()},
                 rule_decision={"verdict": "RESPONSE_TELEMETRY", "rule_id": ar_event.rule_id, "kind": ar_event.kind,
-                               "requests_updated": [r.request_id for r in changed]},
+                               "requests_updated": [r.request_id for r in changed], "executions_updated": folded},
                 pipeline_stages=stages.finalize(),
             )
 
