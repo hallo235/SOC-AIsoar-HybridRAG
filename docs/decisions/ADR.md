@@ -405,6 +405,12 @@ only annotated; 652 = timeout removal). The orchestrator returns `RESPONSE_TELEM
 recommendation or approval (a "Host Blocked" alert would otherwise propose blocking the same IP again); the webhook answers
 202 and the raw alert stays durable in the ingest queue. 651+srcip is the agent's own report (`independent: false`),
 never an independent observation of the firewall state.
+**EDR-AR-03 addendum (dc01/netsh, lab commit 98d7245, 2026-12-01):** 651/652 only match `firewall-drop` (web01). For
+`netsh` on dc01 (agent 002, Windows Firewall In+Out rules) the lab added children of the generic rule 657: 100151 = block
+(as 651, also its no-srcip failure companion), 100152 = unblock (as 652). 100150 is shared by both agents and lost the
+`web` group; SOAR never filtered on groups or descriptions. Lab rule ids (1001xx) do not need the decoder check; 657 itself
+stays out (it also covers e.g. `restart-wazuh.exe`). Only `alert.timestamp` (UTC) is used; the dc01 AR log line is local
+time (UTC+7). Duplicate calls reset the 900 s timer on both agents; SOAR keeps refusing a repeat inside the TTL.
 
 ### ADR-46 — Operational console shows live data only; "new" means new today (LIVE-01, NEW-01) · 2026-11-30 · ACCEPTED
 **Context:** owner review on the staging host: lab-test and simulation records were mixed with live Wazuh alerts, the

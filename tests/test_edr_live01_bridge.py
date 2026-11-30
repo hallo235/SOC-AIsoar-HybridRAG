@@ -19,6 +19,8 @@ from soc_dashboard.server import app, service
 
 AGENT = {"id": "001", "name": "web01", "ip": "192.0.2.10", "status": "active", "version": "Wazuh v4.14.11",
          "os": {"name": "Ubuntu", "platform": "ubuntu", "version": "22.04"}}
+DC01 = {"id": "002", "name": "dc01", "ip": "192.0.2.20", "status": "active", "version": "Wazuh v4.14.11",
+        "os": {"name": "Microsoft Windows Server 2022", "platform": "windows", "version": "10.0.20348"}}
 RULE = "31101"
 GATEWAY_IP = "203.0.113.1"  # stands for a fw01 gateway in SOAR_EDR_NEVER_BLOCK (documentation range)
 
@@ -30,7 +32,7 @@ def live_env(monkeypatch):
                  "SOAR_EDR_BLOCK_TTL_S": "900"}.items():
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("SOAR_INTERNAL_CIDRS", raising=False)
-    api = MockWazuhApi([AGENT])
+    api = MockWazuhApi([AGENT, DC01])
     monkeypatch.setattr(lb, "default_api", lambda: api)
     return api
 
@@ -55,10 +57,10 @@ def _auth(client, key):
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
-def _live_case(src_ip):
+def _live_case(src_ip, agent=None):
     alert = {"id": f"live01-{uuid.uuid4().hex[:10]}", "timestamp": "2026-11-30T08:00:00Z", "source_mode": "live",
              "rule": {"id": RULE, "level": 11, "description": "Web path traversal attempt"},
-             "agent": {"id": "001", "name": "web01", "ip": "192.0.2.10"},
+             "agent": agent or {"id": "001", "name": "web01", "ip": "192.0.2.10"},
              "data": {"srcip": src_ip, "url": "/a/../../etc/passwd", "method": "GET"}}
     res = service.orchestrator.process_raw_alert(alert, source="wazuh", is_mock=False)
     assert res.approval_request is not None
@@ -164,3 +166,24 @@ def test_transport_refuses_plain_http_and_disabled_verification(tmp_path):
     from soar.wazuh_indexer.client import IndexerError
     with pytest.raises((IndexerError, OSError, ValueError)):
         lb.make_transport(str(tmp_path / "missing-ca.pem"))
+
+
+def test_dc01_block_uses_netsh_and_100151_100152_are_folded(client, live_env):
+    """EDR-AR-03: agent 002 (Windows) gets netsh; the lab rules 100151/100152 update the persisted execution."""
+    ip = "198.51.100.65"
+    approval_id, rec_id = _live_case(ip, agent={"id": "002", "name": "dc01", "ip": "192.0.2.20"})
+    ex = _escalate_and_approve(client, approval_id, rec_id)["response_execution"]
+    assert ex["state"] == "SUBMITTED" and ex["command"] == "netsh", ex
+    assert live_env.calls[-1]["agent_id"] == "002" and live_env.calls[-1]["alert_data"] == {"srcip": ip}
+
+    def dc01(rule_id, cmd):
+        ev = _ar(rule_id, ip, cmd)
+        ev["agent"] = {"id": "002", "name": "dc01", "ip": "192.0.2.20"}
+        ev["location"] = "active-response\active-responses.log"
+        ev["data"]["parameters"]["program"] = "active-response/bin/netsh.exe"
+        return ev
+    service.orchestrator.process_raw_alert(dc01("100151", "add"), source="wazuh", is_mock=False)
+    assert _execution(rec_id)["state"] == "APPLIED_REPORTED"
+    service.orchestrator.process_raw_alert(dc01("100152", "delete"), source="wazuh", is_mock=False)
+    assert [x["rule_id"] for x in _execution(rec_id)["results"]] == ["100151", "100152"]
+    assert _execution(rec_id)["state"] == "UNBLOCKED"

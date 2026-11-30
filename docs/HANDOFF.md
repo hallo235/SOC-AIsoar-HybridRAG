@@ -40,7 +40,8 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
    after it, only live alerts are shown (non-live records stay in the database).
 2. DECIDED 2026-11-30: controlled execution through Four-Eyes for S4/S7, off by default (ADR-47, wired). Next: set the
    `.env` values on the VM (account, CA, agents, rule ids, never-block list), enable, run the S4 live test plan.
-3. Partner: dc01/netsh dry-run on the AD profile (the `soar_response` password is final for the demo — owner decision 2026-12-01).
+3. Partner: dc01/netsh measured live (lab 98d7245; SOAR side = EDR-AR-03, 100151/100152). The lab snapshot waits for SOAR's
+   confirmation. The `soar_response` password is final for the demo (owner decision 2026-12-01).
 4. Optional: run the PostgreSQL ephemeral suite (`SOAR_EPHEMERAL_PG_URL`) for the new count paths; TP/FP evaluation on
    the live staging alerts; Gemini key on the VM if AI analysis is wanted in the demo.
 
