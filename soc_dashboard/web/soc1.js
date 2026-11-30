@@ -1010,6 +1010,33 @@
       + (when ? ` · ${esc(relTime(Date.parse(when)))}` : '')
       + (why ? `<div class="edr-why">${esc(why)}</div>` : '') + '</div>';
   }
+  /* WF-02 (owner review 2026-12-01): the header row looked like a filter but set the status of the open alert in one
+     click, with no reason, and allowed going back to NEW. It now shows the current status and only the next steps that
+     make sense; closing (RESOLVED / DISMISSED) asks for a reason, which is stored as the decision note. */
+  const WF_STATUS = { NEW: ['Mới', 'New'], BACKLOG: ['Tồn đọng', 'Backlog'], ACKNOWLEDGED: ['Đã nhận', 'Acknowledged'],
+    IN_REVIEW: ['Đang xem xét', 'In review'], ESCALATED: ['Đã chuyển L2', 'Escalated'], RESOLVED: ['Đã xử lý', 'Resolved'],
+    DISMISSED: ['Đã bỏ qua', 'Dismissed'] };
+  const WF_ACTION = { ACKNOWLEDGED: ['Nhận xử lý', 'Acknowledge'], IN_REVIEW: ['Bắt đầu xem xét', 'Start review'],
+    RESOLVED: ['Đóng: đã xử lý', 'Close: resolved'], DISMISSED: ['Đóng: bỏ qua (dương tính giả)', 'Close: dismiss (false positive)'],
+    REOPEN: ['Mở lại', 'Reopen'] };
+  const WF_NEXT = { NEW: ['ACKNOWLEDGED', 'DISMISSED'], BACKLOG: ['ACKNOWLEDGED', 'DISMISSED'],
+    ACKNOWLEDGED: ['IN_REVIEW', 'RESOLVED', 'DISMISSED'], IN_REVIEW: ['RESOLVED', 'DISMISSED'],
+    ESCALATED: ['IN_REVIEW', 'RESOLVED'], RESOLVED: ['REOPEN'], DISMISSED: ['REOPEN'] };
+  function wfBarHtml(rec, curStatus, locked, lockTitle) {
+    const vi = isVi(), id = rec.recommendation_id;
+    const st = curStatus === 'NEW' && effStatus(rec) === 'BACKLOG' ? 'BACKLOG' : curStatus;
+    const label = (WF_STATUS[st] || [st, st])[vi ? 0 : 1];
+    const btns = (WF_NEXT[st] || []).map(a => {
+      const target = a === 'REOPEN' ? 'IN_REVIEW' : a;
+      const cls = a === 'RESOLVED' ? 'btn btn-primary btn-sm' : (a === 'DISMISSED' ? 'btn btn-sm wf-dismiss' : 'btn btn-sm');
+      return `<button class="${cls}" ${locked ? `disabled title="${esc(lockTitle)}"` : ''} onclick="changeRecStatus(${jsArg(id)}, ${jsArg(target)})">${esc(WF_ACTION[a][vi ? 0 : 1])}</button>`;
+    }).join('');
+    return `<div class="wf-bar" data-no-i18n><span class="wf-label">${vi ? 'Trạng thái' : 'Status'}:</span>`
+      + `<span class="chip wf-cur" data-st="${esc(st)}">${esc(label)}</span>`
+      + (btns ? `<span class="wf-sep">${vi ? 'Bước tiếp theo' : 'Next step'}:</span>${btns}` : '')
+      + (locked ? `<span class="action-note wf-lock">${vi ? 'Đang chờ L2 quyết định (Four-Eyes) — quyết định ở màn Duyệt phản ứng trước.' : esc(lockTitle)}</span>` : '')
+      + '</div>';
+  }
   function effStatus(r) {
     const st = String(r.status || r.processing_status || 'NEW').toUpperCase();
     const t = tsOf(r);
@@ -1246,9 +1273,7 @@
     const awaitingDecision = curStatus === 'ESCALATED' && String(apr.status || '').toUpperCase() === 'PENDING'
       && apr.requested_by && apr.requested_by !== 'system:orchestrator';
     const lockTitle = 'Escalated case awaiting the L2 approval decision (Four-Eyes). Decide it in Response Approvals first.';
-    $('inv-status-pills').innerHTML = ['NEW', 'ACKNOWLEDGED', 'IN_REVIEW', 'RESOLVED', 'DISMISSED'].map(s => `
-      <button class="pill-btn ${curStatus === s ? 'active' : ''}" ${awaitingDecision ? `disabled title="${esc(lockTitle)}"` : ''} onclick="changeRecStatus(${jsArg(rec.recommendation_id)}, ${jsArg(s)})">${s}</button>
-    `).join('') + (awaitingDecision ? `<span class="action-note">${esc(lockTitle)}</span>` : '');
+    $('inv-status-pills').innerHTML = wfBarHtml(rec, curStatus, awaitingDecision, lockTitle);
 
     // Observables list
     let obsHtml = observables.map(o => `
@@ -1917,17 +1942,28 @@
 
   /* STATUS TRANSITION */
   window.changeRecStatus = async function(recId, st) {
+    const vi = isVi();
+    let note = `Status updated to ${st} via SOC Console`;
+    if (st === 'RESOLVED' || st === 'DISMISSED') {  // WF-02: closing a case needs the analyst's reason
+      const ask = st === 'RESOLVED'
+        ? (vi ? 'Đóng alert là ĐÃ XỬ LÝ. Ghi lý do / kết quả xử lý (ít nhất 10 ký tự):' : 'Close as RESOLVED. Reason / outcome (at least 10 characters):')
+        : (vi ? 'Đóng alert là BỎ QUA (dương tính giả). Ghi lý do (ít nhất 10 ký tự):' : 'Close as DISMISSED (false positive). Reason (at least 10 characters):');
+      const reason = window.prompt(ask, '');
+      if (reason === null) return;
+      if (reason.trim().length < 10) { alert(vi ? 'Lý do quá ngắn — chưa đổi trạng thái.' : 'Reason too short — status not changed.'); return; }
+      note = reason.trim();
+    }
     try {
       const res = await apiFetch(`/api/v1/recommendations/${encodeURIComponent(recId)}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: st, decision_note: `Status updated to ${st} via SOC Console` }),
+        body: JSON.stringify({ status: st, decision_note: note }),
       });
       if (!res) throw new Error('no response from the server (session expired or network unavailable)');
       if (!res.ok) throw new Error(await apiErrorDetail(res));
       await loadAllData();
     } catch(err) {
-      alert(`Status update failed: ${err.message}`);
+      alert((isVi() ? 'Không đổi được trạng thái: ' : 'Status update failed: ') + err.message);
     }
   };
 

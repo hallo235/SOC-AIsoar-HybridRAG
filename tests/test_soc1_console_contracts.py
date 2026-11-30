@@ -250,6 +250,19 @@ def test_wf01_console_mirrors_workflow_guard():
     assert "apiErrorDetail(res)" in change and "res.status);" not in change
 
 
+def test_wf02_status_row_offers_next_steps_not_setters():
+    """WF-02: the header showed every status as a filter-looking pill that set it in one click (also back to NEW);
+    now the current status plus the valid next steps, and closing needs a reason (>= 10 characters)."""
+    from console_source import console_script
+    src = console_script()
+    assert "$('inv-status-pills').innerHTML = wfBarHtml(" in src
+    assert "['NEW', 'ACKNOWLEDGED', 'IN_REVIEW', 'RESOLVED', 'DISMISSED'].map" not in src
+    nxt = src[src.index("const WF_NEXT"):src.index("function wfBarHtml")]
+    assert "'NEW'" not in nxt.split("=", 1)[1].replace("NEW: [", ""), "no step leads back to NEW"
+    change = src[src.index("window.changeRecStatus"):src.index("async function apiErrorDetail")]
+    assert "window.prompt(" in change and "reason.trim().length < 10" in change
+
+
 def test_notif01_bell_is_a_working_control():
     """NOTIF-01: the bell was a static <span> whose count never changed; it is a button fed by the realtime merge."""
     from console_source import console_markup, console_script
