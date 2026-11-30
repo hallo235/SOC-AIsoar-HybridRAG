@@ -1,15 +1,15 @@
 # STATE — SOC-AIsoar-HybridRAG
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-29 (least privilege, account management, governed playbooks/knowledge, operator CLI, docs v2)
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-30 (staging patched, live-only console, Vietnamese UI, active-response contract)
 **Rule:** facts only, each with a label; older history lives in git. Update when status changes.
 
 ## 1. Snapshot
 | Item | Value |
 |---|---|
 | Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
-| Last pushed commit | `9bf095c` (2026-11-29 work incl. W-05/WF-01, ADR-37…44); code-only patch `soar-patch-17219470beed` built (D:/soar-release), not yet applied on the VM; last CI-verified code `dc423df` (GitHub Actions run 46223706082 green) |
-| Uncommitted work (2026-11-29) | CLI-01/02/03, ROLE-WS-01, IAM-DEL-01, RBAC-LP-01, OSG-01, PB-GOV-01, KB-GOV-01, DEMO-01, DOC-02, LAB-01, PERF-01, MAINT-01 (ADR-37…43) — TESTED locally, not committed, not deployed |
-| Staging/production host | release `64cf494` + console hot-patch; `soar_db` at `d3f5a7b9c1e2` (VERIFIED 2026-11-28); code-only patch `soar-patch-dc423df372c2` built, not applied |
+| Last pushed commit | everything committed and pushed (latest feature commit `1721947`); patch `soar-patch-17219470beed` built, not applied (owner: wait) |
+| Uncommitted work | none |
+| Staging/production host | patch `9bf095ce48bf` applied 2026-11-30 (owner); `soar_db` at `d3f5a7b9c1e2`; CLI installed; AI NOT_CONFIGURED on the VM |
 | Alembic head | `d3f5a7b9c1e2` (no migration in the 2026-11-29 work) |
 | Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |
 | Demo environment | fixed accounts `admin` / `soc1` / `soc2`, isolated DBs outside the repo, `bash scripts/demo/run_demo.sh` (DEMO-01) |
@@ -31,6 +31,8 @@
 ## 3. Latest verified test results
 | Date | Command | Result |
 |---|---|---|
+| 2026-11-30 | `python -m pytest -q -rf -p no:cacheprovider` (strict IAM) on `1721947` | **1662 passed, 0 failed, 34 skipped** |
+| 2026-11-30 | headless Edge audit, fixed accounts (`D:/soar-tools/browser_audit.py`) | soc1 7, soc2 9, admin 6 views; 0 JS errors; 0 HTTP 5xx |
 | 2026-11-29 | `python -m pytest -q -rf` (strict IAM, requirements-pinned `.venv`, working tree of today) | **1591 passed, 0 failed, 34 skipped** |
 | 2026-11-29 | same + `SOAR_EPHEMERAL_PG_URL=…/soar_perf01_ephemeral` (isolated PostgreSQL 18, migrated to `d3f5a7b9c1e2`) | **1618 passed, 0 failed, 7 skipped** |
 | 2026-11-29 | headless Edge audit, fixed accounts (`D:/soar-tools/browser_audit.py`) | soc1 7/7, soc2 9/9, admin 6/6 views; 0 JS errors; 0 HTTP 5xx |
@@ -46,7 +48,9 @@ Skips: live tests (need `SOAR_LIVE_TESTS`), POSIX file modes, `SOAR_POSTGRES_INT
 | Wazuh → SOAR push (token + HMAC, durable queue, worker, console realtime) | VERIFIED 2026-11-28 (owner + partner; `source_mode=live` 90 → 90) |
 | Staging deploy `64cf494`, `soar_db` `d3f5a7b9c1e2`, backup restore-tested | VERIFIED 2026-11-28 (owner-run) |
 | Wazuh Indexer pull | BLOCKED BY EXTERNAL INFRASTRUCTURE (D1–D4 in [integrations/WAZUH.md](integrations/WAZUH.md)) |
-| Operator CLI on Ubuntu (`/usr/local/bin/soar`) | NOT VERIFIED (not installed yet) |
+| Operator CLI on Ubuntu (`/usr/local/bin/soar`) | VERIFIED 2026-11-30 (owner: `soar services`, `soar health`, `soar login`, `soar overview`) |
+| Code-only patch path (`apply_patch.sh`) | VERIFIED 2026-11-30 (`9bf095ce48bf` applied after PATCH-01; automatic backup) |
+| Wazuh active response (`soar_response`, :55000) | contract matched to the lab's real curl samples; live call NOT run (gateway off, owner decision) |
 | Neo4j Aura / ChromaDB contents | NOT VERIFIED since 4N.35 |
 | Live Gemini | PARTIALLY VERIFIED 2026-11-26 (Free Tier; 3.5/3.1-flash-lite respond) |
 
@@ -58,8 +62,8 @@ Skips: live tests (need `SOAR_LIVE_TESTS`), POSIX file modes, `SOAR_POSTGRES_INT
 | WEB-RL | P3 | webhook rate limit 120/min per client — owner to confirm the value for production bursts | decision pending |
 
 ## 6. Immediate next priorities
-1. Owner: approve commit + push of the 2026-11-29 work; then one code-only patch on the VM (`apply_patch.sh`), install
-   the CLI wrapper once, `soar login` + `soar services` on the host.
-2. Owner: rotate/remove published-password accounts on staging (A-04); confirm the webhook rate limit.
-3. Partner: Indexer pull prerequisites D1–D4 (W-02), then the live tests (W-03).
-4. Agent: PERF-01 (column projection for the summary list); browser verification of the role-bound console.
+1. Owner: apply `soar-patch-17219470beed` when ready (live-only console, backlog, Vietnamese UI, fixes).
+2. Owner decision: real active response for S4/S7 (changes the advisory-only claim); partner rotates `soar_response`.
+3. Owner: A-04 (published-password accounts) — staging passwords were reset 2026-11-30 to one shared demo password,
+   acceptable only for the lab demo (one person can act as L1 and L2).
+4. Partner: Indexer pull prerequisites D1–D4 (W-02), then the live tests (W-03).
