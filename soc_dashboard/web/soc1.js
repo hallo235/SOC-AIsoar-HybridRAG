@@ -990,7 +990,33 @@
   }
   function idCell(id) { const s = String(id || ''); const k = Math.max(0, s.length - 6); const pre = s.startsWith('rec-') ? 4 : 0; return `<code class="alert-id-cell" title="${esc(s)}"><span class="id-head"><span class="id-pre">${esc(s.slice(0, pre))}</span>${esc(s.slice(pre, k))}</span><span class="id-tail">${esc(s.slice(k))}</span></code>`; }
   function tsOf(r) { const t = Date.parse(r.timestamp || r.created_at || ''); return Number.isFinite(t) ? t : 0; }
-  function relTime(ms) { if (!ms) return '–'; const d = Math.max(0, (Date.now() - ms) / 1000); if (d < 60) return `${Math.round(d)}s ago`; if (d < 3600) return `${Math.round(d / 60)}m ago`; if (d < 86400) return `${Math.round(d / 3600)}h ago`; return `${Math.round(d / 86400)}d ago`; }
+  /* TIME-01 (2026-11-30): exact local time everywhere (was "16m ago"). Today => HH:MM:SS; other days => DD/MM HH:MM:SS.
+     agoText() keeps the relative hint for tooltips and the secondary line; dayLabel() heads each day in the queue. */
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const isVi = () => !window.SOC_I18N || window.SOC_I18N.lang === 'vi';
+  function clockOf(ms) { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
+  function dayKey(ms) { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+  function dateOf(ms) { const d = new Date(ms); return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`; }
+  function relTime(ms) {
+    if (!ms) return '–';
+    if (dayKey(ms) === dayKey(Date.now())) return clockOf(ms);
+    const d = new Date(ms); return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${clockOf(ms)}`;
+  }
+  function agoText(ms) {
+    if (!ms) return '';
+    const s = Math.max(0, (Date.now() - ms) / 1000), vi = isVi();
+    if (s < 60) return vi ? `${Math.round(s)} giây trước` : `${Math.round(s)}s ago`;
+    if (s < 3600) return vi ? `${Math.round(s / 60)} phút trước` : `${Math.round(s / 60)}m ago`;
+    if (s < 86400) return vi ? `${Math.round(s / 3600)} giờ trước` : `${Math.round(s / 3600)}h ago`;
+    return vi ? `${Math.round(s / 86400)} ngày trước` : `${Math.round(s / 86400)}d ago`;
+  }
+  function dayLabel(ms) {
+    const vi = isVi(), d = new Date(ms), k = dayKey(ms), now = Date.now();
+    const wd = vi ? ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][d.getDay()]
+                  : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()];
+    const rel = k === dayKey(now) ? (vi ? 'Hôm nay' : 'Today') : (k === dayKey(now - 86400000) ? (vi ? 'Hôm qua' : 'Yesterday') : '');
+    return `${rel ? rel + ' · ' : ''}${wd}, ${dateOf(ms)}`;
+  }
   function wazuhEpoch(r) { const m = /^(\d{10})\.\d+$/.exec(String(r.alert_id || '')); return m ? Number(m[1]) * 1000 : null; }
   function buildBursts(list, gapMs = 120000, minSize = 3) {
     const sorted = list.slice().sort((a, b) => tsOf(b) - tsOf(a));
@@ -1013,7 +1039,7 @@
     return `<tr class="q-row${inBurst ? ' in-burst' : ''}${isLive(r) ? '' : ' is-sim'}${r.recommendation_id === appState.selectedRecId ? ' selected' : ''}" tabindex="0" data-sev="${esc(sevKey(r))}" data-rec="${esc(r.recommendation_id)}">
       <td>${sevChip(r.severity)}</td>
       <td>${idCell(r.recommendation_id)}</td>
-      <td title="${esc(fmtTs(r.timestamp))}"><div class="rel-time">${esc(relTime(ts))}</div><div class="abs-time">${esc(fmtTs(r.timestamp))}</div></td>
+      <td title="UTC ${esc(fmtTs(r.timestamp))}"><div class="rel-time">${esc(ts ? clockOf(ts) : '–')}</div><div class="abs-time">${esc(ts ? dateOf(ts) + ' · ' + agoText(ts) : '')}</div></td>
       <td title="${esc(r.host || '')}">${esc(r.host || 'unknown')}</td>
       <td title="${esc(r.source_ip || r.target || '')}"><span class="ip">${esc(r.source_ip || r.target || '–')}</span></td>
       <td title="${esc(r.attack_type || '')}">${esc(shortAttack(r.attack_type))} ${srcChip(r)} ${aiChip(r)}</td>
@@ -1036,7 +1062,7 @@
     const head = `<tr class="q-burst" tabindex="0" role="button" aria-expanded="${open}" data-burst="${esc(g.key + g.newest)}">
       <td>${sevChip(maxSev)}</td>
       <td colspan="10"><span class="burst-chev">▸</span> <span class="burst-title">Burst · ${g.items.length} alerts</span>
-        <span class="burst-meta"><span class="ip">${esc(r0.source_ip || '–')}</span> → ${esc(r0.host || '?')} · ${esc(span)}s · ${esc(relTime(g.newest))} · ${esc(fresh)} new · max risk ${esc(maxRisk)}</span>
+        <span class="burst-meta"><span class="ip">${esc(r0.source_ip || '–')}</span> → ${esc(r0.host || '?')} · ${esc(span)}s · ${esc(relTime(g.newest))} · ${esc(fresh)} ${isVi() ? 'mới · rủi ro cao nhất' : 'new · max risk'} ${esc(maxRisk)}</span>
         <span class="burst-mix">${Object.entries(mix).sort((a, b) => b[1] - a[1]).map(([l, n]) => `<span class="chip chip-wf">${esc(l)} ×${esc(n)}</span>`).join('')}</span>
         ${srcChip(r0)}</td></tr>`;
     return head + (open ? g.items.map(r => rowHtml(r, true)).join('') : '');
@@ -1073,7 +1099,16 @@
       tbody.innerHTML = `<tr><td colspan="11" class="q-empty"><strong>No alerts match the filters</strong>Clear the severity, status or source filter to see all ${esc(appState.recommendations.length)} loaded alerts.</td></tr>`;
       return;
     }
-    tbody.innerHTML = buildBursts(list).map(x => x.burst ? burstHtml(x) : rowHtml(x.rec, false)).join('');
+    // TIME-01: one heading row per local day (bursts are placed by their newest alert)
+    const parts = buildBursts(list), perDay = new Map();
+    parts.forEach(x => { const k = dayKey(x.burst ? x.newest : tsOf(x.rec)); perDay.set(k, (perDay.get(k) || 0) + (x.burst ? x.items.length : 1)); });
+    let lastDay = null;
+    tbody.innerHTML = parts.map(x => {
+      const ms = x.burst ? x.newest : tsOf(x.rec), k = dayKey(ms);
+      const head = k !== lastDay ? `<tr class="q-day" data-no-i18n><td colspan="11">${esc(ms ? dayLabel(ms) : '–')} <span>${esc(perDay.get(k))} ${isVi() ? 'alert' : 'alerts'}</span></td></tr>` : '';
+      lastDay = k;
+      return head + (x.burst ? burstHtml(x) : rowHtml(x.rec, false));
+    }).join('');
   }
   (function wireQueue() {
     const tb = $('queue-tbody');

@@ -1386,3 +1386,9 @@ button.notif-pill.has-unread #notif-count { color: var(--sev-high, #f97316); fon
 .brand-group { min-width: 0; flex-shrink: 1; overflow: hidden; }
 .brand-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 @media (max-width: 1500px) { .brand-group .brand-text { display: none; } }
+
+/* TIME-01: one heading row per local day in the alert queue */
+#queue-tbody tr.q-day td { background: var(--bg-elevated); color: var(--text-primary); font-weight: 700; font-size: 12.5px;
+  padding: 8px 14px; border-top: 1px solid var(--border-strong); letter-spacing: .2px; position: sticky; top: 0; z-index: 1; }
+#queue-tbody tr.q-day td span { color: var(--text-tertiary); font-weight: 500; margin-left: 8px; font-family: var(--font-mono); font-size: 11px; }
+#inv-status-pills .pill-btn, .pill-btn { white-space: nowrap; }  /* I18N-01: Vietnamese labels are longer */

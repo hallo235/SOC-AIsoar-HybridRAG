@@ -269,3 +269,26 @@ def test_ui05_sign_out_never_pushed_off_screen():
     assert "#user-profile-badge { flex-shrink: 0 !important; }" in css
     assert ".topbar-status { min-width: 0; flex: 0 1 auto; overflow: hidden; }" in css
     assert "#role-workspace-select:disabled" in css and "appearance: none" in css
+
+
+def test_i18n01_display_layer_is_served_and_never_rewrites_evidence():
+    """I18N-01: Vietnamese is a display layer; source/API values stay English; IPs, IDs, code and JSON untouched."""
+    from pathlib import Path
+    from console_source import console_markup
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "soc_dashboard" / "web" / "soc1-i18n.js").read_text(encoding="utf-8")
+    assert '<script src="/soc1-i18n.js"></script>' in console_markup()
+    assert '"soc1-i18n.js"' in (root / "soc_dashboard" / "server.py").read_text(encoding="utf-8")
+    skip = js[js.index("var SKIP"):js.index("function translateNode")]
+    for sel in ("code", "pre", "textarea", ".ip", ".mono", "[data-no-i18n]"):
+        assert sel in skip
+    assert "localStorage.getItem('soc_lang')" in js and "btn-lang" in js
+
+
+def test_time01_exact_local_time_and_day_headings():
+    """TIME-01: exact HH:MM:SS instead of "16m ago"; one heading row per local day in the queue."""
+    from console_source import console_script
+    js = console_script()
+    rel = js[js.index("function relTime(ms)"):js.index("function agoText(ms)")]
+    assert "clockOf(ms)" in rel and "ago" not in rel
+    assert "tr class=\"q-day\"" in js and "dayLabel(ms)" in js

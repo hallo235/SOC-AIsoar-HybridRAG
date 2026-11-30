@@ -306,7 +306,7 @@ class DashboardService:
         asset = request.path_params["asset"]
         if asset == "favicon.ico":  # browsers ask for it on every page; answer without a 404 in the console
             return Response(status_code=204, headers={"Cache-Control": "max-age=86400"})
-        if asset not in {"app.js", "styles.css", "soc1.css", "soc1.js"}:
+        if asset not in {"app.js", "styles.css", "soc1.css", "soc1.js", "soc1-i18n.js"}:  # I18N-01: display translation layer
             raise HTTPException(status_code=404)
         # MAINT-01: the console logic/styles are separate files; revalidate on every load (ETag) so a patch is
         # picked up without a hard refresh.
