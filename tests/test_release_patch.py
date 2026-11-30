@@ -44,3 +44,14 @@ def test_apply_script_never_touches_connection_settings():
     for forbidden in ("/etc/nginx", ".env", "systemctl daemon-reload", "pip install", "alembic upgrade", "tailscale"):
         assert forbidden not in s.split("# Never touches:")[1].split("\n", 1)[1], forbidden
     assert "REFUSED: database is at" in s and "REFUSED: requirements.txt differs" in s and "rollback" in s
+
+
+def test_patch01_import_check_is_isolated_from_the_service_environment():
+    """PATCH-01 (first real run 2026-11-30): the gate ran from "/" and failed on the relative SQLite path; it must run in
+    its own scratch dir with a cleared environment and throw-away databases (never the production .env/DB)."""
+    from pathlib import Path
+    script = (Path(__file__).resolve().parents[1] / "deploy" / "ubuntu" / "apply_patch.sh").read_text(encoding="utf-8")
+    gate = script[script.index('echo "[4/7]'):script.index('echo "[5/7]')]
+    assert 'cd "${CHECK_DIR}"' in gate and "env -i" in gate
+    assert 'IAM_DATABASE_URL="sqlite:///${CHECK_DIR}/' in gate and "_ephemeral.db" in gate
+    assert "EnvironmentFile" not in gate and ".env" not in gate

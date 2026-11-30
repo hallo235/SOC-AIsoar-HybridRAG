@@ -47,8 +47,20 @@ fi
 echo "database head ${CUR_HEAD} and requirements match"
 
 echo "[4/7] import check of the patched code (no service touched yet)"
-sudo -u "${SOC_USER}" env PYTHONPATH="${STAGE}:${APP_DIR}" "${APP_DIR}/.venv/bin/python" -c \
-    "import soc_dashboard.server, soar.worker" >/dev/null 2>"${STAGE_ROOT}/import.err" \
+# PATCH-01 (2026-11-30, first real run): the check ran from "/" without the service environment, so the IAM module fell
+# back to the relative SQLite path "data/iam.db" and failed with PermissionError on "/data". Importing the server also
+# bootstraps IAM, so the check must NOT see the service environment file either (it would write role sync to the production database
+# before the patch is accepted). It runs as socuser in its own scratch directory with a cleared environment and
+# throw-away SQLite databases; the staged tree has no environment file, so nothing reaches PostgreSQL, Neo4j or Gemini.
+CHECK_DIR="${STAGE_ROOT}/import-check"
+mkdir -p "${CHECK_DIR}" && chown "${SOC_USER}:${SOC_GROUP}" "${CHECK_DIR}"
+( cd "${CHECK_DIR}" && sudo -u "${SOC_USER}" env -i \
+    PATH=/usr/local/bin:/usr/bin:/bin HOME="${CHECK_DIR}" LANG=C.UTF-8 PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH="${STAGE}:${APP_DIR}" \
+    IAM_DATABASE_URL="sqlite:///${CHECK_DIR}/iam_importcheck_ephemeral.db" \
+    SOAR_RECOMMENDATION_DB="${CHECK_DIR}/recommendations_importcheck_ephemeral.db" \
+    CHROMA_DB_DIR="${CHECK_DIR}/no-chroma" SOAR_ENABLE_LIVE_ENRICHMENT=false \
+    "${APP_DIR}/.venv/bin/python" -c "import soc_dashboard.server, soar.worker" ) >/dev/null 2>"${STAGE_ROOT}/import.err" \
     || { echo "REFUSED: patched code does not import:"; tail -5 "${STAGE_ROOT}/import.err"; exit 3; }
 
 echo "[5/7] backup current code"
