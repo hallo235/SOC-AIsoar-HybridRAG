@@ -22,6 +22,7 @@ export CHROMA_DB_DIR="${DM}/no-chroma"
 export NEO4J_URI="" NEO4J_PASSWORD="" NEO4J_USERNAME="" NEO4J_USER="" GOOGLE_API_KEY="" GEMINI_API_KEY=""
 export POSTGRES_HOST="" POSTGRES_PORT="" POSTGRES_DB="" POSTGRES_USER="" POSTGRES_PASSWORD=""
 export SOAR_ENABLE_LIVE_ENRICHMENT=false SOC_IAM_STRICT=true PYTHONIOENCODING=utf-8 PYTHONUTF8=1
+export SOAR_CONSOLE_LIVE_ONLY=false   # LIVE-01: the demo shows its labelled synthetic alerts
 
 cd "${REPO}"
 "${PY}" scripts/seed_demo_users.py --credentials "${DM}/credentials.local.json" 2>&1 | grep -v GEMINI_MODEL || true

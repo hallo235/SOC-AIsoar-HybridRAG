@@ -35,6 +35,9 @@ def get_incident_routes(service: Any) -> List[Route]:
         window = _int_param(request, "window_minutes", 30, 1, 1440)
         limit = _int_param(request, "limit", 1000, 1, MAX_RECORDS)
         mode = (request.query_params.get("source_mode") or "").strip().lower()
+        from soc_dashboard.server import console_live_only
+        if console_live_only():
+            mode = "live"  # LIVE-01
 
         def _run():
             recs = service.orchestrator.recommendation_store.list_recommendations(limit=limit)

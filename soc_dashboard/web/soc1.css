@@ -1392,3 +1392,6 @@ button.notif-pill.has-unread #notif-count { color: var(--sev-high, #f97316); fon
   padding: 8px 14px; border-top: 1px solid var(--border-strong); letter-spacing: .2px; position: sticky; top: 0; z-index: 1; }
 #queue-tbody tr.q-day td span { color: var(--text-tertiary); font-weight: 500; margin-left: 8px; font-family: var(--font-mono); font-size: 11px; }
 #inv-status-pills .pill-btn, .pill-btn { white-space: nowrap; }  /* I18N-01: Vietnamese labels are longer */
+/* NEW-01: untouched NEW alerts from earlier days */
+.chip-wf-BACKLOG { color: var(--sev-high, #f97316); border-color: color-mix(in srgb, var(--sev-high, #f97316) 45%, transparent); }
+#queue-mode-select[hidden] { display: none !important; }

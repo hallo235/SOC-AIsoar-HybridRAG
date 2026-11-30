@@ -343,6 +343,7 @@ class RecommendationStore:
         severity: Optional[str] = None,
         attack_type: Optional[str] = None,
         summary: bool = False,
+        source_mode: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         query = self._SUMMARY_SELECT if summary else "SELECT * FROM recommendations WHERE 1=1"
         params: List[Any] = []
@@ -356,6 +357,9 @@ class RecommendationStore:
         if attack_type:
             query += " AND attack_type = ?"
             params.append(attack_type)
+        if source_mode:  # LIVE-01
+            query += " AND source_mode = ?"
+            params.append(source_mode)
 
         query += " ORDER BY created_at DESC LIMIT ?"
         params.append(limit)
@@ -366,24 +370,27 @@ class RecommendationStore:
             convert = self._summary_row_to_dict if summary else self._row_to_dict
             return [convert(row) for row in cursor.fetchall()]
 
-    def aggregate_metrics(self) -> Dict[str, Any]:
+    def aggregate_metrics(self, source_mode: Optional[str] = None) -> Dict[str, Any]:
         """
         Đếm bằng SQL (GROUP BY) trên toàn bảng — Mission 4N.32. Trước đây /api/v1/overview/metrics nạp
         list_recommendations(limit=1000) rồi đếm trong Python: sai số khi > 1000 bản ghi và tốn bộ nhớ.
+        LIVE-01: ``source_mode`` restricts every count (the operational console counts live data only).
         """
+        where, args = (" WHERE source_mode = ?", (source_mode,)) if source_mode else ("", ())
         with self._get_connection() as conn:
             cur = conn.cursor()
-            total = cur.execute("SELECT COUNT(*) FROM recommendations").fetchone()[0]
-            sev = dict(cur.execute("SELECT UPPER(severity), COUNT(*) FROM recommendations GROUP BY UPPER(severity)").fetchall())
-            st = dict(cur.execute("SELECT UPPER(status), COUNT(*) FROM recommendations GROUP BY UPPER(status)").fetchall())
+            total = cur.execute("SELECT COUNT(*) FROM recommendations" + where, args).fetchone()[0]
+            sev = dict(cur.execute("SELECT UPPER(severity), COUNT(*) FROM recommendations" + where + " GROUP BY UPPER(severity)", args).fetchall())
+            st = dict(cur.execute("SELECT UPPER(status), COUNT(*) FROM recommendations" + where + " GROUP BY UPPER(status)", args).fetchall())
             # APR-02: a PENDING approval past expires_at is EXPIRED. Compare the first 19 characters (YYYY-MM-DDTHH:MM:SS,
             # UTC) so "...Z" and "...+00:00" spellings compare equally; no expiry stored => still pending.
             now19 = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
             pending = cur.execute(
                 "SELECT COUNT(*) FROM recommendations WHERE json_extract(analyst_review_json, '$.approval.status') = 'PENDING' "
                 "AND (json_extract(analyst_review_json, '$.approval.expires_at') IS NULL "
-                "OR substr(json_extract(analyst_review_json, '$.approval.expires_at'), 1, 19) > ?)",
-                (now19,),
+                "OR substr(json_extract(analyst_review_json, '$.approval.expires_at'), 1, 19) > ?)"
+                + (" AND source_mode = ?" if source_mode else ""),
+                (now19,) + args,
             ).fetchone()[0]
         return {"total": int(total), "severity_counts": sev, "status_counts": st, "pending_approvals": int(pending)}
 

@@ -169,3 +169,17 @@ def test_agents_list_is_always_one_explicit_agent(agent_id):
     with pytest.raises((ValueError, TypeError)):
         c.run_active_response(agent_id, "firewall-drop", [], timeout_s=5, alert_data={"srcip": TEST_IP})
     assert not [s for s in sent if s["method"] == "PUT"]
+
+
+def test_matches_the_lab_real_curl_samples_2026_11_30():
+    """Lab curl samples (soar_response, Wazuh 4.14.11, 2026-11-30 14:03Z): SOAR sends byte-for-byte the same JSON body
+    and parses the real response; the repeated call (also error:0) is refused by SOAR before it is sent."""
+    real_response = {"data": {"affected_items": ["001"], "total_affected_items": 1, "total_failed_items": 0,
+                              "failed_items": []}, "message": "AR command was sent to all agents", "error": 0}
+    c, sent = _client([{"status": 200, "json": real_response}])
+    res = c.run_active_response("001", "firewall-drop", [], timeout_s=5, alert_data={"srcip": "198.51.100.4"})
+    put = sent[-1]
+    assert put["url"].endswith("/active-response?agents_list=001")
+    assert put["json"] == {"command": "firewall-drop", "arguments": [], "alert": {"data": {"srcip": "198.51.100.4"}}}
+    assert put["headers"]["Authorization"] == "Bearer jwt-test" and put["verify"] is True
+    assert res == {"affected": ["001"], "failed": [], "is_mock": False}

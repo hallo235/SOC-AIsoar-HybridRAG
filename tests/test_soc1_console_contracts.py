@@ -292,3 +292,15 @@ def test_time01_exact_local_time_and_day_headings():
     rel = js[js.index("function relTime(ms)"):js.index("function agoText(ms)")]
     assert "clockOf(ms)" in rel and "ago" not in rel
     assert "tr class=\"q-day\"" in js and "dayLabel(ms)" in js
+
+
+def test_new01_backlog_and_no_model_name():
+    """NEW-01: NEW from an earlier day is BACKLOG (filter + chip + KPI); the AI card no longer shows the model name;
+    LIVE-01: the console hides the simulator and source filter when the server reports live_only."""
+    from console_source import console_markup, console_script
+    js, html = console_script(), console_markup()
+    assert "function effStatus(r)" in js and "'BACKLOG'" in js
+    assert "list.filter(r => effStatus(r) === appState.statusFilter)" in js
+    assert 'data-st-filter="BACKLOG"' in html and 'id="l1-kpi-backlog"' in html
+    assert "md.model" not in js, "model name must not be rendered"
+    assert "applyLiveOnly(!!m.live_only)" in js

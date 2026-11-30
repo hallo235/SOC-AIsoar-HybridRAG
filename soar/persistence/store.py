@@ -569,10 +569,13 @@ class PostgresRecommendationStore:
         severity: Optional[str] = None,
         attack_type: Optional[str] = None,
         summary: bool = False,
+        source_mode: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         if summary:
-            return self._list_summary(limit, status, severity, attack_type)
+            return self._list_summary(limit, status, severity, attack_type, source_mode)
         query = select(SoarRecommendation).order_by(SoarRecommendation.created_at.desc()).limit(limit)
+        if source_mode:  # LIVE-01
+            query = query.where(SoarRecommendation.source_mode == source_mode)
         if status:
             query = query.where(SoarRecommendation.status == status)
         if severity:
@@ -582,7 +585,7 @@ class PostgresRecommendationStore:
         with SessionFactory() as session:
             return [self._row_to_dict(row) for row in session.scalars(query)]
 
-    def _list_summary(self, limit, status, severity, attack_type) -> List[Dict[str, Any]]:
+    def _list_summary(self, limit, status, severity, attack_type, source_mode=None) -> List[Dict[str, Any]]:
         """PERF-01: list-view columns only; the heavy JSON documents (playbook, evidence, knowledge refs) are not
         transferred — three small JSON paths are extracted by the database."""
         R = SoarRecommendation
@@ -595,6 +598,8 @@ class PostgresRecommendationStore:
                 R.playbook_json["mitre_techniques"].label("mitre"),
                 R.evidence_json[0].label("first_evidence")]
         query = select(*cols).order_by(R.created_at.desc()).limit(limit)
+        if source_mode:  # LIVE-01
+            query = query.where(R.source_mode == source_mode)
         if status:
             query = query.where(R.status == status)
         if severity:
@@ -623,22 +628,26 @@ class PostgresRecommendationStore:
                 })
         return out
 
-    def aggregate_metrics(self) -> Dict[str, Any]:
-        """Đếm bằng SQL (GROUP BY) trên toàn bảng — Mission 4N.32 (thay cho nạp 1000 bản ghi rồi đếm trong Python)."""
+    def aggregate_metrics(self, source_mode: Optional[str] = None) -> Dict[str, Any]:
+        """Đếm bằng SQL (GROUP BY) trên toàn bảng — Mission 4N.32 (thay cho nạp 1000 bản ghi rồi đếm trong Python).
+        LIVE-01: ``source_mode`` restricts every count; approvals through their recommendation's alert."""
         from sqlalchemy import func
 
+        R = SoarRecommendation
+        mode_filter = [R.source_mode == source_mode] if source_mode else []
         with SessionFactory() as session:
-            total = session.scalar(select(func.count()).select_from(SoarRecommendation)) or 0
+            total = session.scalar(select(func.count()).select_from(R).where(*mode_filter)) or 0
             sev = dict(session.execute(
-                select(func.upper(SoarRecommendation.severity), func.count()).group_by(func.upper(SoarRecommendation.severity))
+                select(func.upper(R.severity), func.count()).where(*mode_filter).group_by(func.upper(R.severity))
             ).all())
             st = dict(session.execute(
-                select(func.upper(SoarRecommendation.status), func.count()).group_by(func.upper(SoarRecommendation.status))
+                select(func.upper(R.status), func.count()).where(*mode_filter).group_by(func.upper(R.status))
             ).all())
-            pending = session.scalar(  # APR-02: past expires_at => EXPIRED (index ix_soar_approvals_status_expiry)
-                select(func.count()).select_from(SoarApproval).where(
-                    SoarApproval.status == "PENDING", SoarApproval.expires_at > datetime.now(timezone.utc))
-            ) or 0
+            pending_q = select(func.count()).select_from(SoarApproval).where(  # APR-02: past expires_at => EXPIRED
+                SoarApproval.status == "PENDING", SoarApproval.expires_at > datetime.now(timezone.utc))
+            if source_mode:
+                pending_q = pending_q.where(SoarApproval.alert_id.in_(select(R.alert_id).where(R.source_mode == source_mode)))
+            pending = session.scalar(pending_q) or 0
         return {"total": int(total), "severity_counts": sev, "status_counts": st, "pending_approvals": int(pending)}
 
     def update_status(

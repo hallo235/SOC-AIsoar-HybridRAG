@@ -35,6 +35,8 @@ import pytest
 # sets it explicitly; otherwise soc_dashboard.iam_guard falls back to non-strict under pytest and API tests pass
 # without a session — which hid 20 failures that CI reported (2026-11-29).
 os.environ.setdefault("SOC_IAM_STRICT", "true")
+# LIVE-01: the operational default is live-only; hermetic tests work on labelled synthetic fixtures.
+os.environ.setdefault("SOAR_CONSOLE_LIVE_ONLY", "false")
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DB = (ROOT / "data" / "recommendations.db").resolve()

@@ -405,3 +405,14 @@ only annotated; 652 = timeout removal). The orchestrator returns `RESPONSE_TELEM
 recommendation or approval (a "Host Blocked" alert would otherwise propose blocking the same IP again); the webhook answers
 202 and the raw alert stays durable in the ingest queue. 651+srcip is the agent's own report (`independent: false`),
 never an independent observation of the firewall state.
+
+### ADR-46 — Operational console shows live data only; "new" means new today (LIVE-01, NEW-01) · 2026-11-30 · ACCEPTED
+**Context:** owner review on the staging host: lab-test and simulation records were mixed with live Wazuh alerts, the
+lab simulator was reachable, every untouched alert stayed "NEW" for days (the New filter equalled All), the console was
+English-only and showed the model id.
+**Decision:** `SOAR_CONSOLE_LIVE_ONLY` (default true; hermetic tests and the Windows demo set false): the recommendation
+list, summary totals, overview KPIs (SQLite + PostgreSQL, approvals through their alert), approvals, incidents, OSG
+overview and CLI show `source_mode=live` only, and `/api/v1/alerts/simulate` is refused (403); non-live records stay in
+the database (nothing deleted). The console derives BACKLOG for a stored NEW alert of an earlier local day (display and
+filter only; stored status and workflow unchanged); a Vietnamese display layer (I18N-01) keeps API values English; the AI
+card no longer shows the model id; the active-response contract was checked against the lab's real curl samples.

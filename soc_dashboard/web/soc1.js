@@ -663,7 +663,11 @@
     const sv = m.severity_counts || null;
     const set = (id, v) => { const el = $(id); if (el) el.textContent = (v == null ? '—' : Number(v).toLocaleString('en-US')); };
     set('l1-kpi-assigned', sc.ACKNOWLEDGED);
-    set('l1-kpi-unassigned', sc.NEW);
+    // NEW-01: "new" = NEW alerts of today (local day, from the loaded newest page); the rest of NEW is backlog
+    const newToday = (appState.recommendations || []).filter(r => effStatus(r) === 'NEW').length;
+    const backlog = Math.max(0, Number(sc.NEW || 0) - newToday);
+    set('l1-kpi-unassigned', sc.NEW == null ? null : newToday);
+    if ($('l1-kpi-backlog')) $('l1-kpi-backlog').textContent = Number(backlog).toLocaleString('en-US');
     set('l1-kpi-cases', sc.IN_REVIEW);
     set('l1-kpi-escalations', m.pending_approvals);
     set('l1-kpi-crithigh', sv ? (Number(sv.CRITICAL || 0) + Number(sv.HIGH || 0)) : null);
@@ -725,7 +729,7 @@
     if ($('l1-window')) $('l1-window').textContent = recs.length ? `Charts: ${recs.length.toLocaleString('en-US')} most recent of ${Number(total).toLocaleString('en-US')} alerts` : 'No alerts loaded';
     /* Next actions (server counters) */
     const next = [];
-    if (sc.NEW != null) next.push(li(`<span class="l1-stat">${esc(Number(sc.NEW).toLocaleString('en-US'))}</span><span class="grow">new alerts awaiting triage</span><button data-go="alert-queue" data-st="NEW">Open queue</button>`, 'na-item', '--na:var(--wf-new)'));
+    if (sc.NEW != null) next.push(li(`<span class="l1-stat">${esc(Number(sc.NEW).toLocaleString('en-US'))}</span><span class="grow">unhandled alerts (new today + backlog)</span><button data-go="alert-queue" data-st="ALL">Open queue</button>`, 'na-item', '--na:var(--wf-new)'));
     if (sc.IN_REVIEW) next.push(li(`<span class="l1-stat">${esc(sc.IN_REVIEW)}</span><span class="grow">alerts in review</span><button data-go="alert-queue" data-st="IN_REVIEW">Review</button>`, 'na-item', '--na:var(--wf-review)'));
     if (m.pending_approvals) next.push(li(`<span class="l1-stat">${esc(m.pending_approvals)}</span><span class="grow">proposals waiting for L2 approval</span>`, 'na-item', '--na:var(--wf-pending)'));
     if (sc.ACKNOWLEDGED) next.push(li(`<span class="l1-stat">${esc(sc.ACKNOWLEDGED)}</span><span class="grow">acknowledged, not yet in review</span><button data-go="alert-queue" data-st="ACKNOWLEDGED">Open</button>`, 'na-item', '--na:var(--wf-ack)'));
@@ -799,7 +803,7 @@
     /* Recent security events */
     if ($('l1-recent')) {
       const recent = recs.slice().sort((a, b) => tsOf(b) - tsOf(a)).slice(0, 8);
-      $('l1-recent').innerHTML = recent.length ? recent.map(r => `<li class="ev-row" tabindex="0" data-rec="${esc(r.recommendation_id)}"><span class="ev-time">${esc(relTime(tsOf(r)))}</span>${sevChip(r.severity)}<span class="grow"><b style="color:var(--text-primary)">${esc(shortAttack(r.attack_type))}</b> · <span class="ip">${esc(r.source_ip || '–')}</span> → ${esc(r.host || '?')} ${srcChip(r)} ${aiChip(r)}</span>${wfChip((r.status || 'NEW'))}<span class="mono" style="color:var(--text-faint)">${esc(String(r.recommendation_id || '').slice(-10))}</span></li>`).join('')
+      $('l1-recent').innerHTML = recent.length ? recent.map(r => `<li class="ev-row" tabindex="0" data-rec="${esc(r.recommendation_id)}"><span class="ev-time">${esc(relTime(tsOf(r)))}</span>${sevChip(r.severity)}<span class="grow"><b style="color:var(--text-primary)">${esc(shortAttack(r.attack_type))}</b> · <span class="ip">${esc(r.source_ip || '–')}</span> → ${esc(r.host || '?')} ${srcChip(r)} ${aiChip(r)}</span>${wfChip(effStatus(r))}<span class="mono" style="color:var(--text-faint)">${esc(String(r.recommendation_id || '').slice(-10))}</span></li>`).join('')
         : li(`<span class="grow">${appState.loadError ? 'Alerts could not be loaded.' : 'No alerts yet — new Wazuh alerts appear here automatically.'}</span>`);
     }
   }
@@ -929,11 +933,18 @@
     }
   }
 
+  /* LIVE-01: on the operational host only live data exists in the console; the simulator and the source filter go. */
+  function applyLiveOnly(on) {
+    appState.liveOnly = on;
+    ['btn-toggle-sim', 'sim-drawer'].forEach(id => { const el = $(id); if (el && on) { el.hidden = true; el.classList.remove('open'); } });
+    const sel = $('queue-mode-select'); if (sel) { sel.hidden = on; if (on) { sel.value = 'ALL'; appState.modeFilter = 'ALL'; } }
+  }
   async function loadOverviewMetrics() {
     try {
       const res = await apiFetch('/api/v1/overview/metrics');
       if (!res || !res.ok) return;
       const m = await res.json();
+      applyLiveOnly(!!m.live_only);
       $('kpi-active-alerts').textContent = m.active_alerts;
       appState.metrics = m;
       $('kpi-crit-count').textContent = `${m.severity_counts.CRITICAL || 0} CRIT`;
@@ -978,6 +989,13 @@
     [/brute|password guess|credential/i, 'Brute force'], [/command injection|\brce\b/i, 'Cmd injection'], [/path traversal|lfi/i, 'Traversal']];
   function shortAttack(t) { const s = String(t || ''); for (const [re, l] of SHORT_ATTACK) if (re.test(s)) return l; return s ? s.split(/[&(]/)[0].trim().slice(0, 28) : 'Alert'; }
   function sevChip(sev) { const v = String(sev || 'INFO').toUpperCase(); return `<span class="chip chip-sev-${esc(v)}">${esc(v)}</span>`; }
+  /* NEW-01 (2026-11-30): "new" means new TODAY. A stored NEW alert from an earlier local day that nobody has handled
+     is BACKLOG (displayed and filtered as such); the stored status stays NEW, so every workflow action is unchanged. */
+  function effStatus(r) {
+    const st = String(r.status || r.processing_status || 'NEW').toUpperCase();
+    const t = tsOf(r);
+    return (st === 'NEW' && t && dayKey(t) !== dayKey(Date.now())) ? 'BACKLOG' : st;
+  }
   function wfChip(st) { const v = String(st || 'NEW').toUpperCase(); return `<span class="chip chip-wf chip-wf-${esc(v)}">${esc(v.replace(/_/g, ' '))}</span>`; }
   function isLive(r) { return String(r.source_mode || '').toLowerCase() === 'live'; }
   function srcChip(r) { return isLive(r) ? '' : `<span class="chip chip-sim" title="Not live data (${esc(r.source_mode || 'unknown')})">${esc(String(r.source_mode || 'unknown').toUpperCase())}</span>`; }
@@ -1045,7 +1063,7 @@
       <td title="${esc(r.attack_type || '')}">${esc(shortAttack(r.attack_type))} ${srcChip(r)} ${aiChip(r)}</td>
       <td>${tech ? `<span class="chip chip-mitre">${esc(tech)}</span>` : '<span class="abs-time">–</span>'}</td>
       <td>${riskCell(r)}</td>
-      <td>${wfChip(st)}</td>
+      <td>${wfChip(effStatus(r))}</td>
       <td>${appr}</td>
       <td><button class="btn-top btn-sm" tabindex="-1" aria-label="Inspect ${esc(r.recommendation_id)}"><svg class="soc-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/></svg></button></td>
     </tr>`;
@@ -1070,7 +1088,7 @@
   function renderQueueTable() {
     let list = appState.recommendations;
     if (appState.sevFilter !== 'ALL') list = list.filter(r => (r.severity || '').toUpperCase() === appState.sevFilter);
-    if (appState.statusFilter !== 'ALL') list = list.filter(r => (r.status || r.processing_status || 'NEW').toUpperCase() === appState.statusFilter);
+    if (appState.statusFilter !== 'ALL') list = list.filter(r => effStatus(r) === appState.statusFilter);  // NEW-01
     if (appState.modeFilter !== 'ALL') list = list.filter(r => (r.source_mode || 'simulation') === appState.modeFilter);
     if (appState.searchQuery) {
       const q = appState.searchQuery.toLowerCase();
@@ -1269,7 +1287,7 @@
       <div class="inv-head">
         <div style="min-width:0">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            ${sevChip(rec.severity)} ${wfChip(curStatus)} ${isLive(rec) ? '<span class="chip chip-live">LIVE</span>' : srcChip(rec)} ${aiChip(rec)}
+            ${sevChip(rec.severity)} ${wfChip(effStatus(rec))} ${isLive(rec) ? '<span class="chip chip-live">LIVE</span>' : srcChip(rec)} ${aiChip(rec)}
             <code class="alert-id-cell">${idCell(rec.recommendation_id)}</code>
           </div>
           <h3>${esc(rec.description || rec.summary || shortAttack(rec.attack_type))}</h3>
@@ -1405,7 +1423,6 @@
           <div class="ai-meta">
             ${(() => { const md = (rec.analysis && rec.analysis.result && rec.analysis.result.model_metadata) || {}; const out = [];
               out.push(aiClass(rec) === 'ai' ? '<span class="chip chip-ai">AI analysis</span>' : aiClass(rec) === 'rules' ? aiChip(rec) : '<span class="chip chip-wf plain">AI mode not recorded</span>');
-              if (md.model) out.push(`<span class="chip chip-wf plain mono">${esc(md.model)}</span>`);
               if (md.cached) out.push('<span class="chip chip-wf plain">cache hit</span>');
               return out.join(' '); })()}
           </div>

@@ -178,6 +178,16 @@ def _actor(ctx: Any, data: Dict[str, Any], body_keys: tuple = (), default: str =
     return default, None
 
 
+def console_live_only() -> bool:
+    """LIVE-01 (ADR-46): the operational console shows live data only (no lab/simulation/replay records) and refuses
+    the lab simulator. Default ON; the hermetic tests and the Windows demo set SOAR_CONSOLE_LIVE_ONLY=false."""
+    return os.getenv("SOAR_CONSOLE_LIVE_ONLY", "true").strip().lower() not in ("0", "false", "no", "off")
+
+
+def console_source_mode() -> Optional[str]:
+    return "live" if console_live_only() else None
+
+
 # WF-01 (ADR-44): statuses only the ingestion/AI pipeline sets — an analyst request may not forge them.
 PIPELINE_ONLY_STATUSES = frozenset({"RECEIVED", "NORMALIZED", "ENRICHED", "ANALYZING", "ANALYZED", "RECOMMENDED", "FAILED"})
 CASE_TASK_STATUSES = frozenset({"PENDING", "OPEN", "IN_PROGRESS", "COMPLETED", "SKIPPED"})
@@ -964,6 +974,8 @@ class DashboardService:
 
         store = self.orchestrator.recommendation_store
         filters = {"limit": limit, "status": status, "severity": severity, "attack_type": attack_type}
+        if console_live_only():
+            filters["source_mode"] = "live"  # LIVE-01
         if summary_view:
             # PERF-01: the store returns list-view columns only (no 100 KB playbook document per row).
             try:
@@ -1037,7 +1049,7 @@ class DashboardService:
             items.append(item)
 
         # Fallback to in-memory pipeline alerts if SQLite store has no items
-        if not items and self.pipeline.alerts:
+        if not items and self.pipeline.alerts and not console_live_only():  # LIVE-01: in-memory demo rows are never live
             for alert_id, row in reversed(list(self.pipeline.alerts.items())):
                 alert = row.get("alert", {})
                 orch = row.get("orchestration") or {}
@@ -1065,7 +1077,7 @@ class DashboardService:
         store = self.orchestrator.recommendation_store
         if store and hasattr(store, "aggregate_metrics"):
             try:
-                total_available = int(store.aggregate_metrics().get("total") or 0)
+                total_available = int(store.aggregate_metrics(source_mode=console_source_mode()).get("total") or 0)
             except Exception as exc:  # số tổng là phụ trợ; không làm hỏng danh sách
                 logger.warning("aggregate_metrics failed: %s", exc)
         return JSONResponse({
@@ -1364,6 +1376,8 @@ class DashboardService:
         # RBAC-LP-01: it injects synthetic telemetry into the alert queue, so it needs the dedicated
         # ``telemetry.replay`` permission (administration / engineering), not ``case.create`` which every analyst holds.
         require_permission(request, "telemetry.replay")
+        if console_live_only():  # LIVE-01: no lab/synthetic alerts on the operational host
+            raise HTTPException(status_code=403, detail="Lab simulation is disabled on this host (SOAR_CONSOLE_LIVE_ONLY)")
         scenario = "sqli"
         content_type = request.headers.get("content-type", "")
         if "application/json" in content_type:
@@ -1458,7 +1472,7 @@ class DashboardService:
         # 2. From recommendation store
         if hasattr(self.orchestrator, "recommendation_store") and self.orchestrator.recommendation_store:
             try:
-                db_recs = self.orchestrator.recommendation_store.list_recommendations(limit=500)
+                db_recs = self.orchestrator.recommendation_store.list_recommendations(limit=500, source_mode=console_source_mode())
                 for r in db_recs:
                     appr = r.get("analyst_review", {}).get("approval")
                     if appr and isinstance(appr, dict):
@@ -1478,6 +1492,14 @@ class DashboardService:
             except Exception:
                 pass
 
+        if console_live_only():  # LIVE-01: keep approvals whose alert is a live record
+            store = getattr(self.orchestrator, "recommendation_store", None)
+            live_ids = set()
+            try:
+                live_ids = {r.get("alert_id") for r in store.list_recommendations(limit=1000, source_mode="live", summary=True)}
+            except Exception:
+                live_ids = set()
+            approvals_map = {k: v for k, v in approvals_map.items() if v.get("event_id") in live_ids}
         all_approvals = list(approvals_map.values())
         all_approvals.reverse()
 
@@ -1503,7 +1525,7 @@ class DashboardService:
 
         # Mission 4N.32: đếm bằng SQL trên toàn bảng (trước đây nạp tối đa 1000 bản ghi -> sai khi > 1000).
         rec_store = getattr(self.orchestrator, "recommendation_store", None)
-        agg = rec_store.aggregate_metrics() if rec_store and hasattr(rec_store, "aggregate_metrics") else {
+        agg = rec_store.aggregate_metrics(source_mode=console_source_mode()) if rec_store and hasattr(rec_store, "aggregate_metrics") else {
             "total": 0, "severity_counts": {}, "status_counts": {}, "pending_approvals": 0}
 
         sev_counts = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
@@ -1519,8 +1541,9 @@ class DashboardService:
         pending_approvals = int(agg.get("pending_approvals") or 0)
 
         # Alert của pipeline demo/mock trong bộ nhớ (không thuộc store) được cộng riêng và gắn nhãn.
-        demo_alerts = len(self.pipeline.alerts)
-        for row in self.pipeline.alerts.values():
+        demo_rows = [] if console_live_only() else list(self.pipeline.alerts.values())  # LIVE-01
+        demo_alerts = len(demo_rows)
+        for row in demo_rows:
             st = str(row.get("status", "NEW")).upper()
             if st in status_counts:
                 status_counts[st] += 1
@@ -1528,7 +1551,7 @@ class DashboardService:
                 active_count += 1
         total_alerts = int(agg.get("total") or 0) + demo_alerts
 
-        if hasattr(self.orchestrator, "approval_store"):
+        if hasattr(self.orchestrator, "approval_store") and not console_live_only():  # LIVE-01: store count is mode-aware
             mem_pending = sum(1 for a in self.orchestrator.approval_store.approvals.values()
                               if a.status == "PENDING" and not a.is_expired())  # APR-02
             pending_approvals = max(pending_approvals, mem_pending)
@@ -1548,6 +1571,7 @@ class DashboardService:
             "severity_counts": sev_counts,
             "status_counts": status_counts,
             "pending_approvals": pending_approvals,
+            "live_only": console_live_only(),  # LIVE-01: the console hides the simulator and the source filter
             "demo_pipeline_alerts": demo_alerts,
             # Mission 4N.32: trước đây trả hằng số giả (1.8 / 4.2). Chưa có số đo thật -> null + lý do.
             "mtta": None,
@@ -1574,7 +1598,7 @@ class DashboardService:
             limit = max(1, min(500, int(request.query_params.get("limit", "50"))))
         except ValueError:
             limit = 50
-        recs = await run_in_threadpool(store.list_recommendations, limit=limit)
+        recs = await run_in_threadpool(store.list_recommendations, limit=limit, source_mode=console_source_mode())  # LIVE-01
         return JSONResponse({**build_osg(recs), "limit": limit},
                             headers={"Cache-Control": "private, max-age=10", "Vary": "Authorization"})
 
