@@ -208,7 +208,9 @@ soar services                                   # trạng thái systemd của so
 soar logs api -n 100                            # 100 dòng log gần nhất của API
 soar logs worker -f                             # theo dõi log worker liên tục
 soar logs api --since "1 hour ago" -p warning   # chỉ cảnh báo/lỗi trong 1 giờ qua
-soar logs nginx --grep webhook                  # lọc theo chuỗi; ví dụ xem các request webhook Wazuh
+soar logs api --grep webhook -p warning         # các webhook bị từ chối (401/413/429/503…) kèm lý do
+# "soar logs nginx" chỉ có log khởi động/dừng của nginx. Request webhook nằm trong access log của nginx:
+sudo grep "/api/webhook/wazuh" /var/log/nginx/access.log | tail -n 10   # cột mã trạng thái: 202/200 = nhận được
 soar logs pull --print-command                  # in lệnh journalctl tương ứng thay vì chạy
 ```
 
