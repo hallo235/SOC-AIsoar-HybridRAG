@@ -8,7 +8,7 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 | Item | Value |
 |---|---|
 | Branch | `release/2026-11-28-baseline` (single working line; pushed up to `4f52991`; PR open against `main`) |
-| Committed | the 2026-11-29 work below is commit `9bf095c`, pushed; patch `D:/soar-release/soar-patch-3a36c50a7a0e.tar.gz` (+ `apply_patch.sh`, `soar-cli.sh`) ready — owner applies it on the VM (no SSH key on the workstation) |
+| Committed | the 2026-11-29 work below is commit `9bf095c`, pushed; patch `D:/soar-release/soar-patch-930bb4c0046d.tar.gz` (+ `apply_patch.sh`, `soar-cli.sh`) ready — owner applies it on the VM (no SSH key on the workstation) |
 | Not part of git | `D:/soar-demo` (demo DBs + `credentials.local.json`), `D:/soar-release` (patch archives), `D:/soar-backups` (cleanup + archive backups), `git stash@{0}` "pre-cleanup snapshot 2026-11-29" |
 | Never push | local branch `docs/documentation-consolidation` (18 commits with tailnet identifiers) |
 
