@@ -9,7 +9,7 @@
 | Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
 | Last pushed commit | everything committed and pushed (latest feature commit `1721947`); patch `soar-patch-b5f6a29a0dec` built, not applied (owner: wait) |
 | Uncommitted work | none |
-| Staging/production host | patch `9bf095ce48bf` applied 2026-11-30 (owner); `soar_db` at `d3f5a7b9c1e2`; CLI installed; AI NOT_CONFIGURED on the VM |
+| Staging/production host | patch `b5f6a29a0dec` applied 2026-12-01 (owner; VERIFIED: services active, API READY, dead-letter 0); `soar_db` at `d3f5a7b9c1e2`; AI NOT_CONFIGURED on the VM; EDR live response OFF |
 | Alembic head | `d3f5a7b9c1e2` (no migration in the 2026-11-29 work) |
 | Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |
 | Demo environment | fixed accounts `admin` / `soc1` / `soc2`, isolated DBs outside the repo, `bash scripts/demo/run_demo.sh` (DEMO-01) |

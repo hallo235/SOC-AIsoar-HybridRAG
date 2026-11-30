@@ -8,8 +8,8 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 | Item | Value |
 |---|---|
 | Branch | `release/2026-11-28-baseline` (single working line; everything committed and pushed; PR #1 open against `main`, not merged) |
-| Latest patch | `D:/soar-release/soar-patch-b5f6a29a0dec.tar.gz` (+ `apply_patch.sh`, `soar-cli.sh`) — built, NOT yet applied; the owner said to wait |
-| Staging host | runs patch `9bf095ce48bf` (applied 2026-11-30 by the owner, backup `/opt/soc-aisoar-code-prepatch-20261130T141510Z.tgz`); CLI installed; owner account in `socgroup` |
+| Latest patch | `D:/soar-release/soar-patch-b5f6a29a0dec.tar.gz` — APPLIED on the staging host |
+| Staging host | runs patch `b5f6a29a0dec` (applied 2026-12-01 00:06 +07 by the owner: 7/7 steps, services active, API READY, queue 0, dead-letter 0; backup `/opt/soc-aisoar-code-prepatch-20261130T170608Z.tgz`); CLI installed; EDR live response still OFF (no `.env` values yet) |
 | Not part of git | `D:/soar-demo` (demo DBs + `credentials.local.json`), `D:/soar-release` (patches), `D:/soar-backups`, `D:/soar-tools` (Playwright audit), `D:/soar-secrets/soar_response.env` (partner Wazuh API account, ACL = owner only; owner: kept for the demo, no rotation), `git stash@{0}` |
 | Owner authorization | full permission until the owner declares the project done; hard constraint: keep the Ubuntu ↔ partner Wazuh link working |
 | Never push | local branch `docs/documentation-consolidation` (tailnet identifiers) |
