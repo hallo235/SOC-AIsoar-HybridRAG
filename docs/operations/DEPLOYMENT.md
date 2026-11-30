@@ -84,7 +84,7 @@ readiness. `soar-wazuh-pull` stays disabled until `python -m soar.wazuh_indexer.
 
 ### 4.6 After the install (read-only)
 `soar health` (or `curl -fsS http://127.0.0.1:8765/api/v1/system/readiness`), `soar services`, `soar logs worker -n 50`;
-in SQL: `alembic_version` = code head (`d3f5a7b9c1e2`), `ck_soar_approvals_four_eyes` validated, 4 audit triggers
+in SQL: `alembic_version` = code head (`f6b2c8d4e0a1` since ADR-48; the VM is still at `d3f5a7b9c1e2` until a full release), `ck_soar_approvals_four_eyes` validated, 4 audit triggers
 (`trg_%audit_logs_no_%`), no growth of `DEAD_LETTER`. On start the API synchronises the IAM role catalog (system roles
 exactly, ADR-38) and imports the repository playbooks into the registry (ADR-40).
 

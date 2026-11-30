@@ -13,7 +13,8 @@ rules + Hybrid RAG + Google Gemini → human Four-Eyes approval). Details: [docs
    [architecture/DATA_FLOW.md](docs/architecture/DATA_FLOW.md) ·
    [integrations/WAZUH.md](docs/integrations/WAZUH.md) · [security/SECURITY.md](docs/security/SECURITY.md) ·
    [operations/RUNBOOK.md](docs/operations/RUNBOOK.md) · [operations/DEPLOYMENT.md](docs/operations/DEPLOYMENT.md) ·
-   [decisions/ADR.md](docs/decisions/ADR.md).
+   [decisions/ADR.md](docs/decisions/ADR.md) ·
+   [quality/FAILURE_KB.md](docs/quality/FAILURE_KB.md) (read the entries of the component you change; a recurrence is a REGRESSION).
 6. `git branch --show-current`, `git rev-parse --short HEAD`, `git status -s`, then the actual code.
 
 These documents are the whole documentation (ADR-41). Older reports and mission write-ups were removed from the tree on

@@ -62,7 +62,7 @@ def test_incomplete_commit_fails_gate_without_writing_archive(tmp_path, capsys, 
 def test_gate_helpers_on_working_tree():
     m = _mod()
     assert m.missing_runtime_files(ROOT) == []
-    assert m.alembic_heads(ROOT) == ["d3f5a7b9c1e2"]
+    assert m.alembic_heads(ROOT) == ["f6b2c8d4e0a1"]  # ADR-48 agent core tables
 
 
 def test_archive_is_byte_exact_regardless_of_autocrlf():

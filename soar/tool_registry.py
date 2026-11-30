@@ -45,7 +45,10 @@ def redact_secrets(data: Any) -> Any:
     if isinstance(data, dict):
         clean = {}
         for k, v in data.items():
-            if any(s in str(k).lower() for s in ("password", "secret", "token", "api_key", "apikey", "credential")):
+            key = str(k).lower()
+            secret_key = any(s in key for s in ("password", "secret", "token", "api_key", "apikey", "credential"))
+            # numeric counters such as input_tokens/output_tokens are not secrets (QA-ADM-7)
+            if secret_key and not (isinstance(v, (int, float)) and not isinstance(v, bool)):
                 clean[k] = "[REDACTED]"
             else:
                 clean[k] = redact_secrets(v)

@@ -280,6 +280,7 @@
     if (!WORKSPACE_DEFINITIONS[wsKey] || !appState.allowedWorkspaces.includes(wsKey)) wsKey = appState.allowedWorkspaces[0];
     appState.activeWorkspace = wsKey;
     try { sessionStorage.setItem('soc_active_workspace', wsKey); } catch(e){}
+    document.dispatchEvent(new CustomEvent('soc:workspace', { detail: wsKey }));  // ADR-48 agent panel
     const select = $('role-workspace-select');
     if (select && select.value !== wsKey) select.value = wsKey;
 
@@ -358,6 +359,7 @@
       el.classList.toggle('active', el.id === `view-${viewId}`);
     });
     appState.currentView = viewId;
+    document.dispatchEvent(new CustomEvent('soc:view', { detail: viewId }));  // ADR-48 agent panel
 
     if (viewId === 'alert-queue') renderQueueTable();
     else if (viewId === 'alert-investigation') renderInvestigationWorkspace();
@@ -1227,6 +1229,7 @@
 
   window.selectAndInvestigate = function(recId) {
     appState.selectedRecId = recId;
+    appState.agentRecId = recId;  // UI-QA-4: the AI assistant only uses an alert the analyst picked explicitly
     switchView('alert-investigation');
   };
 
@@ -2857,6 +2860,33 @@
 
   /* INIT */
   initUserBadge();
+  /* ADR-48: narrow bridge for the AI assistant panel (soc1-agent.js). Read-only helpers; the agent and its
+     permissions are decided by the backend. Alert context is offered only on alert-centred views. */
+  const AGENT_ALERT_VIEWS = new Set(['alert-queue', 'alert-investigation', 'case-management', 'incidents']);
+  window.SOC_CONSOLE = {
+    apiFetch, esc, isVi, relTime,
+    workspace: () => appState.activeWorkspace,
+    getContext: () => {
+      const view = appState.currentView;
+      const navEl = document.querySelector(`#main-soc-sidebar .nav-item[data-view="${view}"]`);
+      const out = { view, view_label: navEl ? navEl.textContent.trim() : view };
+      // UI-QA-4/10: an alert the analyst picked, or the one the investigation screen is showing right now
+      const recs = appState.recommendations || [];
+      const shownId = view === 'alert-investigation' ? (appState.selectedRecId || (recs[0] || {}).recommendation_id) : null;
+      const pickId = shownId || appState.agentRecId;
+      if (AGENT_ALERT_VIEWS.has(view) && pickId) {
+        const rec = recs.find(r => r.recommendation_id === pickId);
+        if (rec && rec.alert_id) {
+          out.alert_id = rec.alert_id;
+          out.alert_label = `${rec.alert_id} · ${rec.attack_type || rec.severity || ''}`;
+        }
+      }
+      return out;
+    },
+    onWorkspaceChange: (fn) => document.addEventListener('soc:workspace', fn),
+    onViewChange: (fn) => document.addEventListener('soc:view', fn),
+  };
+
   initWorkspaceNavigation();
   loadAllData();
   connectWebSocket();

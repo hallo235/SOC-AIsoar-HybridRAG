@@ -327,3 +327,103 @@ class SoarAIUsage(Base):
         Index("ix_soar_ai_usage_created_at", "created_at"),
         Index("ix_soar_ai_usage_model_created", "model", "created_at"),
     )
+
+
+
+# ── Agent Core (ADR-48, migration f6b2c8d4e0a1) ──────────────────────────────────────────────────────────────────────
+# Sessions, messages, tool calls and handoffs of the role agents. A session belongs to the user who opened it and is
+# never read across users. Nothing here executes a response: agent tools are read-only, and a handoff is reviewed by a
+# human of the target role, never by its creator (Four-Eyes, also as a database constraint).
+
+class SoarAgentSession(Base):
+    __tablename__ = "soar_agent_sessions"
+
+    id = Column(String(64), primary_key=True)
+    user_id = Column(String(64), nullable=False)
+    username = Column(String(64), nullable=False)
+    profile = Column(String(32), nullable=False)
+    title = Column(String(200), nullable=False, default="")
+    context_alert_id = Column(String(256), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("profile IN ('soar_dev','soc_l1','soc_l2','admin')", name="ck_soar_agent_sessions_profile"),
+        Index("ix_soar_agent_sessions_user_updated", "user_id", "updated_at"),
+    )
+
+
+class SoarAgentMessage(Base):
+    __tablename__ = "soar_agent_messages"
+
+    id = Column(String(64), primary_key=True)
+    session_id = Column(String(64), ForeignKey("soar_agent_sessions.id", ondelete="CASCADE"), nullable=False)
+    role = Column(String(16), nullable=False)
+    content = Column(Text, nullable=False, default="")
+    result = Column(JSON_DOCUMENT, nullable=True)
+    task = Column(String(48), nullable=True)
+    status = Column(String(32), nullable=False, default="OK")
+    model = Column(String(128), nullable=True)
+    input_tokens = Column(Integer, nullable=False, default=0, server_default="0")
+    output_tokens = Column(Integer, nullable=False, default=0, server_default="0")
+    latency_ms = Column(Float, nullable=False, default=0.0, server_default="0")
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("role IN ('user','assistant')", name="ck_soar_agent_messages_role"),
+        Index("ix_soar_agent_messages_session_created", "session_id", "created_at"),
+    )
+
+
+class SoarAgentToolCall(Base):
+    __tablename__ = "soar_agent_tool_calls"
+
+    id = Column(String(64), primary_key=True)
+    session_id = Column(String(64), ForeignKey("soar_agent_sessions.id", ondelete="CASCADE"), nullable=False)
+    message_id = Column(String(64), nullable=True)
+    user_id = Column(String(64), nullable=False)
+    profile = Column(String(32), nullable=False)
+    tool = Column(String(64), nullable=False)
+    arguments = Column(JSON_DOCUMENT, nullable=True)
+    status = Column(String(16), nullable=False)
+    error = Column(String(500), nullable=True)
+    duration_ms = Column(Float, nullable=False, default=0.0, server_default="0")
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('SUCCESS','ERROR','DENIED','UNAVAILABLE')", name="ck_soar_agent_tool_calls_status"),
+        Index("ix_soar_agent_tool_calls_session", "session_id", "created_at"),
+    )
+
+
+class SoarAgentHandoff(Base):
+    __tablename__ = "soar_agent_handoffs"
+
+    id = Column(String(64), primary_key=True)
+    kind = Column(String(32), nullable=False)
+    from_profile = Column(String(32), nullable=False)
+    to_profile = Column(String(32), nullable=False)
+    created_by = Column(String(64), nullable=False)
+    created_by_user_id = Column(String(64), nullable=False)
+    session_id = Column(String(64), nullable=True)
+    message_id = Column(String(64), nullable=True)
+    alert_id = Column(String(256), nullable=True)
+    title = Column(String(200), nullable=False)
+    payload = Column(JSON_DOCUMENT, nullable=False)
+    status = Column(String(16), nullable=False, default="OPEN")
+    decided_by = Column(String(64), nullable=True)
+    decided_by_user_id = Column(String(64), nullable=True)
+    decision_note = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    decided_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('escalation_package','response_review','change_proposal')",
+                        name="ck_soar_agent_handoffs_kind"),
+        CheckConstraint("status IN ('OPEN','ACCEPTED','RETURNED')", name="ck_soar_agent_handoffs_status"),
+        CheckConstraint("decided_by_user_id IS NULL OR decided_by_user_id <> created_by_user_id",
+                        name="ck_soar_agent_handoffs_four_eyes"),
+        CheckConstraint("status = 'OPEN' OR decided_by_user_id IS NOT NULL", name="ck_soar_agent_handoffs_decider"),
+        UniqueConstraint("message_id", name="uq_soar_agent_handoffs_message"),
+        Index("ix_soar_agent_handoffs_to_status", "to_profile", "status", "created_at"),
+    )

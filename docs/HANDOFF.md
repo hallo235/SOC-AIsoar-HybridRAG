@@ -1,6 +1,6 @@
 # HANDOFF — cross-session / cross-agent continuity
 
-**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-11-30 by the lead agent
+**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-01 by the lead agent (AGENT-01)
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
@@ -34,6 +34,15 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 | staging host (owner output) | patch `9bf095ce48bf` APPLIED; services active; API READY; queue 0, dead-letter 0; AI NOT_CONFIGURED (no Gemini key on the VM) |
 | GitHub Actions | green up to `bf459aa` (later commits not checked) |
 | not done | PostgreSQL ephemeral run of APR-02/LIVE-01 count paths; any live active-response call (gateway off, owner decision) |
+
+## 3b. AGENT-01 (2026-12-01) — Agent Core, four role agents (ADR-48)
+| Item | Value |
+|---|---|
+| Code | `soar/agents/` (profiles, tools, analytics, runtime, store), `soc_dashboard/routes/agent_routes.py`, `soc_dashboard/web/soc1-agent.js`, migration `f6b2c8d4e0a1` |
+| Tests | `tests/test_agent_core.py`, `tests/test_qa_agent_l1.py`, `tests/test_qa_agent_l2.py`, `tests/test_qa_agent_admin_security.py`, `tests/test_qa_agent_soar_data.py` (independent QA, defects kept as regressions) |
+| Failure memory | `docs/quality/FAILURE_KB.md` (70 entries; read the component's entries before changing it) |
+| State | committed locally, NOT pushed (mission rule); not deployed; scorecard 81/100 in STATE §2b |
+| Open | real Gemini phrasing never evaluated; SOAR Dev workspace not browser-tested (no demo account); Neo4j/Chroma consistency not tested |
 
 ## 4. Exact next action
 1. Owner: say when to apply `soar-patch-45b20da0781d` (same steps as `deploy/ubuntu/HUONG_DAN_LENH_UBUNTU.md` A2–A4);

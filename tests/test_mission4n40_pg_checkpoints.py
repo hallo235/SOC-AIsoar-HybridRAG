@@ -48,7 +48,7 @@ def test_migration_upgrade_downgrade_roundtrip(pg_engine):
     pg_engine.dispose()
     assert "soar_ingest_checkpoints" in tables()
     with pg_engine.connect() as c:
-        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "d3f5a7b9c1e2"  # code head (ADR-34)
+        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "f6b2c8d4e0a1"  # code head (ADR-48 agent core)
 
 
 @pytest.fixture

@@ -31,6 +31,7 @@ CANONICAL_DOCS = [
     "docs/integrations/WAZUH.md",
     "docs/security/SECURITY.md",
     "docs/decisions/ADR.md",
+    "docs/quality/FAILURE_KB.md",  # ADR-48 mission: failure memory / non-regression rules
 ]
 
 # Required metadata fields in header block

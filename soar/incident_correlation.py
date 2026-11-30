@@ -129,7 +129,9 @@ def extract_alert(record: Dict[str, Any], index: int = 0) -> _Alert:
                             + _as_list(_dig(record, "hybrid_rag", "classification", "alert_mitre_ids"))))
     entities = {
         "src_ip": _clean_entity(src.get("ip") or src.get("source_ip") or src.get("src_ip") or _dig(raw, "data", "srcip")),
-        "user": _clean_entity(src.get("user") or _dig(raw, "data", "srcuser") or _dig(raw, "data", "dstuser")),
+        # QA-L2-6: the normalizer stores "unknown" when it cannot read a user; fall back to Wazuh srcuser/dstuser
+        "user": (_clean_entity(src.get("user")) or _clean_entity(_dig(raw, "data", "srcuser"))
+                 or _clean_entity(_dig(raw, "data", "dstuser"))),
         "host": _clean_entity(src.get("host") or src.get("agent_name") or _dig(raw, "agent", "name")),
     }
     return _Alert(

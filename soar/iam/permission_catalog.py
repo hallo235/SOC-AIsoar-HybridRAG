@@ -100,6 +100,9 @@ OFFICIAL_PERMISSIONS_CATALOG: List[Dict[str, str]] = [
     {"code": "response.approve", "module": "response", "description": "Phê duyệt hành động ứng phó hạn chế"},
     {"code": "response.reject", "module": "response", "description": "Từ chối hành động ứng phó đề xuất"},
     {"code": "response.execute", "module": "response", "description": "Thực thi phản ứng nếu được ủy quyền độc lập"},
+
+    # Agent Core (ADR-48): use the agent of one's own role; every agent tool still checks its own permission
+    {"code": "agent.chat", "module": "agent", "description": "Dùng trợ lý AI theo vai trò (chỉ đọc, chỉ khuyến nghị)"},
 ]
 
 # Legacy codes for full backward compatibility
@@ -254,6 +257,7 @@ DEFAULT_ROLES_DEFINITIONS: Dict[str, Dict] = {
             "playbook.read", "playbook.create", "playbook.update", "playbook.test", "playbook.publish",
             # AI & Investigation
             "investigation.read", "investigation.execute",
+            "agent.chat",  # ADR-48: role agent (tools keep their own permission checks)
             # Audit
             "audit.read",
             # Legacy compatibility aliases
@@ -284,6 +288,7 @@ DEFAULT_ROLES_DEFINITIONS: Dict[str, Dict] = {
             "playbook.version.select", "playbook.rollback.request",
             # IAM Governance
             "iam.user.read", "iam.user.create", "iam.user.disable", "iam.role.assign",
+            "agent.chat",  # ADR-48: role agent (tools keep their own permission checks)
             # Audit
             "audit.read", "audit.export",
             # Legacy compatibility aliases
@@ -311,6 +316,7 @@ DEFAULT_ROLES_DEFINITIONS: Dict[str, Dict] = {
             "rag.query", "knowledge.read",       # Hybrid RAG lookup and knowledge search
             "platform.health.read",              # integration health pill
             "response.approve",                  # decide approvals (never your own: Four-Eyes in API + store)
+            "agent.chat",  # ADR-48: role agent (tools keep their own permission checks)
             "audit.view",                        # Audit & Activity view
             # Job permissions of a senior analyst. No endpoint uses them to open an engineering/admin function.
             "investigation.read", "investigation.view", "investigation.query", "investigation.execute",
@@ -334,6 +340,7 @@ DEFAULT_ROLES_DEFINITIONS: Dict[str, Dict] = {
             "case.view", "case.update",          # case file, notes, tasks
             "graph.view",                        # Operational Security Graph
             "rag.query", "knowledge.read",       # Hybrid RAG lookup and knowledge search
+            "agent.chat",  # ADR-48: role agent (tools keep their own permission checks)
             "platform.health.read",              # integration health pill
             # Job permissions of a triage analyst (investigate, open/escalate a case, request a response).
             # No endpoint uses them to open an engineering/admin function.
@@ -377,6 +384,7 @@ DEFAULT_ROLES_DEFINITIONS: Dict[str, Dict] = {
             "playbook.read", "playbook.enable", "playbook.disable",
             "playbook.scope.update", "playbook.parameter.update", "playbook.version.select",
             "iam.user.read", "iam.user.create", "iam.user.disable", "iam.role.assign",
+            "agent.chat",  # ADR-48: role agent (tools keep their own permission checks)
             "audit.read", "audit.export", "alert.read", "case.read", "investigation.read", "approval.read",
             # Legacy
             "user.view", "user.create", "user.update", "user.delete", "user.unlock",

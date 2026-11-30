@@ -436,3 +436,26 @@ agent was submitted within `SOAR_EDR_BLOCK_TTL_S` (persisted check). Strict TLS 
 `WAZUH_API_CA_FILE`). The outcome is persisted in `analyst_review.response_execution` (the approval keeps the decision
 and `executed: false`); 651/652/100150 are folded into it from any process. Refusals are recorded with their rule.
 `SOAR_WEBHOOK_HMAC_V2_REQUIRED` is turned on only after the lab confirms the v2 sender.
+
+### ADR-48 — Agent Core: four role agents on one governed runtime (AGENT-01) · 2026-12-01 · ACCEPTED
+**Context:** owner mission 2026-12-01: a role-aware assistant for SOAR Dev, SOC L1, SOC L2 and Admin, backed by real
+data, with Four-Eyes and advisory-only behaviour intact. Nothing of the kind existed (only the bounded L1 tool registry).
+**Decision:** package `soar/agents/` — `profiles.py` (4 profiles: mission, system instruction, roles, tool allowlist,
+context policy, task templates, evaluation criteria, handoff kind/target), `tools.py` (governed read-only tools over the
+live stores; each declares its own permission; denial = profile check then permission check; timeout, redaction, size
+bound), `analytics.py` (shared deterministic engine: FACT / HYPOTHESIS / GAP findings citing tool refs, confidence capped
+at 0.85, unobserved tactics listed as not observed, response plan with rollback), `runtime.py` (resolve agent from the
+caller's DB roles + new permission `agent.chat` → deterministic planner → tools → analysis → optional Gemini phrasing via
+`model_router` with guards: unknown IP or execution claim → deterministic answer; AI_DEGRADED on 429/503/no key), and
+`store.py` (sessions, messages, tool calls, handoffs; migration `f6b2c8d4e0a1`, new head). API
+`/api/v1/agent/{profile,chat,sessions,handoffs}` (`soc_dashboard/routes/agent_routes.py`): always authenticated, 20
+requests/min per user, sessions private (404 for others), handoffs rebuilt server-side from the persisted answer and
+decided only by another person of the target role (API + DB CHECK `ck_soar_agent_handoffs_four_eyes`). Console panel
+`soc1-agent.js` (bridge `window.SOC_CONSOLE`). The LLM never selects tools and no agent tool writes or contacts Wazuh.
+**Consequences:** `agent.chat` granted to SOAR_DEVELOPER, SOAR_ADMINISTRATOR, SENIOR_SOC_ANALYST, SOC_ANALYST_L1,
+SUPER_ADMIN (RBAC-LP-01 test reviewed). New Alembic head → the code-only patch path refuses this release; the VM needs a
+full release with `alembic upgrade head` (owner approval, DEPLOYMENT.md). Model id is stored per message, never shown.
+**QA addendum (2026-12-01):** independent QA (5 agents) found 34 defects, all fixed: handoff compare-and-set decision,
+`UNIQUE(message_id)`, CHECK `ck_soar_agent_handoffs_decider`; knowledge hits are reference context, never facts; DQL
+values escaped; secrets redacted before any title/draft/prompt; the migration also creates three model indexes that no
+migration had created (IF NOT EXISTS). Entries F-056..F-070 in `docs/quality/FAILURE_KB.md`.

@@ -26,8 +26,13 @@ from soc_dashboard.server import app
 # permission an analyst already has (e.g. a job permission such as case.create) makes this test fail until the
 # grant is reviewed — least privilege is checked against real enforcement, not the role's declaration.
 L1 = {"alert.view", "alert.read", "alert.update", "case.view", "case.update", "graph.view", "rag.query",
-      "knowledge.read", "platform.health.read"}
-L2 = L1 | {"response.approve", "audit.view"}
+      "knowledge.read", "platform.health.read",
+      "agent.chat",  # ADR-48 (reviewed 2026-12-01): the L1 triage agent; its tools re-check alert.view / rag.query
+      # ADR-48: job permission of both analyst roles; its only guard is the read-only hunting tool, which is NOT in
+      # the L1 agent profile (soar/agents/profiles.py), so L1 cannot reach it — the profile check runs first.
+      "investigation.execute"}
+L2 = L1 | {"response.approve", "audit.view",
+           "audit.read"}  # ADR-48: job permission; enforced only by admin-agent tools, outside the L2 profile
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -41,6 +46,8 @@ def _enforced_permissions() -> set:
             text = f.read_text(encoding="utf-8", errors="ignore")
             found.update(pattern.findall(text))
             found.update(tool_guard.findall(text))
+    from soar.agents.tools import TOOLS  # ADR-48: agent tools declare their permission in the registry
+    found.update(spec.permission for spec in TOOLS.values())
     return found
 
 
