@@ -98,10 +98,17 @@
       <span class="pulse-dot"></span> STAGING · OFFLINE GUARDS
     </span>
     <span class="utc-clock" id="utc-clock" title="Current UTC Time">--:--:-- UTC</span>
-    <span class="notif-pill" id="notif-pill" title="Active Alerts Backlog">
-      <svg class="soc-icon" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-      <span id="notif-count">0</span>
-    </span>
+    <div class="notif-wrap">
+      <button type="button" class="notif-pill" id="notif-pill" title="New alerts received in realtime since you last opened this list" aria-haspopup="true" aria-expanded="false" aria-controls="notif-panel" onclick="toggleNotifPanel(event)">
+        <svg class="soc-icon" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span id="notif-count">0</span>
+      </button>
+      <div class="notif-panel" id="notif-panel" role="dialog" aria-label="New alerts" hidden>
+        <div class="notif-head"><strong>New alerts (realtime)</strong><button type="button" class="btn btn-sm" onclick="clearNotifs()">Clear</button></div>
+        <div class="notif-list" id="notif-list"></div>
+        <button type="button" class="btn btn-sm btn-primary notif-foot" onclick="openQueueFromNotif()">Open triage queue</button>
+      </div>
+    </div>
 
     <button class="btn-top" id="btn-theme-toggle" title="Toggle Dark/Light Mode">
       <svg class="soc-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>

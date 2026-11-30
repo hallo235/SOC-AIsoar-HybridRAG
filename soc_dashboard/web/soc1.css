@@ -1342,3 +1342,47 @@
   .soc-sidebar.collapsed .nav-item > span, .soc-sidebar.collapsed .nav-count { display:none; }
   .soc-sidebar.collapsed .nav-item.active::before { left:-8px; }
   @media (max-width: 1400px) { .brand-text { display:none; } .search-input-wrap { min-width:170px; } .topbar-status > * { padding:0 7px !important; font-size:11px; } #role-workspace-select { max-width:150px; } .soc-topbar { gap:8px; } }
+
+/* ── UI-05 (2026-11-30, staging at full screen): the header never pushes Sign out off-screen ─────────────── */
+/* .topbar-right used flex-shrink:0 and above 1600 px the clock and the name/role pill appear, so the row overflowed and
+   the last item (Sign out) left the viewport. Middle groups now shrink, the name pill is capped, Sign out never shrinks. */
+.soc-topbar { min-width: 0; overflow: visible; }
+.topbar-center { min-width: 0; flex: 0 1 auto; }
+.topbar-center .search-input-wrap { min-width: 160px !important; width: clamp(160px, 22vw, 320px); }
+.topbar-status { min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.topbar-right { flex-shrink: 1; min-width: 0; }
+.topbar-right > * { flex-shrink: 0; }
+#user-profile-badge { flex-shrink: 0 !important; }  /* holds Sign out: never squeezed */
+#user-profile-badge .pulse-pill { max-width: 220px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#user-profile-badge .pulse-pill small { overflow: hidden; text-overflow: ellipsis; }
+#user-profile-badge a.btn-top { flex-shrink: 0; }
+@media (max-width: 1800px) { #user-profile-badge .pulse-pill { display: none; } }
+
+/* ROLE-WS-01: one workspace (every non-administrator role) => a fixed label, not a dropdown with a dead arrow */
+#role-workspace-select:disabled { -webkit-appearance: none; -moz-appearance: none; appearance: none; background-image: none !important;
+  cursor: default; opacity: 1; padding-right: 10px !important; }
+
+/* NOTIF-01: realtime new-alert list behind the bell */
+.notif-wrap { position: relative; }
+button.notif-pill { cursor: pointer; font: inherit; }
+button.notif-pill:hover { border-color: var(--border-strong); color: var(--text-primary); }
+button.notif-pill.has-unread { color: var(--text-primary); border-color: var(--sev-high, #f97316); }
+button.notif-pill.has-unread #notif-count { color: var(--sev-high, #f97316); font-weight: 700; }
+.notif-panel { position: absolute; right: 0; top: calc(100% + 8px); width: 360px; max-width: 90vw; z-index: 1000;
+  background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.35);
+  padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.notif-panel[hidden] { display: none !important; }
+.notif-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--text-primary); }
+.notif-list { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.notif-item { text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  background: transparent; border: 1px solid transparent; color: var(--text-secondary); font: inherit; }
+.notif-item:hover, .notif-item:focus-visible { background: var(--bg-elevated); border-color: var(--border-subtle); }
+.notif-item.unread { border-left: 3px solid var(--accent-cyan, #22d3ee); }
+.notif-row { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-primary); }
+.notif-meta { font-size: 11px; font-family: var(--font-mono); color: var(--text-tertiary); }
+.notif-empty { font-size: 12px; color: var(--text-tertiary); padding: 10px 4px; }
+.notif-foot { align-self: stretch; }
+@media (max-width: 1500px) { #btn-toggle-sim > span { display: none; } #role-workspace-select { max-width: 140px; } .soc-topbar { gap: 8px; } }
+.brand-group { min-width: 0; flex-shrink: 1; overflow: hidden; }
+.brand-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+@media (max-width: 1500px) { .brand-group .brand-text { display: none; } }

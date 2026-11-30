@@ -159,3 +159,13 @@ def test_wazuh_os_platform_normalized_to_family(os_info, expected):
     """Wazuh reports the distribution (web01 = ubuntu); the response catalog is keyed by family."""
     from soar.edr.inventory import normalize_os_platform
     assert normalize_os_platform(os_info) == expected
+
+
+@pytest.mark.parametrize("agent_id", ["", " ", "001,002", "all", "001&agents_list=", None])
+def test_agents_list_is_always_one_explicit_agent(agent_id):
+    """Lab (2026-11-30): PUT /active-response WITHOUT agents_list means every agent. SOAR always sends exactly one
+    numeric agent id and refuses anything else before a request leaves the process."""
+    c, sent = _client([])
+    with pytest.raises((ValueError, TypeError)):
+        c.run_active_response(agent_id, "firewall-drop", [], timeout_s=5, alert_data={"srcip": TEST_IP})
+    assert not [s for s in sent if s["method"] == "PUT"]

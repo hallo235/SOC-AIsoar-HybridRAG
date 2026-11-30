@@ -2506,6 +2506,54 @@
     if (rec && ev.status) { rec.status = String(ev.status).toUpperCase(); renderAllAlertViews(); }
     scheduleWsReload('meta');  // counters (NEW / IN_REVIEW / pending approvals) changed server-side
   }
+  /* NOTIF-01: the bell lists alerts that arrived through the realtime stream since the console was opened (newest first,
+     at most 20). The badge counts the ones not seen yet; opening the list marks them seen. Nothing is stored server-side. */
+  function renderNotifs() {
+    const list = appState.notifs || [];
+    const unread = list.filter(n => !n.seen).length;
+    if ($('notif-count')) $('notif-count').textContent = unread > 99 ? '99+' : String(unread);
+    const pill = $('notif-pill');
+    if (pill) pill.classList.toggle('has-unread', unread > 0);
+    const box = $('notif-list'); if (!box) return;
+    box.innerHTML = list.length ? list.map(n => `
+      <button type="button" class="notif-item ${n.seen ? '' : 'unread'}" onclick="openNotif(${jsArg(n.id)})">
+        <span class="notif-row">${sevChip(n.severity)}<strong>${esc(shortAttack(n.attack))}</strong>${srcChip(n.rec)}</span>
+        <span class="notif-meta">${esc(n.src || '—')} → ${esc(n.target || '—')} · ${esc(relTime(n.ts))}</span>
+      </button>`).join('')
+      : '<div class="notif-empty">No new alert since this console was opened. New alerts appear here in realtime.</div>';
+  }
+  function pushNotifs(recs) {
+    appState.notifs = appState.notifs || [];
+    recs.forEach(r => appState.notifs.unshift({
+      id: r.recommendation_id, severity: r.severity, attack: r.attack_type || r.summary, rec: r,
+      src: r.source_ip, target: r.agent_name || r.target, ts: tsOf(r) || Date.now(), seen: false }));
+    appState.notifs = appState.notifs.slice(0, 20);
+    const panel = $('notif-panel');
+    if (panel && !panel.hidden) appState.notifs.forEach(n => { n.seen = true; });
+    renderNotifs();
+  }
+  function closeNotifPanel() {
+    const panel = $('notif-panel'); if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    if ($('notif-pill')) $('notif-pill').setAttribute('aria-expanded', 'false');
+  }
+  window.toggleNotifPanel = function(e) {
+    if (e) e.stopPropagation();
+    const panel = $('notif-panel'); if (!panel) return;
+    if (!panel.hidden) { closeNotifPanel(); return; }
+    panel.hidden = false;
+    $('notif-pill').setAttribute('aria-expanded', 'true');
+    renderNotifs();                                        // render with unread highlight first,
+    (appState.notifs || []).forEach(n => { n.seen = true; });
+    if ($('notif-count')) $('notif-count').textContent = '0';   // then the badge clears
+    if ($('notif-pill')) $('notif-pill').classList.remove('has-unread');
+  };
+  window.clearNotifs = function() { appState.notifs = []; renderNotifs(); };
+  window.openNotif = function(recId) { closeNotifPanel(); window.selectAndInvestigate(recId); };
+  window.openQueueFromNotif = function() { closeNotifPanel(); switchView('alert-queue'); };
+  document.addEventListener('click', (e) => { const w = e.target.closest && e.target.closest('.notif-wrap'); if (!w) closeNotifPanel(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNotifPanel(); });
+
   /* OPT-01: on 'new-alert' fetch the newest 50 summaries and merge (instead of 500 on every alert). Falls back to a full
      reload on any error or when all 50 are unseen (more may have arrived than one page covers). */
   async function loadNewAlerts() {
@@ -2519,7 +2567,7 @@
       if (fresh.length >= 50 && added.length === fresh.length) return loadAllData();
       // analysis-completed changes alerts already in the list: refresh their summary fields in place
       fresh.forEach(f => { const cur = byId.get(f.recommendation_id); if (cur) { const kept = cur.detail_loaded; Object.assign(cur, f); if (kept) cur.detail_loaded = true; } });
-      if (added.length) appState.recommendations = [...added, ...appState.recommendations].slice(0, 500);
+      if (added.length) { appState.recommendations = [...added, ...appState.recommendations].slice(0, 500); pushNotifs(added); }
       if (data.total_available != null) {
         appState.totalAvailable = data.total_available;
         if ($('nav-count-alerts')) if ($('nav-count-alerts')) $('nav-count-alerts').textContent = data.total_available;

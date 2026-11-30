@@ -248,3 +248,24 @@ def test_wf01_console_mirrors_workflow_guard():
     assert "if (!res.ok) throw new Error(await apiErrorDetail(res))" in toggle
     change = src[src.index("window.changeRecStatus"):src.index("async function apiErrorDetail")]
     assert "apiErrorDetail(res)" in change and "res.status);" not in change
+
+
+def test_notif01_bell_is_a_working_control():
+    """NOTIF-01: the bell was a static <span> whose count never changed; it is a button fed by the realtime merge."""
+    from console_source import console_markup, console_script
+    html, js = console_markup(), console_script()
+    assert '<button type="button" class="notif-pill" id="notif-pill"' in html and 'id="notif-panel"' in html
+    assert "aria-expanded" in html and 'role="dialog"' in html
+    assert "pushNotifs(added)" in js, "new alerts from the realtime stream must reach the bell"
+    for fn in ("window.toggleNotifPanel", "window.openNotif", "window.clearNotifs", "window.openQueueFromNotif"):
+        assert fn in js
+    assert "e.key === 'Escape'" in js
+
+
+def test_ui05_sign_out_never_pushed_off_screen():
+    """UI-05: above 1600 px the clock and name pill appeared and Sign out left the viewport (staging, full screen)."""
+    from console_source import console_css
+    css = console_css()
+    assert "#user-profile-badge { flex-shrink: 0 !important; }" in css
+    assert ".topbar-status { min-width: 0; flex: 0 1 auto; overflow: hidden; }" in css
+    assert "#role-workspace-select:disabled" in css and "appearance: none" in css
