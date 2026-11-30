@@ -74,6 +74,11 @@ sudo -u socuser soar queue inspect # hàng đợi không dồn và không có m�
 ### A5. Cài CLI lần đầu (chỉ làm một lần; lặp lại khi `soar-cli.sh` thay đổi)
 
 ```bash
+# /opt/soc-aisoar có quyền 750 (socuser:socgroup). Tài khoản vận hành phải thuộc nhóm socgroup, nếu không
+# "soar" sẽ báo ".venv/bin/python not found". Lưu ý: thành viên socgroup đọc được cả file cấu hình .env (quyền 640),
+# nên chỉ thêm tài khoản quản trị máy chủ vào nhóm này.
+sudo usermod -aG socgroup "$USER"
+newgrp socgroup                                                          # hoặc đăng xuất rồi đăng nhập lại
 sudo install -m 0755 /tmp/soar-cli.sh /usr/local/bin/soar                # lệnh "soar" chạy từ mọi thư mục
 soar completion bash | sudo tee /etc/bash_completion.d/soar >/dev/null    # bật gợi ý bằng phím Tab
 exec bash                                                                # nạp lại shell để Tab hoạt động
