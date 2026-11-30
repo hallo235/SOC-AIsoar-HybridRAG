@@ -635,8 +635,9 @@ class PostgresRecommendationStore:
             st = dict(session.execute(
                 select(func.upper(SoarRecommendation.status), func.count()).group_by(func.upper(SoarRecommendation.status))
             ).all())
-            pending = session.scalar(
-                select(func.count()).select_from(SoarApproval).where(SoarApproval.status == "PENDING")
+            pending = session.scalar(  # APR-02: past expires_at => EXPIRED (index ix_soar_approvals_status_expiry)
+                select(func.count()).select_from(SoarApproval).where(
+                    SoarApproval.status == "PENDING", SoarApproval.expires_at > datetime.now(timezone.utc))
             ) or 0
         return {"total": int(total), "severity_counts": sev, "status_counts": st, "pending_approvals": int(pending)}
 

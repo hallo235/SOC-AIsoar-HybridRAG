@@ -28,7 +28,7 @@ from soc_knowledge.catalog import source_catalog
 from soc_knowledge.dry_run import run_knowledge_dry_run
 from soar.orchestrator import SOAROrchestrator
 from soar.rule_engine import RuleEngine
-from soar.approval_store import SYSTEM_REQUESTER, ApprovalStore, is_self_approval
+from soar.approval_store import SYSTEM_REQUESTER, ApprovalStore, effective_approval_status, is_self_approval
 from soar.iam.bootstrap import bootstrap_iam
 from soc_dashboard.iam_guard import require_permission, require_auth, require_ui_auth, get_current_user
 from soc_dashboard.iam_routes import iam_routes
@@ -198,7 +198,8 @@ def _guard_analyst_transition(current_rec: Optional[Dict[str, Any]], new_status:
         return
     approval = (current_rec.get("analyst_review") or {}).get("approval") or {}
     from soar.approval_store import SYSTEM_REQUESTER
-    pending = str(approval.get("status") or "").upper() == "PENDING" and approval.get("approval_id")
+    # APR-02: an approval past expires_at cannot be decided any more, so it must not lock the case either
+    pending = effective_approval_status(approval) == "PENDING" and approval.get("approval_id")
     human_requested = approval.get("requested_by") not in (None, "", SYSTEM_REQUESTER)
     if pending and human_requested and str(current_rec.get("status") or "").upper() == "ESCALATED":
         raise HTTPException(
@@ -1450,6 +1451,7 @@ class DashboardService:
         if hasattr(self.orchestrator, "approval_store") and self.orchestrator.approval_store.approvals:
             for aid, a_rec in self.orchestrator.approval_store.approvals.items():
                 appr_dict = a_rec.to_dict()
+                appr_dict["status"] = effective_approval_status(appr_dict)  # APR-02
                 appr_dict["executed"] = False  # STRICT ADVISORY INVARIANT
                 approvals_map[aid] = appr_dict
 
@@ -1466,7 +1468,7 @@ class DashboardService:
                             appr_dict["approval_id"] = aid
                             appr_dict["event_id"] = appr.get("event_id") or r.get("alert_id")
                             appr_dict["trace_id"] = appr.get("trace_id") or r.get("correlation_id")
-                            appr_dict["status"] = appr.get("status") or "PENDING"
+                            appr_dict["status"] = effective_approval_status(appr)  # APR-02: past expires_at => EXPIRED
                             appr_dict["action"] = appr.get("action") or r.get("recommended_action") or "BLOCK"
                             appr_dict["target"] = appr.get("target") or r.get("target") or "unknown"
                             appr_dict["reason"] = appr.get("reason") or r.get("summary") or "Security Alert"
@@ -1527,7 +1529,8 @@ class DashboardService:
         total_alerts = int(agg.get("total") or 0) + demo_alerts
 
         if hasattr(self.orchestrator, "approval_store"):
-            mem_pending = sum(1 for a in self.orchestrator.approval_store.approvals.values() if a.status == "PENDING")
+            mem_pending = sum(1 for a in self.orchestrator.approval_store.approvals.values()
+                              if a.status == "PENDING" and not a.is_expired())  # APR-02
             pending_approvals = max(pending_approvals, mem_pending)
 
         from soar.durable_queue import durable_queue

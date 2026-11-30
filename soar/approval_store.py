@@ -13,6 +13,26 @@ SYSTEM_REQUESTER = "system:orchestrator"
 TERMINAL_APPROVAL_STATES = frozenset({"APPROVED", "REJECTED", "EXPIRED"})
 
 
+def effective_approval_status(approval: Any, now: Optional[datetime] = None) -> str:
+    """APR-02: the status a reader must see. A stored PENDING approval past its expires_at is EXPIRED (deciding it is
+    already refused by ApprovalStore); listing, KPIs and the case workflow guard use this instead of the stored word."""
+    if not isinstance(approval, dict):
+        return "PENDING"
+    status = str(approval.get("status") or "PENDING").upper()
+    if status != "PENDING":
+        return status
+    raw = approval.get("expires_at")
+    if not raw:
+        return status
+    try:
+        exp = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return status
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    return "EXPIRED" if (now or utc_now()) > exp else status
+
+
 class ApprovalAlreadyDecidedError(ValueError):
     """A different decision was already persisted for this approval (first decision wins)."""
 

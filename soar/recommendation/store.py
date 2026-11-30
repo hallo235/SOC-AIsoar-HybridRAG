@@ -376,8 +376,14 @@ class RecommendationStore:
             total = cur.execute("SELECT COUNT(*) FROM recommendations").fetchone()[0]
             sev = dict(cur.execute("SELECT UPPER(severity), COUNT(*) FROM recommendations GROUP BY UPPER(severity)").fetchall())
             st = dict(cur.execute("SELECT UPPER(status), COUNT(*) FROM recommendations GROUP BY UPPER(status)").fetchall())
+            # APR-02: a PENDING approval past expires_at is EXPIRED. Compare the first 19 characters (YYYY-MM-DDTHH:MM:SS,
+            # UTC) so "...Z" and "...+00:00" spellings compare equally; no expiry stored => still pending.
+            now19 = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
             pending = cur.execute(
-                "SELECT COUNT(*) FROM recommendations WHERE json_extract(analyst_review_json, '$.approval.status') = 'PENDING'"
+                "SELECT COUNT(*) FROM recommendations WHERE json_extract(analyst_review_json, '$.approval.status') = 'PENDING' "
+                "AND (json_extract(analyst_review_json, '$.approval.expires_at') IS NULL "
+                "OR substr(json_extract(analyst_review_json, '$.approval.expires_at'), 1, 19) > ?)",
+                (now19,),
             ).fetchone()[0]
         return {"total": int(total), "severity_counts": sev, "status_counts": st, "pending_approvals": int(pending)}
 
