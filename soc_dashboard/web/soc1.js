@@ -991,6 +991,25 @@
   function sevChip(sev) { const v = String(sev || 'INFO').toUpperCase(); return `<span class="chip chip-sev-${esc(v)}">${esc(v)}</span>`; }
   /* NEW-01 (2026-11-30): "new" means new TODAY. A stored NEW alert from an earlier local day that nobody has handled
      is BACKLOG (displayed and filtered as such); the stored status stays NEW, so every workflow action is unchanged. */
+  /* EDR-UI-01 (ADR-47): the governed execution of an approved S4/S7 block, as persisted by the backend. */
+  const EXEC_LABEL = {
+    SUBMITTED: ['Đã gửi lệnh tới Wazuh, chờ agent báo', 'Sent to Wazuh, waiting for the agent'],
+    APPLIED_REPORTED: ['Agent báo đã chặn (rule 651)', 'Agent reported the block (rule 651)'],
+    FAILED: ['Chặn thất bại', 'Block failed'], UNBLOCKED: ['Đã tự gỡ khi hết thời hạn (rule 652)', 'Removed at timeout (rule 652)'],
+    NOT_EXECUTED: ['Không thực thi', 'Not executed'], DRY_RUN_NOT_EXECUTED: ['Chạy thử, không gửi', 'Dry run, nothing sent'],
+    TIMED_OUT: ['Hết thời gian chờ, chưa rõ kết quả', 'Timed out, outcome unknown'] };
+  function edrExecHtml(rec) {
+    const ex = ((rec && rec.analyst_review) || {}).response_execution;
+    if (!ex || typeof ex !== 'object') return '';
+    const vi = isVi(), st = String(ex.state || '').toUpperCase(), lab = (EXEC_LABEL[st] || [st, st])[vi ? 0 : 1];
+    const cls = st === 'APPLIED_REPORTED' || st === 'UNBLOCKED' ? 'chip-live' : (st === 'FAILED' || st === 'NOT_EXECUTED' ? 'chip-approval' : 'chip-wf plain');
+    const why = ex.reason || ex.error || '';
+    const when = ex.submitted_at || ex.at;
+    return `<div class="edr-exec" data-no-i18n><b>${vi ? 'Thực thi EDR' : 'EDR execution'}:</b> <span class="chip ${cls}">${esc(lab)}</span>`
+      + ` <span class="mono">agent ${esc(ex.agent_id || '?')} · <span class="ip">${esc(ex.ip || '–')}</span></span>`
+      + (when ? ` · ${esc(relTime(Date.parse(when)))}` : '')
+      + (why ? `<div class="edr-why">${esc(why)}</div>` : '') + '</div>';
+  }
   function effStatus(r) {
     const st = String(r.status || r.processing_status || 'NEW').toUpperCase();
     const t = tsOf(r);
@@ -1443,6 +1462,7 @@
               : `<button class="btn btn-sm" disabled title="No containment proposal exists for this alert; proposals are created by the orchestrator when approval is required.">Request approval</button>`}
           </div>
           <div class="action-note">Approval: <b>${esc(rec.approval ? (rec.approval.status || '—') : 'no proposal')}</b>${rec.approval && rec.approval.action ? ` · ${esc(rec.approval.action)} → <code>${esc(rec.approval.target || '—')}</code>` : ''}. Decisions are made by L2 in Response Approvals (Four-Eyes). Advisory Response Containment Proposal — executed: false.</div>
+          ${edrExecHtml(rec)}
         </section>
 
         <section class="detail-card-section" aria-label="Evidence provenance">
@@ -1827,7 +1847,16 @@
         alert(`Approval Error (HTTP ${res.status}): ${errBody.detail || errBody.error || 'Could not record decision'}`);
         return;
       }
-      alert(`Decision recorded successfully: ${decision} (executed: false advisory maintained).`);
+      let okBody = {}; try { okBody = await res.json(); } catch (_) { okBody = {}; }
+      const ex = okBody.response_execution;
+      const vi = isVi();
+      if (ex && typeof ex === 'object') {
+        const lab = (EXEC_LABEL[String(ex.state || '').toUpperCase()] || [ex.state, ex.state])[vi ? 0 : 1];
+        alert((vi ? `Đã ghi quyết định ${decision}. Thực thi EDR: ${lab}` : `Decision ${decision} recorded. EDR execution: ${lab}`)
+              + (ex.reason || ex.error ? ` — ${ex.reason || ex.error}` : ''));
+      } else {
+        alert(vi ? `Đã ghi quyết định ${decision} (chỉ khuyến nghị, executed: false).` : `Decision recorded successfully: ${decision} (executed: false advisory maintained).`);
+      }
       await loadAllData();
       if (appState.currentView === 'response-approval') loadApprovals();
     } catch(err) {

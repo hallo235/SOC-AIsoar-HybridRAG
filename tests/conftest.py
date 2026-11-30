@@ -37,6 +37,8 @@ import pytest
 os.environ.setdefault("SOC_IAM_STRICT", "true")
 # LIVE-01: the operational default is live-only; hermetic tests work on labelled synthetic fixtures.
 os.environ.setdefault("SOAR_CONSOLE_LIVE_ONLY", "false")
+# EVID-01: hermetic health tests reason about this process's ingress only; tests/test_evid01_* turns it on explicitly.
+os.environ.setdefault("SOAR_HEALTH_PERSISTED_EVIDENCE", "false")
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DB = (ROOT / "data" / "recommendations.db").resolve()

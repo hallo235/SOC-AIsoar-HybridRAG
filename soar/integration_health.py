@@ -152,6 +152,16 @@ class IngressRegistry:
 
 ingress_registry = IngressRegistry()
 
+# EVID-01 (2026-12-01): the ingress registry lives in the API process memory, so every restart (a patch, a reboot)
+# showed NO_EVIDENCE although hundreds of authenticated live alerts were stored. A source may register a function that
+# returns the epoch of its newest PERSISTED live record; it is used only when this process has not accepted an event yet,
+# and the result says so (evidence_source = "persisted_live_record").
+_persisted_evidence: Dict[str, Callable[[], Optional[float]]] = {}
+
+
+def register_persisted_evidence(source: str, fn: Callable[[], Optional[float]]) -> None:
+    _persisted_evidence[source] = fn
+
 
 # ---------------------------------------------------------------------------- Tailscale (this host only)
 
@@ -270,6 +280,17 @@ def integration_health(*, registry: IngressRegistry = ingress_registry, now: Opt
     for spec in KNOWN_INTEGRATIONS:
         target = os.getenv(spec["env"], "").strip()
         ingress = merged(spec["name"])
+        evidence_source = "this_process" if ingress and ingress.last_accepted_at else None
+        use_persisted = os.getenv("SOAR_HEALTH_PERSISTED_EVIDENCE", "true").strip().lower() not in ("0", "false", "no", "off")
+        if use_persisted and (ingress is None or not ingress.last_accepted_at) and spec["name"] in _persisted_evidence:
+            try:
+                persisted_ts = _persisted_evidence[spec["name"]]()
+            except Exception:  # evidence lookup must never break the health page
+                persisted_ts = None
+            if persisted_ts:
+                ingress = ingress or IngressStats(source=spec["name"])
+                ingress.last_accepted_at = persisted_ts
+                evidence_source = "persisted_live_record"
         probe = None
         if target and allow_probe:
             try:
@@ -287,6 +308,7 @@ def integration_health(*, registry: IngressRegistry = ingress_registry, now: Opt
                            else f"{spec['env']} not set"),
             },
             "ingress": ingress.to_dict() if ingress else None,
+            "evidence_source": evidence_source,
             "status": _overall(ingress, probe, fresh, now),
         })
 

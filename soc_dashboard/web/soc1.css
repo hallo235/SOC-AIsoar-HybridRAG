@@ -1395,3 +1395,13 @@ button.notif-pill.has-unread #notif-count { color: var(--sev-high, #f97316); fon
 /* NEW-01: untouched NEW alerts from earlier days */
 .chip-wf-BACKLOG { color: var(--sev-high, #f97316); border-color: color-mix(in srgb, var(--sev-high, #f97316) 45%, transparent); }
 #queue-mode-select[hidden] { display: none !important; }
+
+/* LAYOUT-01 (2026-12-01, staging: the whole shell jumped sideways on every menu click, all roles).
+   The legacy /styles.css (loaded first) sets .soc-layout { max-width:1600px/1920px; margin:0 auto }. In the body's flex
+   column, auto side margins shrink the item to its content, so each view had its own width and the shell was re-centred
+   (sidebar at 25 px on the queue, 397 px on Cases). The shell is now always full width and anchored left. */
+.soc-layout { width: 100%; max-width: none !important; margin: 0 !important; align-self: stretch; }
+.soc-content { min-width: 0; }
+/* EDR-UI-01: governed response execution line in the analyst actions card */
+.edr-exec { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); font-size: 12.5px; color: var(--text-secondary); }
+.edr-exec .edr-why { margin-top: 4px; font-size: 11.5px; color: var(--text-tertiary); }

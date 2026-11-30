@@ -283,7 +283,8 @@
     'Linux telemetry': 'Dữ liệu Linux', 'Wazuh manager': 'Wazuh manager',
     'Bounded read-only investigations, zero OpenAI fallback; deterministic rules when degraded': 'Phân tích chỉ đọc có giới hạn, không dùng OpenAI; dùng luật cố định khi AI suy giảm',
     'unhandled alerts (new today + backlog)': 'alert chưa xử lý (mới hôm nay + tồn đọng)',
-    'No burst (≥3 alerts from one source within 2 min) in the last 15 minutes.': 'Không có đợt tấn công (≥3 alert từ một nguồn trong 2 phút) trong 15 phút qua.'
+    'No burst (≥3 alerts from one source within 2 min) in the last 15 minutes.': 'Không có đợt tấn công (≥3 alert từ một nguồn trong 2 phút) trong 15 phút qua.',
+    'Gemini calls, tokens, cache hits and latency recorded by the API and worker processes. Costs are estimates.': 'Số lần gọi Gemini, token, lần trúng cache và độ trễ do API và worker ghi lại. Chi phí là ước tính.'
   };
 
   var PATTERNS = [

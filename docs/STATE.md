@@ -14,19 +14,17 @@
 | Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |
 | Demo environment | fixed accounts `admin` / `soc1` / `soc2`, isolated DBs outside the repo, `bash scripts/demo/run_demo.sh` (DEMO-01) |
 
-## 2. Audit 2026-11-29 (second pass; measured on the demo server with the fixed accounts)
-| Area | Before | Now | Evidence | Remaining limit |
-|---|---|---|---|---|
-| Authorization & least privilege | 9.0 | 9.0 | live matrix (ADR-38); browser: analysts see one workspace, URL forcing blocked, simulator hidden | legacy roles unchanged; A-04 on staging |
-| Data truthfulness | 8.5 | 9.0 | lab contract 13/13 rules (was 4/13, ADR-42); registry drives steps/containment and the AI analysis; KPIs/OSG counted | contract not yet seen on live lab alerts |
-| Business workflow per role | 8.5 | 9.0 | 6 lab playbooks (network/AD); browser 22/22 views, 0 JS errors; every action persisted | — |
-| Dashboard performance | 8.0 | 9.0 | 500-row summary at 600 alerts 683 → 176 ms (PG path verified); console 72 KB gzip | — |
-| CLI | 8.5 | 9.0 | console + admin + incidents/graph/audit; 33 end-to-end tests; `--help` 0.22 s | not yet run on Ubuntu |
-| Reliability & operations | 8.0 | 8.5 | patches carry `playbooks/`; truthful health; PostgreSQL suite 1618 passed | the VM still runs `64cf494` (owner action) — 9.0 needs the patch applied and verified |
-| Tests | 9.0 | 9.5 | 1591 passed (SQLite) and 1618 passed (PostgreSQL 18), 0 failed; mutation checks | — |
-| Maintainability | 7.5 | 8.5 | console split into html/css/js; ADRs; docs v2 | `soc1.js` is still one 159 KB file |
-| Integration | 5.0 | 5.0 | push VERIFIED on staging | Indexer pull BLOCKED (partner) |
-| **Overall** | ≈ 8.3 | **≈ 8.8** | | |
+## 2. Self-assessment 2026-12-01 (measured; scale 0–10)
+| Area | Score | Evidence | Remaining limit |
+|---|---|---|---|
+| Authorization & least privilege | 9.0 | role matrix (ADR-38); Four-Eyes in API + store; WF-01/APR-02 | one shared demo password on staging (demo only) |
+| Data truthfulness | 9.0 | live-only console (ADR-46); BACKLOG vs new; persisted Wazuh evidence (EVID-01) | — |
+| Business workflow per role | 9.0 | escalate → approve → governed block → 651/652 folded (ADR-47) | S4 live run pending; S7 waits for netsh |
+| UI stability & usability | 9.0 | UI audit 3 roles × 3 widths, 66 renders, 0 failures; Vietnamese layer; exact times | `soc1.js` still one large file |
+| Backend reliability | 9.0 | 1674 passed; patch path verified on staging twice; dead-letter 0 | PostgreSQL ephemeral run not repeated for LIVE-01/APR-02 |
+| EDR readiness (Wazuh active response) | 8.5 | contract matched to real curl samples; allowlist, TTL dedup, never-block, strict TLS; UI shows execution | first live call not made yet |
+| Integration | 6.5 | webhook push VERIFIED live; AR results pushed by the lab | Indexer pull BLOCKED (partner) |
+| **Overall** | **≈ 8.9** | | |
 
 ## 3. Latest verified test results
 | Date | Command | Result |

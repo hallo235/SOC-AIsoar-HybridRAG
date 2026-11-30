@@ -304,3 +304,22 @@ def test_new01_backlog_and_no_model_name():
     assert 'data-st-filter="BACKLOG"' in html and 'id="l1-kpi-backlog"' in html
     assert "md.model" not in js, "model name must not be rendered"
     assert "applyLiveOnly(!!m.live_only)" in js
+
+
+def test_layout01_shell_never_recentred_by_legacy_styles():
+    """LAYOUT-01: the legacy /styles.css centres .soc-layout with max-width + margin auto (the shell jumped on every
+    menu click); soc1.css (loaded after it) pins the shell full width."""
+    from console_source import console_css, console_markup
+    html = console_markup()
+    assert html.index('href="/styles.css"') < html.index('href="/soc1.css"')
+    assert ".soc-layout { width: 100%; max-width: none !important; margin: 0 !important; align-self: stretch; }" in console_css()
+
+
+def test_edr_ui01_execution_is_shown():
+    """EDR-UI-01: the persisted response_execution is rendered in the analyst actions card and after a decision."""
+    from console_source import console_script
+    js = console_script()
+    assert "function edrExecHtml(rec)" in js and "${edrExecHtml(rec)}" in js
+    assert "okBody.response_execution" in js
+    for st in ("SUBMITTED", "APPLIED_REPORTED", "FAILED", "UNBLOCKED", "NOT_EXECUTED"):
+        assert st in js

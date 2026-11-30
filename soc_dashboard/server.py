@@ -178,6 +178,25 @@ def _actor(ctx: Any, data: Dict[str, Any], body_keys: tuple = (), default: str =
     return default, None
 
 
+def _newest_live_record_epoch() -> Optional[float]:
+    """EVID-01: epoch of the newest persisted live recommendation (an authenticated live alert that was processed)."""
+    store = getattr(getattr(service, "orchestrator", None), "recommendation_store", None)
+    if store is None:
+        return None
+    try:
+        rows = store.list_recommendations(limit=1, source_mode="live", summary=True)
+    except TypeError:
+        rows = store.list_recommendations(limit=1, source_mode="live")
+    if not rows:
+        return None
+    ts = rows[0].get("created_at") or rows[0].get("timestamp")
+    try:
+        d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
+    except ValueError:
+        return None
+
+
 def console_live_only() -> bool:
     """LIVE-01 (ADR-46): the operational console shows live data only (no lab/simulation/replay records) and refuses
     the lab simulator. Default ON; the hermetic tests and the Windows demo set SOAR_CONSOLE_LIVE_ONLY=false."""
@@ -1800,6 +1819,8 @@ class DashboardService:
 
 
 service = DashboardService()
+from soar.integration_health import register_persisted_evidence as _reg_evidence  # EVID-01
+_reg_evidence("wazuh", _newest_live_record_epoch)
 routes = [
     Route("/login", service.login_page, methods=["GET"]),
     Route("/logout", service.logout_page, methods=["GET", "POST"]),
