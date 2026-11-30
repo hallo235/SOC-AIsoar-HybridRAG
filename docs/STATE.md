@@ -7,7 +7,7 @@
 | Item | Value |
 |---|---|
 | Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
-| Last pushed commit | everything committed and pushed (latest feature commit `1721947`); patch `soar-patch-b5f6a29a0dec` built, not applied (owner: wait) |
+| Last pushed commit | everything committed and pushed (latest feature commit `1721947`); patch `soar-patch-6993dfdc8857` built, not applied (owner: wait) |
 | Uncommitted work | none |
 | Staging/production host | patch `b5f6a29a0dec` applied 2026-12-01 (owner; VERIFIED: services active, API READY, dead-letter 0); `soar_db` at `d3f5a7b9c1e2`; AI NOT_CONFIGURED on the VM; EDR live response OFF |
 | Alembic head | `d3f5a7b9c1e2` (no migration in the 2026-11-29 work) |
@@ -60,7 +60,7 @@ Skips: live tests (need `SOAR_LIVE_TESTS`), POSIX file modes, `SOAR_POSTGRES_INT
 | WEB-RL | P3 | webhook rate limit 120/min per client — owner to confirm the value for production bursts | decision pending |
 
 ## 6. Immediate next priorities
-1. Owner: apply `soar-patch-b5f6a29a0dec` when ready (live-only console, backlog, Vietnamese UI, fixes).
+1. Owner: apply `soar-patch-6993dfdc8857` when ready (live-only console, backlog, Vietnamese UI, fixes).
 2. Active response S4/S7: DECIDED and wired (ADR-47, off by default); S4 live test from the SOAR host after the `.env` setup; S7 waits for the lab's netsh dry-run.
 3. Owner: A-04 (published-password accounts) — staging passwords were reset 2026-11-30 to one shared demo password,
    acceptable only for the lab demo (one person can act as L1 and L2).
