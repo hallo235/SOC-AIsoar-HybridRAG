@@ -1476,8 +1476,15 @@ button.notif-pill.has-unread #notif-count { color: var(--sev-high, #f97316); fon
 @keyframes agent-spin { to { transform: rotate(360deg); } }
 @media (min-width: 1500px) { body.agent-open .soc-layout { padding-right: 480px; } }
 /* ADR-48 QA fixes: UI-QA-1 topbar width, UI-QA-3 panes, UI-QA-5 light theme, UI-QA-6 wrapping, counter */
-/* ASK-01: the assistant must be findable — keep its label except on very narrow screens */
-@media (max-width: 1100px) { .agent-toggle span { display: none; } .agent-toggle { padding: 0 8px; } }
+/* F-069 / UI-05 (REGRESSED once by ASK-01 on 2026-12-01): below 1800 px the assistant button is icon-only, otherwise
+   it pushes Sign out off-screen. Discoverability comes from the accent border + tooltip, never from the label width.
+   TOPBAR-FIT (soc1.js) additionally measures Sign out after every load/resize and compacts the bar if it overflows. */
+@media (max-width: 1800px) { .agent-toggle span { display: none; } .agent-toggle { padding: 0 8px; } }
+body.topbar-compact .agent-toggle span { display: none; }
+body.topbar-compact .agent-toggle { padding: 0 8px; }
+body.topbar-compact .topbar-center .search-input-wrap { width: 160px !important; }
+body.topbar-compact .topbar-status .advisory-badge { display: none !important; }
+body.topbar-compact #role-workspace-select { max-width: 150px; text-overflow: ellipsis; }
 .agent-toggle { border-color: var(--accent, #3b82f6) !important; color: var(--accent, #60a5fa) !important; }
 .agent-pane[hidden] { display: none !important; }
 .agent-pane { display: flex; flex-direction: column; gap: 10px; }

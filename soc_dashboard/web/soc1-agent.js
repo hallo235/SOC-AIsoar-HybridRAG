@@ -52,11 +52,12 @@
     const anchor = document.getElementById('workspace-switcher-wrapper');
     const btn = document.createElement('button');
     btn.type = 'button'; btn.id = 'agent-toggle'; btn.className = 'btn-top agent-toggle'; btn.hidden = true;
-    btn.title = 'Trợ lý AI theo vai trò'; btn.setAttribute('aria-label', 'Trợ lý AI');
+    btn.title = 'Trợ lý AI — hỏi đáp theo vai trò (vd. IP nào tấn công nhiều nhất?)'; btn.setAttribute('aria-label', 'Trợ lý AI');
     btn.setAttribute('aria-controls', 'agent-panel'); btn.setAttribute('aria-expanded', 'false');
     btn.innerHTML = '<svg class="soc-icon" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg><span>Trợ lý AI</span>';
     btn.onclick = () => toggle();
     if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(btn, anchor); else document.body.appendChild(btn);
+    if (window.socFitTopbar) setTimeout(window.socFitTopbar, 50);  // F-069: re-check Sign out after adding a topbar item
     const panel = document.createElement('aside');
     panel.id = 'agent-panel'; panel.className = 'agent-panel'; panel.hidden = true;
     panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'false');
@@ -126,6 +127,7 @@
     const btn = document.getElementById('agent-toggle');
     if (!btn) return;
     btn.hidden = !st.profile;
+    if (window.socFitTopbar) setTimeout(window.socFitTopbar, 50);  // F-069: the button just appeared
     if (!st.profile) { toggle(false); return; }
     document.getElementById('agent-name').textContent = st.profile.name;
     document.getElementById('agent-mission').textContent = st.profile.mission;

@@ -284,6 +284,22 @@ def test_ui05_sign_out_never_pushed_off_screen():
     assert "#role-workspace-select:disabled" in css and "appearance: none" in css
 
 
+def test_f069_agent_button_never_pushes_sign_out_off_screen():
+    """F-069 (UI-05 regression, recurred 2026-12-01 when ASK-01 lowered the threshold to 1100 px): the agent label is
+    hidden below 1800 px, and TOPBAR-FIT measures Sign out after load / resize / agent mount and compacts the bar."""
+    from pathlib import Path
+    from console_source import console_css
+    css = console_css()
+    assert "@media (max-width: 1800px) { .agent-toggle span { display: none; }" in css
+    assert "max-width: 1100px) { .agent-toggle span" not in css
+    assert "body.topbar-compact .agent-toggle span { display: none; }" in css
+    web = Path(__file__).resolve().parents[1] / "soc_dashboard" / "web"
+    js = (web / "soc1.js").read_text(encoding="utf-8")
+    agent = (web / "soc1-agent.js").read_text(encoding="utf-8")
+    assert "function fitTopbar()" in js and "#user-profile-badge a.btn-top" in js and "addEventListener('resize'" in js
+    assert agent.count("window.socFitTopbar") >= 2  # after mount and when the button becomes visible
+
+
 def test_i18n01_display_layer_is_served_and_never_rewrites_evidence():
     """I18N-01: Vietnamese is a display layer; source/API values stay English; IPs, IDs, code and JSON untouched."""
     from pathlib import Path

@@ -3108,6 +3108,19 @@
     onViewChange: (fn) => document.addEventListener('soc:view', fn),
   };
 
+  /* TOPBAR-FIT (F-069 / UI-05 guard): Sign out must always be inside the viewport. Thresholds alone regressed when a
+     new topbar item was added, so the real position is measured after load, on resize and when the agent mounts. */
+  function fitTopbar() {
+    const out = document.querySelector('#user-profile-badge a.btn-top');
+    if (!out) return;
+    document.body.classList.remove('topbar-compact');
+    const r = out.getBoundingClientRect();
+    if (r.right > window.innerWidth - 4 || r.width === 0) document.body.classList.add('topbar-compact');
+  }
+  window.socFitTopbar = fitTopbar;
+  window.addEventListener('resize', () => { clearTimeout(window.__fitT); window.__fitT = setTimeout(fitTopbar, 120); });
+  [300, 1500, 4000].forEach(ms => setTimeout(fitTopbar, ms));
+
   initWorkspaceNavigation();
   loadAllData();
   connectWebSocket();
