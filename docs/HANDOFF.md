@@ -12,7 +12,7 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 - Round 2 (same day): G-2 (ADR-54), HF-05 (ADR-55), G-4 (ADR-56, live Gemini on synthetic scenarios), browser flow 49 checks PASS, 2 UI fixes, guard precision fix (ADR-52 amendment).
 - Tests: full hermetic `1917 passed, 71 skipped, 0 failed`; PG suites `111 passed` on a fresh ephemeral DB; PG-gated suites on ephemeral PG 18.6 `110 passed`
   (cluster stopped and deleted afterwards).
-- Next action (owner): install full release `3ada072` on the VM following `D:/soar-release/RELEASE_3ada07241850_HUONG_DAN.md` (preflight Alembic `d3f5a7b9c1e2` → head `f6b2c8d4e0a1`; nginx/systemd/requirements/webhook guard unchanged). The dev host had no route: VM offline in the tailnet, SSH timeouts, no SSH key.
+- Done 2026-12-01 13:11 UTC (owner, phase scripts): release `3ada072` installed and verified (see STATE). Next: confirm a Wazuh webhook 200/202 after the install, `soar users list` roles, UI test with `soc_l1`/`soc_l2`; optional `dropdb soar_restore_check_20261201t131007z`; nginx warns about a duplicate `server_name _` on :80 (harmless).
   browser run of the new minimal G-3 UI remain open. Local `.env` retired `GEMINI_MODEL` was blanked (default applies).
 
 ## 1. Context
