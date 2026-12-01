@@ -84,8 +84,14 @@ def _seed_alert():
 def test_overview_metrics_has_no_fabricated_mtta_mtti(client):
     _seed_alert()
     m = client.get("/api/v1/overview/metrics").json()
-    assert m["mtta"] is None and m["mtti"] is None
-    assert m["mtta_mtti_status"] == "NOT_MEASURED"
+    # KPI-01: values come from persisted timestamps only — never constants (the old fake 1.8 / 4.2)
+    from soar.soc_metrics import human_duration
+    r = m["response_metrics"]
+    assert m["mtta"] == human_duration(r["mtta_seconds"]) and m["mtti"] == human_duration(r["mtti_seconds"])
+    assert m["mtta"] not in ("1.8", "4.2", 1.8, 4.2) and m["mtti"] not in ("1.8", "4.2", 1.8, 4.2)
+    assert m["mtta_mtti_status"] in ("MEASURED", "WAITING_ONLY", "NO_DATA")
+    if r["mtta_samples"] == 0:
+        assert m["mtta"] is None
 
 
 def test_aggregate_metrics_counts_whole_table_beyond_1000_rows(tmp_path):

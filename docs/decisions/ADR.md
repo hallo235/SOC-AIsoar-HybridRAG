@@ -573,3 +573,13 @@ offered "Escalate to L2" / "Request approval"; several accounts could not be use
   `/login?fresh=1`; per-tab sign-out revokes that tab's session and removes the shared cookie only if it is that session.
 **Consequences:** contract change — escalation without a reason and L1 status changes on escalated cases are refused
 (tests updated). Recommendation detail exposes `edr_live_response`. No schema change.
+
+### ADR-58 — Measured MTTA/MTTI and "top attacking IP" in the role agents · 2026-12-01 · ACCEPTED
+**Context:** the overview always showed "— (not measured)" (the API returned `mtta`/`mtti` = null by construction) and
+the role agents could not answer "which IP attacks the most?"; the assistant button showed only an icon on laptops.
+**Decision:** KPI-01 — the stores stamp `analyst_review.timeline.acknowledged_at` (first status leaving NEW) and
+`closed_at` (first RESOLVED/DISMISSED) once, under the row lock; `soar/soc_metrics.py` computes MTTA, MTTI, SLA-15m ratio,
+alerts waiting and the oldest wait; records changed before the stamps count as `approximate`. ASK-01 — read-only tool
+`alert.top_sources` (permission `alert.view`, live-only aware) and a "top attacking IP" task for the L1, L2 and admin
+agents; the assistant button keeps its label down to 1100 px.
+**Consequences:** no schema change; overview values are measured or explicitly empty, never constants.

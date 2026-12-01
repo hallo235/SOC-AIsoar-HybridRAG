@@ -18,7 +18,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as _FutureTimeout
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import timedelta, datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 
 from soar.tool_registry import redact_secrets
@@ -198,6 +198,58 @@ def t_alert_related(ports: Ports, alert_id: str, window_hours: int = 24) -> Dict
             "same_host": same_host[:20], "same_host_count": len(same_host),
             "same_rule_count": len(same_rule), "duplicates": dup[:10],
             "dismissed_same_rule_and_ip": dismissed_same[:10]}
+
+
+def t_top_sources(ports: Ports, days: int = 7, limit: int = 10) -> Dict[str, Any]:
+    """ASK-01: which source IPs produced the most alerts in the last `days` (live data when the console is live-only).
+    Read-only aggregation of persisted alerts; no external lookup."""
+    days = max(1, min(int(days or 7), 90))
+    limit = max(1, min(int(limit or 10), 25))
+    since = _now() - timedelta(days=days)
+    groups: Dict[str, Dict[str, Any]] = {}
+    total = no_ip = 0
+    for r in _recent(ports, limit=2000):
+        try:
+            created = datetime.fromisoformat(str(r.get("created_at")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        if created < since:
+            continue
+        total += 1
+        e = _entities(r)
+        ip = str(e.get("src_ip") or "").strip()
+        if not ip or ip.lower() == "unknown":
+            no_ip += 1
+            continue
+        g = groups.setdefault(ip, {"src_ip": ip, "alerts": 0, "severity": Counter(), "rules": Counter(),
+                                   "hosts": Counter(), "attack_types": Counter(), "open": 0,
+                                   "first_seen": r.get("created_at"), "last_seen": r.get("created_at")})
+        g["alerts"] += 1
+        g["severity"][str(r.get("severity") or "UNKNOWN").upper()] += 1
+        if e.get("rule_id"):
+            g["rules"][str(e["rule_id"])] += 1
+        if e.get("host"):
+            g["hosts"][str(e["host"])] += 1
+        if r.get("attack_type"):
+            g["attack_types"][str(r["attack_type"])[:60]] += 1
+        if str(r.get("status") or "NEW").upper() in ("NEW", "ACKNOWLEDGED", "IN_REVIEW", "ESCALATED"):
+            g["open"] += 1
+        g["first_seen"] = min(g["first_seen"], r.get("created_at"))
+        g["last_seen"] = max(g["last_seen"], r.get("created_at"))
+    weight = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+    ranked = sorted(groups.values(), key=lambda g: (g["alerts"], sum(weight.get(k, 0) * v for k, v in g["severity"].items())),
+                    reverse=True)[:limit]
+    out = []
+    for g in ranked:
+        out.append({"src_ip": g["src_ip"], "alerts": g["alerts"], "open": g["open"], "severity": dict(g["severity"]),
+                    "top_rules": [k for k, _ in g["rules"].most_common(3)],
+                    "targets": [k for k, _ in g["hosts"].most_common(3)],
+                    "attack_types": [k for k, _ in g["attack_types"].most_common(2)],
+                    "first_seen": g["first_seen"], "last_seen": g["last_seen"]})
+    return {"days": days, "live_only": ports.live_only, "alerts_in_window": total, "alerts_without_source_ip": no_ip,
+            "distinct_sources": len(groups), "top_sources": out}
 
 
 def t_queue_summary(ports: Ports) -> Dict[str, Any]:
@@ -562,6 +614,8 @@ TOOLS: Dict[str, ToolSpec] = {s.name: s for s in [
              required=("alert_id",)),
     ToolSpec("alert.related", "alert.view", "Alert cùng IP/host/rule, trùng lặp, đã bỏ qua trước đó",
              {"alert_id": "str", "window_hours": "int"}, t_alert_related, required=("alert_id",)),
+    ToolSpec("alert.top_sources", "alert.view", "IP nguồn có nhiều alert nhất trong N ngày (mức độ, rule, mục tiêu)",
+             {"days": "int", "limit": "int"}, t_top_sources),
     ToolSpec("alert.queue_summary", "alert.view", "Tổng quan hàng đợi (mới hôm nay, tồn đọng, mức độ)", {},
              t_queue_summary),
     ToolSpec("incident.correlate", "alert.view", "Sự cố chứa alert: dòng thời gian, thực thể, chuỗi tactic, rủi ro",

@@ -1614,6 +1614,17 @@ class DashboardService:
                               if a.status == "PENDING" and not a.is_expired())  # APR-02
             pending_approvals = max(pending_approvals, mem_pending)
 
+        from soar.soc_metrics import compute_response_metrics, human_duration
+        try:
+            kw = {"limit": 2000, "summary": True}
+            if console_live_only():
+                kw["source_mode"] = "live"
+            recs_for_kpi = await run_in_threadpool(lambda: self.orchestrator.recommendation_store.list_recommendations(**kw))
+            resp_m = compute_response_metrics(recs_for_kpi)
+        except Exception as exc:  # metrics never break the overview
+            logger.warning("response metrics unavailable: %s", type(exc).__name__)
+            resp_m = {"status": "ERROR"}
+
         from soar.durable_queue import durable_queue
         q_metrics = durable_queue.get_metrics()
         qm_payload = {
@@ -1631,10 +1642,11 @@ class DashboardService:
             "pending_approvals": pending_approvals,
             "live_only": console_live_only(),  # LIVE-01: the console hides the simulator and the source filter
             "demo_pipeline_alerts": demo_alerts,
-            # Mission 4N.32: trước đây trả hằng số giả (1.8 / 4.2). Chưa có số đo thật -> null + lý do.
-            "mtta": None,
-            "mtti": None,
-            "mtta_mtti_status": "NOT_MEASURED",
+            # KPI-01: measured from persisted timestamps (soar/soc_metrics.py); null only when there is no sample.
+            "mtta": human_duration(resp_m.get("mtta_seconds")),
+            "mtti": human_duration(resp_m.get("mtti_seconds")),
+            "mtta_mtti_status": resp_m.get("status"),
+            "response_metrics": resp_m,
             "queue_metrics": qm_payload,
             "timestamp": utc_now_iso(),
         }, headers={"Cache-Control": "private, max-age=5", "Vary": "Authorization"})

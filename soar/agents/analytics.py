@@ -129,6 +129,8 @@ def analyze_l1(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
     gaps = _tool_gaps(results, f)
     if task == "queue":
         return _queue_result(results, f, gaps)
+    if task == "top_sources":
+        return _top_sources_result(results, f, gaps)
     alert, aref = _ok(results, "alert.get")
     rel, rref = _ok(results, "alert.related")
     kb, kref = _ok(results, "knowledge.search")
@@ -269,6 +271,40 @@ def _l2_questions(alert: Dict[str, Any], repeated: int) -> List[str]:
     return q
 
 
+def _top_sources_result(results: Dict[str, Dict[str, Any]], f: Findings, gaps: int) -> Dict[str, Any]:
+    """ASK-01: ranking of source IPs from persisted alerts — facts are counts read from the store."""
+    t, ref = _ok(results, "alert.top_sources")
+    if not t:
+        return {"task": "top_sources", "headline": "Không đọc được thống kê IP nguồn", "findings": f.items,
+                "confidence": _confidence(0.3, 0, gaps + 1, []), "recommendations": [], "uncertainty": []}
+    top = t.get("top_sources") or []
+    f.add(FACT, f"{t['alerts_in_window']} alert trong {t['days']} ngày, từ {t['distinct_sources']} IP nguồn khác nhau"
+                + (f"; {t['alerts_without_source_ip']} alert không có IP nguồn" if t.get("alerts_without_source_ip") else "") + ".", ref)
+    for i, g in enumerate(top[:5], 1):
+        sev = ", ".join(f"{k} {v}" for k, v in sorted(g["severity"].items(), key=lambda kv: -kv[1]))
+        f.add(FACT, f"#{i} {g['src_ip']}: {g['alerts']} alert ({sev}); rule {', '.join(g['top_rules']) or '?'}; "
+                    f"mục tiêu {', '.join(g['targets']) or '?'}; {g['open']} còn mở.", ref)
+    uncertainty = []
+    if not top:
+        f.add(GAP, f"Không có alert nào có IP nguồn trong {t['days']} ngày.", ref)
+        gaps += 1
+    if t.get("alerts_without_source_ip"):
+        uncertainty.append("Một số alert (vd. Windows/AD) không có IP nguồn nên không được tính vào xếp hạng.")
+    if top and top[0]["alerts"] >= 5:
+        f.add(HYPOTHESIS, f"{top[0]['src_ip']} hoạt động lặp lại nhiều nhất — có thể là nguồn tấn công chủ động; cần "
+                          "kiểm tra có truy cập thành công và IP có thuộc dải nội bộ / máy quét được phép không.", ref)
+    recs = [{"action": f"Mở các alert của {g['src_ip']} trong Hàng đợi để triage", "requires_approval": False,
+             "executed": False} for g in top[:3]]
+    if top:
+        recs.append({"action": "Nếu xác nhận độc hại: chuyển L2 kèm lý do để quyết định chặn qua Four-Eyes",
+                     "requires_approval": True, "executed": False})
+    uncertainty.append("Xếp hạng theo số alert, không phải mức độ nguy hiểm đã xác minh.")
+    return {"task": "top_sources", "headline": f"IP tấn công nhiều nhất ({t['days']} ngày)", "findings": f.items,
+            "metrics": {"top_sources": top, "days": t["days"], "alerts_in_window": t["alerts_in_window"]},
+            "confidence": _confidence(0.7, 1, gaps, ["số liệu đọc trực tiếp từ kho alert"]),
+            "recommendations": recs, "uncertainty": uncertainty}
+
+
 def _queue_result(results: Dict[str, Dict[str, Any]], f: Findings, gaps: int) -> Dict[str, Any]:
     q, ref = _ok(results, "alert.queue_summary")
     if not q:
@@ -305,6 +341,8 @@ def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
     gaps = _tool_gaps(results, f)
     if task == "queue":
         return _queue_result(results, f, gaps)
+    if task == "top_sources":
+        return _top_sources_result(results, f, gaps)
     alert, aref = _ok(results, "alert.get")
     corr, cref = _ok(results, "incident.correlate")
     rel, rref = _ok(results, "alert.related")
@@ -441,6 +479,8 @@ def _response_plan(alert: Dict[str, Any], approval: Dict[str, Any], execution: O
 def analyze_admin(task: str, results: Dict[str, Dict[str, Any]], message: str) -> Dict[str, Any]:
     f = Findings()
     gaps = _tool_gaps(results, f)
+    if task == "top_sources":
+        return _top_sources_result(results, f, gaps)
     metrics: Dict[str, Any] = {}
     recs: List[Dict[str, Any]] = []
     health, href = _ok(results, "system.health")

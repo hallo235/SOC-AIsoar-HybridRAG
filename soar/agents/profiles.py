@@ -74,7 +74,8 @@ L1 = AgentProfile(
     mission="Triage alert: phân loại, mức độ, tương quan cùng nguồn, lý do dương tính giả, quyết định chuyển L2.",
     system_instruction=SHARED_RULES + "\nVai trò: hỗ trợ SOC L1 triage. Không kết luận chắc chắn khi thiếu bằng chứng; "
                                       "khuyến nghị chuyển L2 khi mức độ cao hoặc có hoạt động lặp lại.",
-    tools=frozenset({"alert.get", "alert.related", "alert.queue_summary", "knowledge.search", "mitre.lookup"}),
+    tools=frozenset({"alert.get", "alert.related", "alert.queue_summary", "alert.top_sources", "knowledge.search",
+                     "mitre.lookup"}),
     context_policy={"alerts": True, "incidents": False, "approvals_of_alert": True, "iam": False, "audit": False,
                     "platform": False, "engineering": False},
     tasks=(
@@ -87,6 +88,10 @@ L1 = AgentProfile(
         TaskTemplate("escalation", "Chuẩn bị gói chuyển L2", ("escalat", "chuyển l2", "chuyển lên", "leo thang",
                                                               "gói chuyển", "bàn giao"),
                      ("alert.get", "alert.related", "knowledge.search"), needs_alert=True),
+        TaskTemplate("top_sources", "IP tấn công nhiều nhất", ("ip nào tấn công", "tấn công nhiều nhất", "ip tấn công", "tấn công nhiều", "nhiều nhất",
+                                                               "top ip", "ip nào", "nguồn tấn công", "kẻ tấn công",
+                                                               "attacker", "top source", "most active", "xếp hạng ip"),
+                     ("alert.top_sources",)),
         TaskTemplate("queue", "Tình hình hàng đợi", ("hàng đợi", "queue", "tồn đọng", "backlog", "bao nhiêu alert",
                                                      "ưu tiên", "ca trực", "hôm nay"),
                      ("alert.queue_summary",)),
@@ -97,7 +102,7 @@ L1 = AgentProfile(
                          "no containment executed"),
     handoff_kind="escalation_package", handoff_target=SOC_L2,
     examples=("Triage alert này", "Alert này có phải dương tính giả không?", "Chuẩn bị gói chuyển L2",
-              "Hàng đợi hôm nay thế nào?"),
+              "Hàng đợi hôm nay thế nào?", "IP nào tấn công nhiều nhất 7 ngày qua?"),
 )
 
 L2 = AgentProfile(
@@ -107,7 +112,8 @@ L2 = AgentProfile(
             "rủi ro và kế hoạch ứng phó (chỉ khuyến nghị, Four-Eyes).",
     system_instruction=SHARED_RULES + "\nVai trò: hỗ trợ SOC L2 điều tra. Tách sự thật đã xác minh khỏi giả thuyết; "
                                       "kế hoạch ứng phó gồm ngăn chặn, loại bỏ, khôi phục, kiểm chứng, rollback.",
-    tools=frozenset({"alert.get", "alert.related", "alert.queue_summary", "incident.correlate", "knowledge.search",
+    tools=frozenset({"alert.get", "alert.related", "alert.queue_summary", "alert.top_sources", "incident.correlate",
+                     "knowledge.search",
                      "mitre.lookup", "hunt.hypotheses", "approval.of_alert"}),
     context_policy={"alerts": True, "incidents": True, "approvals_of_alert": True, "iam": False, "audit": False,
                     "platform": False, "engineering": False},
@@ -122,6 +128,10 @@ L2 = AgentProfile(
         TaskTemplate("response_plan", "Kế hoạch ứng phó", ("ứng phó", "response", "ngăn chặn", "contain", "khôi phục",
                                                            "rollback", "kế hoạch", "chặn"),
                      ("alert.get", "incident.correlate", "approval.of_alert", "knowledge.search"), needs_alert=True),
+        TaskTemplate("top_sources", "IP tấn công nhiều nhất", ("ip nào tấn công", "tấn công nhiều nhất", "ip tấn công", "tấn công nhiều", "nhiều nhất",
+                                                               "top ip", "ip nào", "nguồn tấn công", "kẻ tấn công",
+                                                               "attacker", "top source", "most active", "xếp hạng ip"),
+                     ("alert.top_sources",)),
         TaskTemplate("queue", "Tổng quan hàng đợi", ("hàng đợi", "queue", "tồn đọng", "backlog", "ưu tiên"),
                      ("alert.queue_summary",)),
     ),
@@ -140,7 +150,7 @@ ADMIN_PROFILE = AgentProfile(
             "chi phí Gemini.",
     system_instruction=SHARED_RULES + "\nVai trò: hỗ trợ quản trị viên. Không thay đổi người dùng, quyền hay phê "
                                       "duyệt; chỉ báo cáo và khuyến nghị thao tác cho con người.",
-    tools=frozenset({"system.health", "approvals.overview", "iam.users", "audit.recent", "ai.usage",
+    tools=frozenset({"system.health", "approvals.overview", "iam.users", "audit.recent", "ai.usage", "alert.top_sources",
                      "handoffs.inbox"}),
     context_policy={"alerts": False, "incidents": False, "approvals_of_alert": False, "iam": True, "audit": True,
                     "platform": True, "engineering": False},
@@ -158,6 +168,10 @@ ADMIN_PROFILE = AgentProfile(
                      ("audit.recent",)),
         TaskTemplate("ai_cost", "Chi phí và token Gemini", ("token", "chi phí", "cost", "gemini", "usage", "ai"),
                      ("ai.usage",)),
+        TaskTemplate("top_sources", "IP tấn công nhiều nhất", ("ip nào tấn công", "tấn công nhiều nhất", "ip tấn công", "tấn công nhiều", "nhiều nhất",
+                                                               "top ip", "ip nào", "nguồn tấn công", "kẻ tấn công",
+                                                               "attacker", "top source", "most active", "xếp hạng ip"),
+                     ("alert.top_sources",)),
         TaskTemplate("overview", "Tổng quan quản trị", ("tổng quan", "overview", "tình hình", "báo cáo"),
                      ("system.health", "approvals.overview", "audit.recent", "ai.usage", "handoffs.inbox")),
     ),

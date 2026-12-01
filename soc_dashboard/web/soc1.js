@@ -959,6 +959,47 @@
     ['btn-toggle-sim', 'sim-drawer'].forEach(id => { const el = $(id); if (el && on) { el.hidden = true; el.classList.remove('open'); } });
     const sel = $('queue-mode-select'); if (sel) { sel.hidden = on; if (on) { sel.value = 'ALL'; appState.modeFilter = 'ALL'; } }
   }
+  /* KPI-01: measured MTTA / MTTI (server: soar/soc_metrics.py). With no sample yet, show what IS measurable — how
+     many alerts wait for a first action and for how long — instead of a large "not measured" placeholder. */
+  function fmtDur(sec) {
+    if (sec == null) return null;
+    let s = Math.round(sec); const d = Math.floor(s / 86400); s -= d * 86400; const h = Math.floor(s / 3600); s -= h * 3600;
+    const mi = Math.floor(s / 60); s -= mi * 60;
+    return d ? `${d}d ${h}h` : h ? `${h}h ${mi}m` : mi ? `${mi}m ${s}s` : `${s}s`;
+  }
+  function renderResponseKpis(m) {
+    const vi = isVi(), r = m.response_metrics || {};
+    const ttaEl = $('kpi-mtta'), ttiEl = $('kpi-mtti'), bar = $('kpi-mtta-bar');
+    const waitTxt = r.waiting_new ? (vi ? `${r.waiting_new} alert chờ nhận · lâu nhất ${fmtDur(r.oldest_waiting_seconds)}`
+      : `${r.waiting_new} alerts waiting · oldest ${fmtDur(r.oldest_waiting_seconds)}`) : (vi ? 'Không có alert chờ nhận' : 'No alert waiting');
+    if (ttaEl) {
+      const has = r.mtta_seconds != null;
+      ttaEl.textContent = has ? fmtDur(r.mtta_seconds) : (vi ? 'Chưa có mẫu' : 'No sample yet');
+      ttaEl.classList.toggle('kpi-val-empty', !has);
+      if (bar) {
+        bar.hidden = !has;
+        if (has) {
+          const ratio = Math.min(1, r.mtta_seconds / (r.sla_ack_seconds || 900));
+          const sp = bar.querySelector('span'); sp.style.width = `${Math.max(4, Math.round(ratio * 100))}%`;
+          bar.dataset.level = r.mtta_seconds <= (r.sla_ack_seconds || 900) ? 'ok' : (r.mtta_seconds <= 2 * (r.sla_ack_seconds || 900) ? 'warn' : 'bad');
+        }
+      }
+      const sub = $('kpi-mtta-sub');
+      if (sub) sub.textContent = has
+        ? (vi ? `SLA < 15m: ${r.sla_ack_met}/${r.mtta_samples} alert đạt · trung vị ${fmtDur(r.mtta_median_seconds)}${r.mtta_approximate_samples ? ` · ${r.mtta_approximate_samples} ước lượng` : ''} · ${waitTxt}`
+              : `SLA < 15m: ${r.sla_ack_met}/${r.mtta_samples} met · median ${fmtDur(r.mtta_median_seconds)}${r.mtta_approximate_samples ? ` · ${r.mtta_approximate_samples} approximate` : ''} · ${waitTxt}`)
+        : (vi ? `SLA < 15m · ${waitTxt}` : `SLA < 15m · ${waitTxt}`);
+    }
+    if (ttiEl) {
+      const has = r.mtti_seconds != null;
+      ttiEl.textContent = has ? fmtDur(r.mtti_seconds) : (vi ? 'Chưa có case đóng' : 'No closed case yet');
+      ttiEl.classList.toggle('kpi-val-empty', !has);
+      const sub = $('kpi-mtti-sub');
+      if (sub) sub.textContent = has ? (vi ? `Từ lúc nhận xử lý tới lúc đóng · ${r.mtti_samples} case` : `Acknowledgement to closure · ${r.mtti_samples} cases`)
+        : (vi ? 'Đo từ lúc nhận xử lý tới lúc đóng case' : 'Measured from acknowledgement to closure');
+    }
+  }
+
   async function loadOverviewMetrics() {
     try {
       const res = await apiFetch('/api/v1/overview/metrics');
@@ -969,8 +1010,7 @@
       appState.metrics = m;
       $('kpi-crit-count').textContent = `${m.severity_counts.CRITICAL || 0} CRIT`;
       $('kpi-high-count').textContent = `${m.severity_counts.HIGH || 0} HIGH`;
-      $('kpi-mtta').textContent = (m.mtta != null) ? m.mtta : '— (chưa đo)';
-      $('kpi-mtti').textContent = (m.mtti != null) ? m.mtti : '— (chưa đo)';
+      renderResponseKpis(m);
       $('kpi-queue-depth').textContent = m.queue_metrics ? m.queue_metrics.queued_count : 0;
       $('overview-ts-label').textContent = 'UPDATED: ' + new Date().toLocaleTimeString();
       if ($('nav-count-approvals')) $('nav-count-approvals').textContent = m.pending_approvals || 0;  // absent in the L1 rail

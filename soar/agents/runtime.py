@@ -102,6 +102,12 @@ def _args_for(tool: str, plan: Plan, results: Dict[str, Dict[str, Any]], message
     if tool == "mitre.lookup":
         techs = alert.get("techniques") or re.findall(r"\bT\d{4}(?:\.\d{3})?\b", message or "")
         return {"technique_id": techs[0]} if techs else None
+    if tool == "alert.top_sources":
+        text = (message or "").lower()
+        m = re.search(r"(\d{1,2})\s*(ngày|day)", text)
+        days = int(m.group(1)) if m else (1 if ("hôm nay" in text or "today" in text or "24h" in text) else
+                                          30 if ("tháng" in text or "month" in text) else 7)
+        return {"days": days}
     if tool == "ai.usage":
         m = re.search(r"(\d{1,2})\s*(ngày|day)", message or "", re.I)
         return {"days": int(m.group(1))} if m else {}

@@ -1476,7 +1476,9 @@ button.notif-pill.has-unread #notif-count { color: var(--sev-high, #f97316); fon
 @keyframes agent-spin { to { transform: rotate(360deg); } }
 @media (min-width: 1500px) { body.agent-open .soc-layout { padding-right: 480px; } }
 /* ADR-48 QA fixes: UI-QA-1 topbar width, UI-QA-3 panes, UI-QA-5 light theme, UI-QA-6 wrapping, counter */
-@media (max-width: 1800px) { .agent-toggle span { display: none; } .agent-toggle { padding: 0 8px; } }
+/* ASK-01: the assistant must be findable — keep its label except on very narrow screens */
+@media (max-width: 1100px) { .agent-toggle span { display: none; } .agent-toggle { padding: 0 8px; } }
+.agent-toggle { border-color: var(--accent, #3b82f6) !important; color: var(--accent, #60a5fa) !important; }
 .agent-pane[hidden] { display: none !important; }
 .agent-pane { display: flex; flex-direction: column; gap: 10px; }
 .agent-msg, .agent-answer, .agent-list li, .agent-ho { overflow-wrap: anywhere; word-break: break-word; }
@@ -1503,3 +1505,10 @@ button.notif-pill.has-unread #notif-count { color: var(--sev-high, #f97316); fon
 .esc-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; color: var(--text-secondary, var(--text-primary)); margin: 2px 0; }
 .esc-k { min-width: 84px; color: var(--text-tertiary); }
 .notif-sub { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-tertiary); padding: 6px 4px 2px; }
+
+/* KPI-01 */
+.kpi-val.kpi-val-empty { font-size: 18px; font-family: inherit; color: var(--text-tertiary); padding: 8px 0 4px; }
+.kpi-bar { height: 6px; border-radius: 3px; background: var(--bg-elevated); overflow: hidden; margin: 6px 0 4px; }
+.kpi-bar > span { display: block; height: 100%; background: #22c55e; }
+.kpi-bar[data-level="warn"] > span { background: #f59e0b; }
+.kpi-bar[data-level="bad"] > span { background: #ef4444; }

@@ -137,6 +137,17 @@ def _enqueue_triage_review_audit(conn: sqlite3.Connection, recommendation_id: st
     return audit_id
 
 
+def _stamp_timeline(persisted_review: Dict[str, Any], review: Dict[str, Any], status: str, now: str) -> None:
+    """KPI-01: first analyst action (left NEW) and first close, stamped once under the row lock (MTTA / MTTI)."""
+    timeline = dict(persisted_review.get("timeline") or {})
+    if status != "NEW" and not timeline.get("acknowledged_at"):
+        timeline["acknowledged_at"] = now
+    if status in ("RESOLVED", "DISMISSED") and not timeline.get("closed_at"):
+        timeline["closed_at"] = now
+    if timeline:
+        review["timeline"] = timeline
+
+
 def _merge_escalations(persisted_review: Dict[str, Any], review: Dict[str, Any], status: str,
                        previous_status: Optional[str], reviewed_by: Optional[str], actor_user_id: Optional[str],
                        decision_note: Optional[str], now: str) -> None:
@@ -944,6 +955,7 @@ class RecommendationStore:
                 persisted_review = json.loads(row[0]) if row and row[0] else {}
                 _merge_escalations(persisted_review, review, status, row[1] if row else current.get("status"),
                                    reviewed_by, actor_user_id, decision_note, now)
+                _stamp_timeline(persisted_review, review, status, now)
                 triage_review = persisted_review.get("ai_triage_review")
                 if isinstance(triage_review, dict):
                     review["ai_triage_review"] = triage_review
