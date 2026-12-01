@@ -139,6 +139,30 @@ class AgentStore:
             h = db.scalars(select(SoarAgentHandoff).where(SoarAgentHandoff.message_id == message_id)).first()
             return self._handoff_dict(h) if h else None
 
+    @staticmethod
+    def _audit_handoff(db: Any, *, action: str, actor_user_id: str, actor_username: str,
+                       resource_id: str, metadata: Dict[str, Any]) -> None:
+        from soar.iam.audit_logger import IAMAuditLogger
+
+        IAMAuditLogger.log(
+            session=db,
+            action=action,
+            resource_type="agent_handoff",
+            result="SUCCESS",
+            actor_user_id=actor_user_id,
+            actor_username=actor_username,
+            resource_id=resource_id,
+            metadata=metadata,
+        )
+
+    @staticmethod
+    def _is_duplicate_message_error(exc: IntegrityError) -> bool:
+        constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        if constraint is not None:
+            return constraint == "uq_soar_agent_handoffs_message"
+        message = str(exc.orig).lower()
+        return "unique constraint failed: soar_agent_handoffs.message_id" in message
+
     def create_handoff(self, *, kind: str, from_profile: str, to_profile: str, created_by: str,
                        created_by_user_id: str, session_id: Optional[str], message_id: Optional[str],
                        alert_id: Optional[str], title: str, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -149,10 +173,18 @@ class AgentStore:
                                  status="OPEN", created_at=_now())
             db.add(h)
             try:
+                self._audit_handoff(db, action="AGENT_HANDOFF_CREATE", actor_user_id=created_by_user_id,
+                                    actor_username=created_by, resource_id=h.id,
+                                    metadata={"kind": kind, "to": to_profile})
                 db.commit()
-            except IntegrityError:  # uq_soar_agent_handoffs_message: one handoff per agent answer (QA-ADM-2)
+            except IntegrityError as exc:  # uq_soar_agent_handoffs_message: one handoff per agent answer (QA-ADM-2)
                 db.rollback()
-                raise HandoffError("this answer was already sent as a handoff") from None
+                if self._is_duplicate_message_error(exc):
+                    raise HandoffError("this answer was already sent as a handoff") from None
+                raise
+            except BaseException:
+                db.rollback()
+                raise
             return self._handoff_dict(h)
 
     def list_handoffs(self, *, to_profile: Optional[str] = None, created_by_user_id: Optional[str] = None,
@@ -166,6 +198,14 @@ class AgentStore:
             if status:
                 q = q.where(SoarAgentHandoff.status == status)
             rows = db.scalars(q.order_by(SoarAgentHandoff.created_at.desc()).limit(limit)).all()
+            return [self._handoff_dict(h) for h in rows]
+
+    def handoffs_for_alert(self, alert_id: str, limit: int = 20) -> List[Dict[str, Any]]:
+        """HF-05: escalation handoffs of one alert, oldest first (case reconciliation)."""
+        with self._sf() as db:
+            rows = db.scalars(select(SoarAgentHandoff).where(SoarAgentHandoff.alert_id == alert_id,
+                                                             SoarAgentHandoff.kind == "escalation_package")
+                              .order_by(SoarAgentHandoff.created_at).limit(limit)).all()
             return [self._handoff_dict(h) for h in rows]
 
     def get_handoff(self, handoff_id: str) -> Optional[Dict[str, Any]]:
@@ -196,6 +236,13 @@ class AgentStore:
                 db.rollback()
                 current = db.get(SoarAgentHandoff, handoff_id)
                 raise HandoffError(f"handoff already {current.status if current else 'decided'}")
-            db.commit()
+            try:
+                self._audit_handoff(db, action="AGENT_HANDOFF_DECIDE", actor_user_id=decided_by_user_id,
+                                    actor_username=decided_by, resource_id=handoff_id,
+                                    metadata={"decision": decision})
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
             db.expire_all()
             return self._handoff_dict(db.get(SoarAgentHandoff, handoff_id))

@@ -1,6 +1,6 @@
 # ADR — architectural decision record
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-11-29
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-01
 Single register. Merged from three earlier series (IAM ADR-00x 2026-11-07, engineering ADR-000x 2026-11-18,
 DECISIONS ADR-001…011 to 2026-11-25; originals in git history only since ADR-41). "Formerly" lists the old IDs. Status: PROPOSED · ACCEPTED · SUPERSEDED · REJECTED.
 "Alternatives: not recorded" means the source ADR did not document them. Add new decisions at the end.
@@ -459,3 +459,99 @@ full release with `alembic upgrade head` (owner approval, DEPLOYMENT.md). Model 
 `UNIQUE(message_id)`, CHECK `ck_soar_agent_handoffs_decider`; knowledge hits are reference context, never facts; DQL
 values escaped; secrets redacted before any title/draft/prompt; the migration also creates three model indexes that no
 migration had created (IF NOT EXISTS). Entries F-056..F-070 in `docs/quality/FAILURE_KB.md`.
+
+### ADR-49 — Persisted L1 triage review and evidence-grounded L1→L2 handoff (HF-01/03/04) · 2026-12-01 · ACCEPTED
+**Context:** Agent Core stored the AI response and handoff, but did not persist an L1 decision independently or require
+the alert, recommendation, case and saved AI result to agree before escalation.
+**Decision:** reuse `analyst_review_json` and the existing case records; persist one immutable `ACCEPTED`, `MODIFIED`
+or `REJECTED` review, with authenticated analyst identity and a hash/reference to the original session message. Matching
+retries are idempotent; a conflicting second decision returns a conflict. The triage API rejects client-supplied
+identity/privileged fields and validates bounded revisions. Escalation packages are rebuilt server-side from the
+persisted recommendation, alert, analysis and review; facts require successful tool evidence references, while
+hypotheses and gaps remain separately labelled. Validate the alert/recommendation/case links before persistence.
+Related-alert references require same provenance, a bounded time window, incident correlation and at least two
+independent shared entity types; a source-IP-only match is not enough. Serialize writes and preserve the triage review
+and case link when generic recommendation updates use stale snapshots.
+**Consequences:** no table or migration is added. Existing authentication, RBAC, handoff Four-Eyes and database
+constraints remain authoritative; recommendations remain advisory (`executed=false`). SQLite hermetic and isolated
+PostgreSQL tests pass. No live Gemini, RAG-store, browser or production verification is claimed.
+
+### ADR-50 — Persist handoff state and success audit in one transaction · 2026-12-01 · ACCEPTED
+**Context:** handoff state previously committed before its IAM success audit, so an audit failure could return HTTP 500
+while leaving an unaudited handoff or decision.
+**Decision:** `AgentStore.create_handoff` and `AgentStore.decide_handoff` write the handoff mutation and its
+`AGENT_HANDOFF_CREATE` / `AGENT_HANDOFF_DECIDE` success event through the same SQLAlchemy session and commit. Any
+audit-write failure rolls back the state mutation; denial audit events remain separate because no state transition
+occurs.
+**Consequences:** no schema or migration is needed because both records use the same PostgreSQL database/session
+factory. This does not make SQLite-backed L1 review persistence atomic with its separate IAM audit transaction.
+
+### ADR-51 — Deliver SQLite L1 review audits through a durable outbox · 2026-12-01 · ACCEPTED
+**Context:** the recommendation store and IAM audit store are separate SQLite databases in the hermetic/compatibility
+path. A review could commit before the IAM audit transaction failed.
+**Decision:** persist the immutable review and a snapshot of its audit event in an outbox table in the same SQLite
+transaction. Deliver with the existing IAM audit store using a deterministic event ID, then remove the outbox row only
+after the event is confirmed. The Starlette app lifespan runs a bounded retry worker; failed deliveries are logged and
+retained for retry. The API returns an error if its required event remains pending. PostgreSQL continues to write the
+review and IAM event in one transaction.
+**Consequences:** one SQLite outbox table is created by the existing store initializer; no new database or Alembic/
+production migration is introduced. Failure/recovery, store re-instantiation, and app lifespan startup are tested.
+SQLite cross-database atomicity is still impossible, but a process crash or failed attempt leaves durable retry work;
+prolonged IAM unavailability can accumulate pending rows.
+
+### ADR-52 — Shared grounding guard on both Gemini paths (G-1) · 2026-12-01 · ACCEPTED
+**Context:** the pipeline AI Analyst authorised any MITRE ID written in any evidence text, including unverified vector
+chunks (probe: a chunk mentioning T1021 let Gemini tag a brute-force alert with lateral movement); it had no IP/host/user
+check; the Agent Core only blocked new IPs.
+**Decision:** `soar/grounding_guard.py` is a security boundary used by both paths. Allowlist = original alert data +
+evidence whose `knowledge_class` is verified (operational_log, curated_knowledge, curated_static_mapping) and not
+injection-flagged; MITRE IDs come from the alert and Hybrid RAG `supported_mitre_ids` (carried in
+`ContextResult.supported_mitre_ids`). Pipeline: list items with unsupported IP/host/user/MITRE claims are removed, scalar
+text blanked, observations without a valid evidence reference demoted to inferences; a post-condition re-scan must find
+nothing. Agent Core: an ungrounded answer is rejected (`GUARDED`) and the deterministic answer returned. Any guard error
+fails closed (pipeline: deterministic result, `ERROR`, `grounding_guard_failed_closed`, mode `ai_guarded`; agent:
+`GUARDED`). Metrics per evaluated output: `ungrounded_claims_detected`, `ungrounded_claims_blocked`,
+`grounding_guard_triggered`; blocked values only in labelled metadata, never in analyst-facing text.
+**Consequences:** no schema change. Known limits: IPv6 not extracted; plain alphabetic hostnames only with a keyword and
+delimiter; false positives cause a safe fallback, never an unsafe pass.
+
+### ADR-53 — L2 continuation from an accepted handoff and persisted L2 investigation report (G-3) · 2026-12-01 · ACCEPTED
+**Context:** L2 chat accepted only an alert id and L2 results lived only in agent messages (FND-04/FND-08).
+**Decision:** `POST /api/v1/agent/chat` accepts `context.handoff_id`; the API verifies the handoff is ACCEPTED, addressed
+to soc_l2 and matches the alert, then supplies the persisted L1 package as `analysis.l1_handoff` (kept apart from L2
+findings). `POST /api/v1/agent/investigation-reports` (soc_l2 entitlement + `case.update`) builds the report server-side
+from the persisted L2 assistant result and appends it to `analyst_review.case_file.investigations` of `CASE-<alert>`
+(append-only, report id = uuid5(message id), idempotent, conflicting rewrite = 409; L1 `ai_triage_review` untouched).
+PostgreSQL: row lock, case row, `soar_audit_logs` and IAM audit in one transaction. SQLite: audit after commit with a
+deterministic id; on failure HTTP 503 and the identical retry completes it. `GET` lists reports for an alert.
+**Consequences:** no migration; reports live in the existing JSON case file (the stale-snapshot protection of ADR-49/
+QA-02 covers them). Handoff↔case workflow state synchronisation (HF-05) is still not implemented.
+
+
+**ADR-52 amendment (2026-12-01, from G-4 live run):** a plain word after "user/account" counts as a username claim only
+with a delimiter or when it is a commonly invented account name (root, admin, …); names with digits/./_/-/\/@ are always
+checked. Outbound pseudonyms `user_1..user_N` produced by `llm_data_policy` for the same prompt are grounded. Reason: the
+live run showed 11 of 12 detections were false positives that removed valid analysis text.
+
+### ADR-54 — Agents read the pipeline's fused evidence (G-2) · 2026-12-01 · ACCEPTED
+**Decision:** `knowledge.search` takes the alert id; when the recommendation holds a Hybrid RAG result it returns that
+fused evidence (evidence_id, origin, knowledge_class, verified flag, provenance, per-retriever status, conflicts) instead
+of a separate BM25 search. The L1/L2 analysers keep retrieved knowledge as CONTEXT (never FACT), cite evidence ids, and
+turn degraded retrievers, INSUFFICIENT_EVIDENCE and log/knowledge conflicts into GAPs. Without an alert or fusion result
+the governed BM25 fallback is used and labelled `governed_bm25`.
+
+### ADR-55 — Handoff state mirrored into the case file (HF-05) · 2026-12-01 · ACCEPTED
+**Decision:** each handoff transition (OPEN → AWAITING_L2, ACCEPTED → case IN_PROGRESS / owner L2, RETURNED → case OPEN /
+owner L1 with the reason, L2 report → L2_REPORTED) is applied to `analyst_review.case_file` (PostgreSQL: also
+`soar_cases.status/owner_label`) idempotently per (handoff, status) under the row lock. The recommendation status and the
+approval record are NOT changed (they drive the approval requester); a CLOSED case keeps its status. The handoff decision
+is committed and audited first; a failed sync returns `case_sync: PENDING` and every later read of that handoff
+(continuation, case view) reconciles. The earlier contract "a handoff decision changes nothing in the recommendation"
+now excludes only the case file.
+
+### ADR-56 — Measured evaluation harness for the AI investigation path (G-4) · 2026-12-01 · ACCEPTED
+**Decision:** `soar/evaluation/g4.py` runs pipeline stages 2–4 on ten labelled synthetic scenarios for a deterministic
+baseline and, on explicit request, live Gemini; metrics: verdict accuracy, unsafe dismissals, abstention
+precision/recall, MITRE precision/recall, forbidden MITRE/entities in analyst text, poisoned-document authorisation,
+guard detections, grounded-statement ratio, retrieval hit@5, conflicts, latency, tokens. A model answer counts as Gemini
+only when the analyst reports `llm_succeeded`. Results in `reports/evaluation/g4/` are per run, not a benchmark.

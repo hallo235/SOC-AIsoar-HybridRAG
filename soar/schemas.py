@@ -192,7 +192,6 @@ class NormalizedAlert:
         host_name = (
             (agent.get("name") if isinstance(agent, dict) else None)
             or raw_alert.get("host")
-            or raw_alert.get("location")
             or agent_name
         )
         user_final = str(user_val if user_val != "unknown" else (raw_alert.get("user") or "unknown"))

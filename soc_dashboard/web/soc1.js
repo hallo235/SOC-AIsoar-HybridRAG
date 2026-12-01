@@ -1932,7 +1932,9 @@
           <td style="white-space:nowrap">
             ${st === 'PENDING' ? `
               ${approveBtn}
-              <button class="btn-reject-soc" onclick="triggerApprovalDecision(${jsArg(a.approval_id)}, 'REJECTED')">Reject</button>
+              ${isSelf  // the server applies Four-Eyes to every decision (approve AND reject): mirror it, do not offer a 403
+                ? `<button class="btn btn-sm" disabled title="Four-Eyes: you requested this action, so another person decides it">Reject</button>`
+                : `<button class="btn-reject-soc" onclick="triggerApprovalDecision(${jsArg(a.approval_id)}, 'REJECTED')">Reject</button>`}
             ` : `<span class="abs-time">Decided</span>`}
           </td>
         </tr>

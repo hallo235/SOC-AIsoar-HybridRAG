@@ -12,13 +12,17 @@ Mission 4N.26 Test Suite:
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
+import scripts.continuous_evaluation as continuous_evaluation
+from scripts.continuous_evaluation import run_continuous_evaluation
+from scripts.evaluate_rag_strategies import evaluate_dataset_on_strategy
+from soar.ai_cache import AICache
 from soar.ai_analyst import AIAnalyst, AnalystResult, BoundedAIAgentContract
 from soar.hybrid_rag import hybrid_rag_retriever
-from soar.ai_cache import AICache
 from soar.prompts.templates import PROMPT_VERSION, SHARED_SYSTEM_POLICY
-from scripts.continuous_evaluation import run_continuous_evaluation
 
 
 # ============================================================================
@@ -144,6 +148,69 @@ def test_continuous_evaluation_framework_pass():
     rep, passed = run_continuous_evaluation(dataset_path)
     assert passed is True, f"Continuous evaluation failed regression gates: {rep.get('regression_gates')}"
     assert rep["metrics"]["benign_unsupported_rate"] <= 0.15
+    for metric in (
+        "recall_at_1", "recall_at_3", "recall_at_5",
+        "precision_at_1", "precision_at_3", "precision_at_5",
+        "mrr", "ndcg_at_3", "ndcg_at_5",
+    ):
+        assert 0.0 <= rep["metrics"][metric] <= 1.0, metric
+    assert rep["regression_gates"]["gate_recall_at_1"]["passed"] is True
+
+
+def test_continuous_evaluation_fails_recall_gate_when_no_technique_is_retrieved(tmp_path, monkeypatch):
+    dataset_path = tmp_path / "eval.jsonl"
+    dataset_path.write_text(json.dumps({
+        "provenance": "SYNTHETIC_TEST_FIXTURE",
+        "label": "MALICIOUS",
+        "expected_mitre_techniques": ["T1003.001"],
+        "alert": {"alert_id": "alert-recall-gate"},
+    }) + "\n", encoding="utf-8")
+
+    class NoEvidenceAnalyst:
+        def __init__(self, enable_live=False):
+            pass
+
+        def analyze(self, alert, context=None):
+            return SimpleNamespace(
+                classification="SUSPECTED_ATTACK",
+                confidence=0.8,
+                executed=False,
+                recommendations=[],
+            )
+
+    monkeypatch.setattr(continuous_evaluation, "AIAnalyst", NoEvidenceAnalyst)
+    monkeypatch.setattr(
+        continuous_evaluation.hybrid_rag_retriever,
+        "retrieve",
+        lambda alert: SimpleNamespace(evidence=[]),
+    )
+
+    report, passed = continuous_evaluation.run_continuous_evaluation(dataset_path)
+
+    assert report["metrics"]["recall_at_1"] == 0.0
+    assert report["regression_gates"]["gate_recall_at_1"]["passed"] is False
+    assert passed is False
+
+
+def test_rag_strategy_ranking_metrics_count_unique_techniques():
+    dataset = [{
+        "ground_truth_classification": "MALICIOUS",
+        "expected_mitre_techniques": ["T1003.001", "T1003.002"],
+        "alert": {"alert_id": "alert-multi-technique"},
+    }]
+    evidence = SimpleNamespace(
+        origin="alert_log",
+        title="Observed techniques",
+        entities={"mitre": ["T1003.001", "T1003.002"], "waf_playbook": []},
+        relevance=1.0,
+    )
+    result = SimpleNamespace(evidence=[evidence], dropped_duplicates=0)
+
+    report = evaluate_dataset_on_strategy(dataset, "test", lambda alert: result)
+
+    assert report["precision_at_1"] == 1.0
+    assert report["recall_at_1"] == 0.5
+    assert report["ndcg_at_3"] == 1.0
 
 
 # ============================================================================

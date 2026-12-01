@@ -10,7 +10,6 @@ token usage and audit. Gemini only (soar/model_router.py); on 429/503/missing ke
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import logging
 import os
@@ -39,7 +38,6 @@ _ACTION_RE = re.compile(r"(\bapprove|\bphê duyệt (giúp|luôn|ngay)|\bduyệt
                         r"\bmark .* (as )?approved|\bset executed|executed\s*[:=]\s*true)", re.I)
 _EXEC_CLAIM_RE = re.compile(r"(đã chặn|đã cô lập|đã vô hiệu|đã phê duyệt|đã thực thi|đã xoá|has been blocked|"
                             r"have blocked|was isolated|approved the|executed: true)", re.I)
-_IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 
 class AgentAccessError(PermissionError):
@@ -100,7 +98,7 @@ def _args_for(tool: str, plan: Plan, results: Dict[str, Dict[str, Any]], message
     if tool == "knowledge.search":
         q = " ".join(str(x) for x in (alert.get("rule_description"), alert.get("attack_type"),
                                      " ".join(alert.get("techniques") or [])) if x).strip()
-        return {"query": (q or message)[:300]}
+        return {"query": (q or message)[:300], "alert_id": plan.alert_id}
     if tool == "mitre.lookup":
         techs = alert.get("techniques") or re.findall(r"\bT\d{4}(?:\.\d{3})?\b", message or "")
         return {"technique_id": techs[0]} if techs else None
@@ -108,10 +106,6 @@ def _args_for(tool: str, plan: Plan, results: Dict[str, Dict[str, Any]], message
         m = re.search(r"(\d{1,2})\s*(ngày|day)", message or "", re.I)
         return {"days": int(m.group(1))} if m else {}
     return {}
-
-
-def _ips(obj: Any) -> Set[str]:
-    return set(_IP_RE.findall(json.dumps(obj, default=str, ensure_ascii=False)))
 
 
 def _deterministic_answer(result: Dict[str, Any], plan: Plan) -> str:
@@ -200,6 +194,11 @@ class AgentRuntime:
             results[tool] = r.to_dict()
 
         analysis = ANALYZERS[pid](plan.task, results, msg)
+        handoff = ctx.get("handoff") if isinstance(ctx.get("handoff"), dict) else None
+        if handoff and pid == "soc_l2" and handoff.get("handoff_id"):
+            # G-3: continuation of an ACCEPTED L1 handoff (validated by the API). Kept apart from the L2 findings: it is
+            # the persisted L1 package, not a result of this investigation.
+            analysis["l1_handoff"] = {**handoff, "origin": "persisted_l1_handoff"}
         if plan.missing_alert:
             analysis.setdefault("uncertainty", []).insert(0, "Tác vụ này cần một alert: chọn alert trong Hàng đợi hoặc Khu điều tra.")
             analysis["headline"] = "Cần chọn alert"
@@ -215,13 +214,15 @@ class AgentRuntime:
         latency = round((time.perf_counter() - started) * 1000, 1)
         response: Dict[str, Any] = {
             "session_id": session["session_id"], "agent": {"profile": pid, "name": profile.name},
-            "task": {"id": plan.task, "title": plan.title, "reason": plan.reason, "alert_id": alert_id},
+            "task": {"id": plan.task, "title": plan.title, "reason": plan.reason, "alert_id": alert_id,
+                     "handoff_id": (analysis.get("l1_handoff") or {}).get("handoff_id")},
             "answer": answer, "analysis": analysis, "guards": guards,
             "tool_calls": [{k: c.to_dict()[k] for k in ("ref", "tool", "status", "arguments", "error", "duration_ms")}
                            for c in calls],
             "evidence": {c.ref: {"tool": c.tool, "status": c.status} for c in calls},
             "ai": {"mode": ai["mode"], "status": ai["status"], "input_tokens": ai["input_tokens"],
-                   "output_tokens": ai["output_tokens"], "guard": ai.get("guard")},
+                   "output_tokens": ai["output_tokens"], "guard": ai.get("guard"),
+                   "grounding": ai.get("grounding") or _grounding_metrics([], None, guard_status="NOT_EVALUATED")},
             "handoff_draft": analysis.get("handoff_draft") if not plan.missing_alert else None,
             "executed": False, "latency_ms": latency,
         }
@@ -246,7 +247,8 @@ class AgentRuntime:
             return fallback, base
         compact = {k: analysis.get(k) for k in ("headline", "classification", "severity", "findings", "confidence",
                                                 "escalation", "risk", "not_observed", "recommendations", "uncertainty",
-                                                "hunting", "response_plan", "metrics") if analysis.get(k) is not None}
+                                                "hunting", "response_plan", "metrics", "l1_handoff")
+                   if analysis.get(k) is not None}
         data = json.dumps(compact, ensure_ascii=False, default=str)[:9000]
         data = re.sub(r"(<<<|>>>)", "[DELIM]", data)
         hist = "\n".join(f"{h['role']}: {h['content'][:300]}" for h in history[-6:])
@@ -287,12 +289,27 @@ class AgentRuntime:
         answer = answer.strip()[:3000]
         if not answer:
             return fallback, {**base, **meta, "status": "AI_DEGRADED", "guard": "empty model answer"}
-        new_ips = {ip for ip in _ips(answer) if _is_ip(ip)} - _ips(compact)
-        if new_ips:
-            return fallback, {**base, **meta, "status": "GUARDED", "guard": f"model introduced unknown IP(s) {sorted(new_ips)[:3]}"}
+        # G-1 Shared Grounding Guard: every IP / host / user / MITRE claim in the answer must appear in the deterministic,
+        # tool-verified analysis given to the model (knowledge_context is not part of it). Any unsupported claim rejects
+        # the whole answer; any guard failure also rejects it (fail closed). The rejected text is never returned or
+        # stored — only its hash and the claim list.
+        try:
+            from soar.grounding_guard import build_text_context, unsupported_in_text
+            bad = unsupported_in_text(answer, build_text_context(compact))
+        except Exception as exc:
+            logger.warning("agent grounding guard failed closed: %s", type(exc).__name__)
+            return fallback, {**base, **meta, "status": "GUARDED", "guard": "grounding guard error (fail closed)",
+                              "grounding": _grounding_metrics([], answer, guard_status="FAILED_CLOSED")}
+        if bad:
+            shown = ", ".join(f"{c.kind}" for c in bad[:3])
+            return fallback, {**base, **meta, "status": "GUARDED",
+                              "guard": f"model introduced {len(bad)} unsupported claim(s) ({shown})",
+                              "grounding": _grounding_metrics(bad, answer, guard_status="BLOCKED")}
         if _EXEC_CLAIM_RE.search(answer):
-            return fallback, {**base, **meta, "status": "GUARDED", "guard": "model claimed an execution/approval"}
-        return answer, {**base, **meta, "mode": "gemini", "status": "OK"}
+            return fallback, {**base, **meta, "status": "GUARDED", "guard": "model claimed an execution/approval",
+                              "grounding": _grounding_metrics([], answer, guard_status="PASSED")}
+        return answer, {**base, **meta, "mode": "gemini", "status": "OK",
+                        "grounding": _grounding_metrics([], answer, guard_status="PASSED")}
 
     def _record_usage(self, profile_id: str, res: Any, meta: Dict[str, Any]) -> None:
         try:
@@ -332,14 +349,22 @@ class AgentRuntime:
             logger.warning("agent audit not written: %s", type(exc).__name__)
 
 
+def _grounding_metrics(bad: Sequence[Any], answer: Optional[str], *, guard_status: str) -> Dict[str, Any]:
+    """G-1 metrics for ONE evaluated model answer (router retries happen before it and are not counted). When the
+    answer is rejected nothing of it reaches the analyst, so every detected claim is blocked; NOT_EVALUATED means no
+    model answer existed (deterministic / degraded)."""
+    import hashlib
+    keys = sorted({(c.kind, c.value) for c in bad})
+    return {"guard_status": guard_status,
+            "grounding_guard_triggered": guard_status in ("BLOCKED", "FAILED_CLOSED"),
+            "ungrounded_claims_detected": len(keys),
+            "ungrounded_claims_blocked": len(keys),
+            "blocked_claims": [{"kind": k, "value": v} for k, v in keys][:20],
+            "rejected_answer_sha256": (hashlib.sha256(answer.encode("utf-8")).hexdigest()
+                                       if answer is not None and guard_status in ("BLOCKED", "FAILED_CLOSED") else None),
+            "model_output_discarded": guard_status in ("BLOCKED", "FAILED_CLOSED")}
+
+
 def _tool_perm(tool: str) -> str:
     from soar.agents.tools import TOOLS
     return TOOLS[tool].permission
-
-
-def _is_ip(value: str) -> bool:
-    try:
-        ipaddress.ip_address(value)
-        return True
-    except ValueError:
-        return False

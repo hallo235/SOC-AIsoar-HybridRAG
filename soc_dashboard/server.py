@@ -8,6 +8,7 @@ import os
 import random
 import socket
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -1914,11 +1915,42 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
         headers=getattr(exc, "headers", None),
     )
 
+
+TRIAGE_AUDIT_OUTBOX_POLL_SECONDS = 5.0
+
+
+async def _triage_review_audit_outbox_worker() -> None:
+    while True:
+        try:
+            delivered = await run_in_threadpool(
+                service.orchestrator.recommendation_store.flush_pending_triage_review_audits
+            )
+            if delivered:
+                logger.info("Delivered %d pending L1 triage audit event(s)", delivered)
+        except Exception:
+            logger.exception("L1 triage audit outbox pass failed; pending events will be retried")
+        await asyncio.sleep(TRIAGE_AUDIT_OUTBOX_POLL_SECONDS)
+
+
+@asynccontextmanager
+async def _app_lifespan(_app: Any):
+    task = asyncio.create_task(_triage_review_audit_outbox_worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
 app = Starlette(
     debug=False,
     routes=routes,
     middleware=[Middleware(ObservabilityMiddleware), Middleware(SelectiveGZipMiddleware)],
     exception_handlers={HTTPException: http_exception_handler},
+    lifespan=_app_lifespan,
 )
 
 

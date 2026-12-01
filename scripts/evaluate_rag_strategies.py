@@ -112,27 +112,26 @@ def evaluate_dataset_on_strategy(
         if label in ("true_positive", "malicious") and expected_techniques:
             attack_samples_evaluated += 1
 
-            retrieved_entities: List[Set[str]] = []
-            relevances: List[float] = []
+            retrieved_techniques: List[str] = []
+            seen_techniques: Set[str] = set()
 
             for e in res.evidence:
-                ents = set(e.entities.get("mitre", []) + e.entities.get("waf_playbook", []))
+                entities = list(dict.fromkeys(e.entities.get("mitre", []) + e.entities.get("waf_playbook", [])))
                 if e.origin == "static_mapping" and "Technique" in e.title:
                     parts = e.title.split()
                     if len(parts) > 1:
-                        ents.add(parts[1])
-                retrieved_entities.append(ents)
+                        entities.append(parts[1])
+                for technique in entities:
+                    if technique not in seen_techniques:
+                        seen_techniques.add(technique)
+                        retrieved_techniques.append(technique)
 
-                # Check relevance of item (1.0 if contains expected entity, else 0.0)
-                is_rel = 1.0 if ents.intersection(expected_techniques) else 0.0
-                relevances.append(is_rel)
-
+            # Ranking metrics use unique technique IDs; evidence chunks can contain multiple IDs.
             def score_k(k: int) -> Tuple[float, float]:
-                top_k = retrieved_entities[:k]
-                union_top_k = set().union(*top_k) if top_k else set()
-                matched = union_top_k.intersection(expected_techniques)
-                r = 1.0 if matched else 0.0
-                p = (len(matched) / min(k, len(retrieved_entities))) if retrieved_entities else 0.0
+                top_k = retrieved_techniques[:k]
+                matched = set(top_k).intersection(expected_techniques)
+                r = len(matched) / len(expected_techniques)
+                p = len(matched) / k
                 return p, r
 
             p1, r1 = score_k(1)
@@ -148,13 +147,14 @@ def evaluate_dataset_on_strategy(
 
             # MRR
             rr = 0.0
-            for rank, ents in enumerate(retrieved_entities, start=1):
-                if ents.intersection(expected_techniques):
+            for rank, technique in enumerate(retrieved_techniques, start=1):
+                if technique in expected_techniques:
                     rr = 1.0 / rank
                     break
             mrr_list.append(rr)
 
             # NDCG@3 and NDCG@5
+            relevances = [1.0 if technique in expected_techniques else 0.0 for technique in retrieved_techniques]
             ndcg_3_list.append(compute_ndcg(relevances, len(expected_techniques), 3))
             ndcg_5_list.append(compute_ndcg(relevances, len(expected_techniques), 5))
 
@@ -171,6 +171,7 @@ def evaluate_dataset_on_strategy(
 
     return {
         "strategy": strategy_name,
+        "ranking_unit": "unique relevant technique/playbook IDs in evidence-rank order",
         "total_evaluated": len(latencies),
         "attack_samples": attack_samples_evaluated,
         "benign_samples": total_benign_count,

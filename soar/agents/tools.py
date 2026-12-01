@@ -311,14 +311,50 @@ def _prov(ch: Any) -> Dict[str, Any]:
     return {k: p.get(k) for k in keep if isinstance(p, dict) and p.get(k)} or {"doc_id": getattr(ch, "doc_id", None)}
 
 
-def t_knowledge_search(ports: Ports, query: str, limit: int = 4) -> Dict[str, Any]:
-    """Hybrid retrieval over the governed corpus: BM25 on playbooks/Sigma/governed releases and on ChromaDB chunks."""
+VERIFIED_CLASSES = ("operational_log", "curated_knowledge", "curated_static_mapping")
+
+
+def _fused_evidence(ports: Ports, alert_id: str, lim: int) -> Optional[Dict[str, Any]]:
+    """G-2 (ADR-54): the evidence the pipeline already fused for this alert (log + vector + graph, trust-ranked), with
+    its evidence ids, origin, knowledge class and provenance — one evidence model shared by pipeline and agents."""
+    rec = _find(ports, _clean_id(alert_id, "alert_id"))
+    hyb = (rec or {}).get("hybrid_rag") if rec else None
+    if not isinstance(hyb, dict) or not isinstance(hyb.get("evidence"), list) or hyb.get("status") in (None, "NOT_RUN"):
+        return None
+    retrievers = {}
+    for r in hyb.get("retrievers") or []:
+        if isinstance(r, dict) and r.get("name"):
+            retrievers[str(r["name"])] = {"status": r.get("status"), "method": r.get("method"), "hits": r.get("hits")}
+    results = []
+    for ev in hyb["evidence"][: max(lim * 2, 8)]:
+        if not isinstance(ev, dict) or not ev.get("evidence_id"):
+            continue
+        flagged = "prompt_injection_suspected" in (ev.get("flags") or [])
+        results.append({"origin": ev.get("origin"), "id": ev.get("evidence_id"), "evidence_id": ev.get("evidence_id"),
+                        "title": ev.get("title"), "text": "" if flagged else str(ev.get("content") or "")[:280],
+                        "score": ev.get("final_score"), "knowledge_class": ev.get("knowledge_class"),
+                        "evidence_category": ev.get("evidence_category"),
+                        "verified": ev.get("knowledge_class") in VERIFIED_CLASSES and not flagged,
+                        "prompt_injection_suspected": flagged, "provenance": ev.get("provenance") or {},
+                        "supporting_origins": ev.get("supporting_origins") or []})
+    return {"source": "pipeline_fusion", "rag_status": hyb.get("status"), "status_reasons": hyb.get("status_reasons") or [],
+            "conflicts": hyb.get("conflicts") or [], "supported_mitre_ids": hyb.get("supported_mitre_ids") or [],
+            "retrievers": retrievers, "results": results[:lim * 2]}
+
+
+def t_knowledge_search(ports: Ports, query: str, limit: int = 4, alert_id: Optional[str] = None) -> Dict[str, Any]:
+    """Evidence for the agents. With an alert: the pipeline's fused Hybrid RAG evidence (G-2). Without one (or when
+    the pipeline produced none): BM25 over the governed corpus and the ChromaDB chunks, reported as such."""
     from soar.hybrid_rag import BM25Index, detect_prompt_injection, get_default_index, load_chroma_chunks
     q = str(query or "").strip()[:300]
     if not q:
         raise ValueError("query is required")
     lim = max(1, min(int(limit or 4), 6))
-    out: Dict[str, Any] = {"query": q, "retrievers": {}, "results": []}
+    if alert_id:
+        fused = _fused_evidence(ports, alert_id, lim)
+        if fused is not None:
+            return {"query": q, **fused}
+    out: Dict[str, Any] = {"query": q, "source": "governed_bm25", "retrievers": {}, "results": []}
     try:
         hits = get_default_index().search(q, k=lim)
         out["retrievers"]["bm25_governed"] = {"status": "SUCCESS", "hits": len(hits)}
@@ -534,8 +570,9 @@ TOOLS: Dict[str, ToolSpec] = {s.name: s for s in [
              {"alert_id": "str"}, t_approval_of_alert, required=("alert_id",)),
     ToolSpec("hunt.hypotheses", "investigation.execute", "Giả thuyết săn và truy vấn DQL từ thực thể của alert",
              {"alert_id": "str"}, t_hunt_hypotheses, required=("alert_id",)),
-    ToolSpec("knowledge.search", "rag.query", "Truy xuất lai BM25 trên tri thức được quản trị và ChromaDB",
-             {"query": "str", "limit": "int"}, t_knowledge_search, timeout_s=10.0, required=("query",)),
+    ToolSpec("knowledge.search", "rag.query", "Bằng chứng Hybrid RAG đã hợp nhất của alert (log + vector + graph); "
+             "không có alert thì BM25 trên tri thức được quản trị và ChromaDB",
+             {"query": "str", "limit": "int", "alert_id": "str"}, t_knowledge_search, timeout_s=10.0, required=("query",)),
     ToolSpec("mitre.lookup", "rag.query", "Tra cứu kỹ thuật MITRE ATT&CK trong SKG", {"technique_id": "str"},
              t_mitre_lookup, required=("technique_id",)),
     ToolSpec("knowledge.status", "knowledge.read", "Trạng thái các bộ truy xuất (BM25, Chroma, Neo4j)", {},

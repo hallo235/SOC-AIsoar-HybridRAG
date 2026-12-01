@@ -59,6 +59,8 @@ class ContextResult:
     evidence: List[ContextEvidence] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
     limitations: List[str] = field(default_factory=list)
+    # G-1: Hybrid RAG allowlist of MITRE IDs backed by verified evidence (None = no fusion result available)
+    supported_mitre_ids: Optional[List[str]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {

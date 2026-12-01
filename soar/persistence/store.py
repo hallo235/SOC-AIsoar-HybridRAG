@@ -29,6 +29,16 @@ from soar.persistence.models import (
     SoarWorkflowEvent,
     SoarWorkflowExecution,
 )
+from soar.recommendation.store import (
+    InvestigationReportConflict,
+    TriageReviewConflict,
+    _append_l2_report,
+    _apply_handoff_event,
+    _ensure_l2_report_audit,
+    _ensure_triage_review_audit,
+    _triage_case_file,
+    _triage_review_matches,
+)
 
 
 def _utc_datetime(value: Any) -> Optional[datetime]:
@@ -471,6 +481,162 @@ class PostgresRecommendationStore:
             )
             return self._row_to_dict(row) if row else None
 
+    def record_triage_review(
+        self, recommendation_id: str, *, alert_id: str, review: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        now = datetime.now(timezone.utc)
+        persisted_review = dict(review)
+        persisted_review["reviewed_at"] = _timestamp(now)
+        with SessionFactory.begin() as session:
+            row = session.scalar(
+                select(SoarRecommendation)
+                .where(SoarRecommendation.recommendation_id == recommendation_id)
+                .with_for_update()
+            )
+            if row is None:
+                return None
+            recommendation = self._row_to_dict(row)
+            if row.alert_id != alert_id:
+                raise TriageReviewConflict("recommendation does not belong to this alert")
+            analyst_review = dict(recommendation.get("analyst_review") or {})
+            existing = analyst_review.get("ai_triage_review")
+            if isinstance(existing, dict):
+                _ensure_triage_review_audit(session, recommendation_id, alert_id, existing)
+                if _triage_review_matches(existing, review):
+                    return {"review": existing, "created": False}
+                raise TriageReviewConflict("this recommendation already has a different triage review")
+
+            case_file = _triage_case_file(recommendation, alert_id, review)
+            case = session.get(SoarCase, case_file["case_id"])
+            if case is not None and case.alert_id != alert_id:
+                raise TriageReviewConflict("recommendation case does not belong to this alert")
+            if case is None:
+                session.add(SoarCase(
+                    case_id=case_file["case_id"],
+                    alert_id=alert_id,
+                    title=str(case_file["title"]),
+                    status=str(case_file["status"]),
+                    severity=str(case_file["severity"]),
+                    owner_label=str(case_file["owner"]) if case_file.get("owner") else None,
+                    details={
+                        key: value for key, value in case_file.items()
+                        if key not in {"case_id", "alert_id", "title", "status", "severity", "owner", "tasks"}
+                    },
+                    created_at=now,
+                    updated_at=now,
+                ))
+            analyst_review["ai_triage_review"] = persisted_review
+            analyst_review["case_file"] = case_file
+            row.analyst_review_json = analyst_review
+            row.updated_at = now
+            analyst = review.get("analyst") or {}
+            original = review.get("original_ai_result") or {}
+            self._save_audit_record(
+                session,
+                {
+                    "actor": analyst.get("username") or "SOC_ANALYST_L1",
+                    "action": "record_l1_triage_review",
+                    "result": "SUCCESS",
+                    "timestamp": _timestamp(now),
+                    "trace_id": row.correlation_id,
+                    "event_id": row.alert_id,
+                    "details": {
+                        "decision": review.get("decision"),
+                        "message_id": original.get("message_id"),
+                    },
+                },
+                row.alert_id,
+                None,
+                analyst.get("user_id"),
+            )
+            _ensure_triage_review_audit(session, recommendation_id, alert_id, persisted_review)
+        return {"review": persisted_review, "created": True}
+
+    def record_l2_investigation(
+        self, recommendation_id: str, *, alert_id: str, report: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        """Append an L2 investigation report to the case file (G-3, ADR-53). Row lock + case row + both audit trails
+        in ONE transaction: the report and its audit commit or roll back together."""
+        now = datetime.now(timezone.utc)
+        with SessionFactory.begin() as session:
+            row = session.scalar(
+                select(SoarRecommendation)
+                .where(SoarRecommendation.recommendation_id == recommendation_id)
+                .with_for_update()
+            )
+            if row is None:
+                return None
+            if row.alert_id != alert_id:
+                raise InvestigationReportConflict("recommendation does not belong to this alert")
+            recommendation = self._row_to_dict(row)
+            analyst_review, stored, created = _append_l2_report(recommendation, alert_id, report, _timestamp(now))
+            case_file = analyst_review["case_file"]
+            case = session.get(SoarCase, case_file["case_id"])
+            if case is not None and case.alert_id != alert_id:
+                raise InvestigationReportConflict("recommendation case does not belong to this alert")
+            if created:
+                if case is None:
+                    session.add(SoarCase(
+                        case_id=case_file["case_id"], alert_id=alert_id, title=str(case_file["title"]),
+                        status=str(case_file["status"]), severity=str(case_file["severity"]),
+                        owner_label=str(case_file["owner"]) if case_file.get("owner") else None,
+                        details={"latest_investigation_id": stored["report_id"]}, created_at=now, updated_at=now))
+                else:
+                    case.details = {**(case.details or {}), "latest_investigation_id": stored["report_id"]}
+                    case.updated_at = now
+                row.analyst_review_json = analyst_review
+                row.updated_at = now
+                author = stored.get("author") or {}
+                self._save_audit_record(
+                    session,
+                    {"actor": author.get("username") or "SENIOR_SOC_ANALYST",
+                     "action": "record_l2_investigation_report", "result": "SUCCESS", "timestamp": _timestamp(now),
+                     "trace_id": row.correlation_id, "event_id": row.alert_id,
+                     "details": {"report_id": stored["report_id"], "conclusion": stored.get("conclusion"),
+                                 "handoff_id": stored.get("handoff_id")}},
+                    row.alert_id, None, author.get("user_id"),
+                )
+            _ensure_l2_report_audit(session, recommendation_id, alert_id, stored)
+        return {"report": stored, "created": created}
+
+    def record_handoff_event(self, recommendation_id: str, *, alert_id: str,
+                             event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """HF-05: idempotent case-file + soar_cases update for a handoff transition, under the row lock."""
+        now = datetime.now(timezone.utc)
+        with SessionFactory.begin() as session:
+            row = session.scalar(select(SoarRecommendation)
+                                 .where(SoarRecommendation.recommendation_id == recommendation_id).with_for_update())
+            if row is None:
+                return None
+            if row.alert_id != alert_id:
+                raise InvestigationReportConflict("recommendation does not belong to this alert")
+            analyst_review, changed = _apply_handoff_event(self._row_to_dict(row), alert_id, event, _timestamp(now))
+            case_file = analyst_review["case_file"]
+            if changed:
+                case = session.get(SoarCase, case_file["case_id"])
+                if case is not None and case.alert_id != alert_id:
+                    raise InvestigationReportConflict("recommendation case does not belong to this alert")
+                if case is None:
+                    session.add(SoarCase(case_id=case_file["case_id"], alert_id=alert_id, title=str(case_file["title"]),
+                                         status=str(case_file["status"]), severity=str(case_file["severity"]),
+                                         owner_label=str(case_file.get("owner") or "") or None,
+                                         details={"escalation": case_file.get("escalation")},
+                                         created_at=now, updated_at=now))
+                else:
+                    case.status = str(case_file["status"])
+                    case.owner_label = str(case_file.get("owner") or "") or None
+                    case.details = {**(case.details or {}), "escalation": case_file.get("escalation")}
+                    case.updated_at = now
+                row.analyst_review_json = analyst_review
+                row.updated_at = now
+        return {"case_file": case_file, "changed": changed}
+
+    def flush_pending_triage_review_audits(self, *, limit: int = 100,
+                                           required_audit_id: Optional[str] = None,
+                                           raise_on_error: bool = False) -> int:
+        # PostgreSQL writes the review and IAM audit in one transaction; it has no outbox.
+        return 0
+
     def save_recommendation(self, rec: Dict[str, Any], force: bool = False) -> Dict[str, Any]:
         with SessionFactory.begin() as session:
             row = self._save_recommendation(session, rec, force=force)
@@ -706,9 +872,34 @@ class PostgresRecommendationStore:
         review["case_file"] = case_file
 
         with SessionFactory.begin() as session:
-            row = session.get(SoarRecommendation, current["recommendation_id"])
+            row = session.get(SoarRecommendation, current["recommendation_id"], with_for_update=True)
             if not row:
                 return None
+            persisted_review = _json_value(row.analyst_review_json, {})
+            triage_review = persisted_review.get("ai_triage_review")
+            if isinstance(triage_review, dict):
+                review["ai_triage_review"] = triage_review
+            persisted_case = persisted_review.get("case_file")
+            if isinstance(persisted_case, dict):
+                incoming_case = review.get("case_file") if isinstance(review.get("case_file"), dict) else {}
+                merged_case = dict(persisted_case)
+                for key, value in incoming_case.items():
+                    if key not in {"case_id", "alert_id", "status", "tasks", "notes", "verdict"}:
+                        merged_case[key] = value
+                merged_case["status"] = incoming_case.get("status", merged_case.get("status"))
+                if tasks is not None:
+                    merged_case["tasks"] = tasks
+                if verdict:
+                    merged_case["verdict"] = verdict
+                if case_note:
+                    notes = list(persisted_case.get("notes") or [])
+                    notes.append({
+                        "author": reviewed_by or "SOC1 Analyst",
+                        "timestamp": _timestamp(now),
+                        "text": case_note,
+                    })
+                    merged_case["notes"] = notes
+                review["case_file"] = merged_case
             row.status = status
             row.analyst_review_json = _json_value(review, {})
             row.updated_at = now
@@ -763,9 +954,19 @@ class PostgresRecommendationStore:
         if isinstance(approval, dict):
             approval["executed"] = False
         with SessionFactory.begin() as session:
-            row = session.get(SoarRecommendation, current["recommendation_id"])
+            row = session.get(SoarRecommendation, current["recommendation_id"], with_for_update=True)
             if not row:
                 return None
+            persisted_review = _json_value(row.analyst_review_json, {})
+            triage_review = persisted_review.get("ai_triage_review")
+            if isinstance(triage_review, dict):
+                review["ai_triage_review"] = triage_review
+            persisted_case = persisted_review.get("case_file")
+            if isinstance(persisted_case, dict):
+                persisted_case = dict(persisted_case)
+                if status == "IN_REVIEW" and str(persisted_case.get("status") or "").upper() in {"NEW", "OPEN"}:
+                    persisted_case["status"] = "IN_PROGRESS"
+                review["case_file"] = persisted_case
             row.status = status
             row.analyst_review_json = review
             row.updated_at = now

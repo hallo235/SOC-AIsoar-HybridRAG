@@ -301,7 +301,12 @@ def test_ai_analyst_drops_fabricated_mitre_and_playbook_ids():
     res = analyst.analyze(SQLI_ALERT, context=context)
     assert "T9999" not in res.mitre_techniques and "T1190" in res.mitre_techniques
     assert res.playbook_id == "WAF-001"
-    assert any("T9999" in lim for lim in res.limitations)
+    # G-1: the dropped ID is recorded for audit (blocked_claims / proposed list) but never repeated in analyst-facing text
+    assert not any("T9999" in lim for lim in res.limitations)
+    assert any("MITRE ID không có căn cứ" in lim for lim in res.limitations)
+    grounding = res.ai_extensions["grounding"]
+    assert {"kind": "mitre", "value": "T9999"} in grounding["blocked_claims"]
+    assert "T9999" in res.ai_extensions["proposed_mitre_techniques"]
     assert any("WAF-999" in lim for lim in res.limitations)
 
 

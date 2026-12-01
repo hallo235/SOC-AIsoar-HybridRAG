@@ -1,13 +1,24 @@
 # HANDOFF — cross-session / cross-agent continuity
 
-**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-01 by the lead agent (AGENT-01)
+**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-01 by the lead agent (reliability/release gate)
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
+
+## 0. Final gate 2026-12-01 (lead) — read first
+- Report: [audit/FINAL_GRADUATION_READINESS_REPORT.md](audit/FINAL_GRADUATION_READINESS_REPORT.md); verdict
+  `READY_FOR_ISOLATED_WAZUH_INTEGRATION` (live Wazuh BLOCKED, Gemini live / real AR NOT_TESTED).
+- New uncommitted work at HEAD `52476f8`: G-1 grounding guard (ADR-52, `soar/grounding_guard.py`), G-3 L2 continuation +
+  investigation report (ADR-53), TST-01 fixture, QA-03 extra cases, PG/EDR/E2E tests. Nothing committed/pushed/deployed.
+- Round 2 (same day): G-2 (ADR-54), HF-05 (ADR-55), G-4 (ADR-56, live Gemini on synthetic scenarios), browser flow 49 checks PASS, 2 UI fixes, guard precision fix (ADR-52 amendment).
+- Tests: full hermetic `1917 passed, 71 skipped, 0 failed`; PG suites `111 passed` on a fresh ephemeral DB; PG-gated suites on ephemeral PG 18.6 `110 passed`
+  (cluster stopped and deleted afterwards).
+- Next action (owner decision): review + commit; then full release with the Agent Alembic head; G-2 / G-4 / HF-05 and a
+  browser run of the new minimal G-3 UI remain open. Local `.env` retired `GEMINI_MODEL` was blanked (default applies).
 
 ## 1. Context
 | Item | Value |
 |---|---|
-| Branch | `release/2026-11-28-baseline` (single working line; everything committed and pushed; PR #1 open against `main`, not merged) |
+| Branch | `release/2026-11-28-baseline` (single working line; worktree contains uncommitted changes at HEAD `52476f8`; PR #1 open against `main`, not merged) |
 | Latest patch | `D:/soar-release/soar-patch-45b20da0781d.tar.gz` (commit `45b20da`: layout fix, EDR-AR-03, WF-02) — built, not yet applied (staging runs `b5f6a29a0dec`) |
 | Staging host | runs patch `b5f6a29a0dec` (applied 2026-12-01 00:06 +07 by the owner: 7/7 steps, services active, API READY, queue 0, dead-letter 0; backup `/opt/soc-aisoar-code-prepatch-20261130T170608Z.tgz`); CLI installed; EDR live response still OFF (no `.env` values yet) |
 | Not part of git | `D:/soar-demo` (demo DBs + `credentials.local.json`), `D:/soar-release` (patches), `D:/soar-backups`, `D:/soar-tools` (Playwright audit), `D:/soar-secrets/soar_response.env` (partner Wazuh API account, ACL = owner only; owner: kept for the demo, no rotation), `git stash@{0}` |
@@ -44,14 +55,48 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 | State | committed locally, NOT pushed (mission rule); not deployed; scorecard 81/100 in STATE §2b |
 | Open | real Gemini phrasing never evaluated; SOAR Dev workspace not browser-tested (no demo account); Neo4j/Chroma consistency not tested |
 
+## 3c. HF-01/03/04 — persisted L1 review and server-built handoff (ADR-49)
+| Item | Value |
+|---|---|
+| Code | `soar/recommendation/store.py`, `soar/persistence/store.py`, `soc_dashboard/routes/agent_routes.py`, L1 panel JS/CSS |
+| Contract | one immutable `ACCEPTED` / `MODIFIED` / `REJECTED` review in existing recommendation JSON; server identity; original AI message reference + SHA-256; handoff rebuilt from persisted alert, recommendation, case, analysis and review |
+| Verification | focused suite: 178 passed, 1 skipped (isolated PostgreSQL URL unset); JavaScript syntax and Python syntax checks pass; no browser, Gemini, live RAG or PostgreSQL integration claim |
+| State | implementation and report uncommitted on `release/2026-11-28-baseline`, HEAD `52476f8`; no migration, deployment, production changes, commit or push |
+| Next | owner review; configure an isolated PostgreSQL database and run the skipped PG coverage before release consideration. Do not deploy or run production migrations under this task. |
+
+## 3d. Overnight quality/security/evaluation pass (2026-12-01)
+| Item | Value |
+|---|---|
+| Reports | `docs/audit/OVERNIGHT_SYSTEM_QUALITY_ASSESSMENT.md`, `DEFENSE_TECHNICAL_QA.md` (40 grounded Q&A), `OVERNIGHT_ENGINEERING_REPORT.md`, `NEXT_SESSION_HANDOFF.md` |
+| Changes | SQLite L1 triage audit event; handoff success audit and state mutation now share one transaction and roll back together; offline retrieval metric bounds and Recall@1 gate; approval `IN_REVIEW` promotes persisted OPEN/NEW case to IN_PROGRESS in both stores; focused regressions |
+| Verification | after handoff atomicity fix, handoff-only tests across agent/security/data files: 11 passed, 5 PostgreSQL skipped, 104 deselected; agent/L1/security/data regression files: 126 passed, 18 skipped; filtered full suite: 1836 passed, 61 skipped, 1 deselected; earlier unfiltered run had known Windows `WinError 10053`; PostgreSQL remains NOT VERIFIED (`SOAR_EPHEMERAL_PG_URL` unset) |
+| Offline evaluation | deterministic `AIAnalyst(enable_live=False)`, 80 samples, PASS; Recall@1 0.9605, gate 0.60; not Gemini quality evidence |
+| Open security items at that assessment | handoff state and success audit were atomic; SQLite L1 review still lacked retry repair at that time. See the later reliability gate below. |
+| State | all changes remain uncommitted at HEAD `52476f8`; no live/production/partner access, deployment, migration, commit or push |
+| Next | see the reliability gate and current release blockers below |
+
+## 3e. Reliability and release gate (2026-12-01)
+| Item | Value |
+|---|---|
+| Report | `docs/audit/RELIABILITY_RELEASE_GATE.md` |
+| Audit decision | PostgreSQL review, SOAR audit and IAM audit share one transaction. SQLite review and IAM audit remain separate commits, with a durable SQLite outbox and Starlette lifespan retry worker; the API errors while its required audit event is pending. |
+| Correlation | Related handoff alert references require same source mode, bounded time, incident correlation and at least two shared entity types; source-IP-only matches are excluded. |
+| Verification | Full hermetic suite: 1838 passed, 63 skipped, 1 deselected. Isolated PostgreSQL workflow/audit suites: 52 passed. Failure injection verified background-worker recovery without a client retry. |
+| Limits | A prolonged IAM audit-store outage can accumulate pending outbox rows; browser flow, live Wazuh, Gemini quality, live ChromaDB/Neo4j and runtime/source revision consistency remain NOT VERIFIED. |
+| State | Existing work preserved; all changes uncommitted at HEAD `52476f8`; no production/partner access, deployment, migration, commit or push. |
+
 ## 4. Exact next action
-1. Owner: say when to apply `soar-patch-45b20da0781d` (same steps as `deploy/ubuntu/HUONG_DAN_LENH_UBUNTU.md` A2–A4);
+1. Owner: review `docs/audit/RELIABILITY_RELEASE_GATE.md`; decide whether retry-required SQLite audit recovery is acceptable for release.
+2. Verify the current L1 review → persisted handoff → L2 inbox browser flow in isolated staging.
+3. Arrange separately authorized Wazuh replay, Gemini evaluation and live RAG checks; no such checks were run here.
+4. Review HF-01/03/04 implementation; no deployment is authorized by this handoff.
+4. Owner: say when to apply `soar-patch-45b20da0781d` (same steps as `deploy/ubuntu/HUONG_DAN_LENH_UBUNTU.md` A2–A4);
    after it, only live alerts are shown (non-live records stay in the database).
-2. DECIDED 2026-11-30: controlled execution through Four-Eyes for S4/S7, off by default (ADR-47, wired). Next: set the
+5. DECIDED 2026-11-30: controlled execution through Four-Eyes for S4/S7, off by default (ADR-47, wired). Next: set the
    `.env` values on the VM (account, CA, agents, rule ids, never-block list), enable, run the S4 live test plan.
-3. Partner: dc01/netsh measured live (lab 98d7245; SOAR side = EDR-AR-03, 100151/100152). The lab snapshot waits for SOAR's
+6. Partner: dc01/netsh measured live (lab 98d7245; SOAR side = EDR-AR-03, 100151/100152). The lab snapshot waits for SOAR's
    confirmation. The `soar_response` password is final for the demo (owner decision 2026-12-01).
-4. Optional: run the PostgreSQL ephemeral suite (`SOAR_EPHEMERAL_PG_URL`) for the new count paths; TP/FP evaluation on
+7. Optional: TP/FP evaluation on
    the live staging alerts; Gemini key on the VM if AI analysis is wanted in the demo.
 
 Local tools: Playwright in `D:/soar-tools/venv` (system Edge) with `browser_audit.py`; demo server

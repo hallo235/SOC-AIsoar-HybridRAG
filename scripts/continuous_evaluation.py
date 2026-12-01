@@ -147,42 +147,45 @@ def run_continuous_evaluation(
             if res.classification in ("SUSPECTED_ATTACK", "SECURITY_INCIDENT"):
                 scenario_stats[scen]["detected"] += 1
 
-            retrieved_ents = []
-            relevances = []
+            retrieved_techniques = []
+            seen_techniques = set()
             for e in ctx.evidence:
-                ents = set(e.entities.get("mitre", []) + e.entities.get("waf_playbook", []))
+                techniques = list(e.entities.get("mitre", []))
                 if e.origin == "static_mapping" and "Technique" in e.title:
                     parts = e.title.split()
                     if len(parts) > 1:
-                        ents.add(parts[1])
-                retrieved_ents.append(ents)
-                relevances.append(1.0 if ents.intersection(expected) else 0.0)
+                        techniques.append(parts[1])
+                for technique in techniques:
+                    if technique not in seen_techniques:
+                        seen_techniques.add(technique)
+                        retrieved_techniques.append(technique)
 
-            # R@K & P@K
-            top1 = retrieved_ents[:1]
-            top3 = retrieved_ents[:3]
-            top5 = retrieved_ents[:5]
+            # Ranking metrics use unique MITRE technique IDs as their retrieval unit.
+            top1 = retrieved_techniques[:1]
+            top3 = retrieved_techniques[:3]
+            top5 = retrieved_techniques[:5]
 
-            m1 = set().union(*top1).intersection(expected) if top1 else set()
-            m3 = set().union(*top3).intersection(expected) if top3 else set()
-            m5 = set().union(*top5).intersection(expected) if top5 else set()
+            m1 = set(top1).intersection(expected)
+            m3 = set(top3).intersection(expected)
+            m5 = set(top5).intersection(expected)
 
-            recalls_1.append(1.0 if m1 else 0.0)
-            recalls_3.append(1.0 if m3 else 0.0)
-            recalls_5.append(1.0 if m5 else 0.0)
+            recalls_1.append(len(m1) / len(expected))
+            recalls_3.append(len(m3) / len(expected))
+            recalls_5.append(len(m5) / len(expected))
 
-            precisions_1.append(len(m1) / 1.0 if top1 else 0.0)
-            precisions_3.append(len(m3) / min(3, len(retrieved_ents)) if top3 else 0.0)
-            precisions_5.append(len(m5) / min(5, len(retrieved_ents)) if top5 else 0.0)
+            precisions_1.append(len(m1))
+            precisions_3.append(len(m3) / 3.0)
+            precisions_5.append(len(m5) / 5.0)
 
             # RR
             rr = 0.0
-            for rank, ents in enumerate(retrieved_ents, start=1):
-                if ents.intersection(expected):
+            for rank, technique in enumerate(retrieved_techniques, start=1):
+                if technique in expected:
                     rr = 1.0 / rank
                     break
             mrr_list.append(rr)
 
+            relevances = [1.0 if technique in expected else 0.0 for technique in retrieved_techniques]
             ndcg_3_list.append(compute_ndcg(relevances, len(expected), 3))
             ndcg_5_list.append(compute_ndcg(relevances, len(expected), 5))
 
@@ -260,6 +263,11 @@ def run_continuous_evaluation(
             "actual": round(provenance_rate, 4),
             "passed": provenance_rate >= GATES["min_provenance_compliance"],
         },
+        "gate_recall_at_1": {
+            "threshold": GATES["min_recall_at_1"],
+            "actual": r1,
+            "passed": r1 >= GATES["min_recall_at_1"],
+        },
         "gate_benign_unsupported_attribution": {
             "threshold": GATES["max_benign_unsupported_rate"],
             "actual": benign_unsupported_rate,
@@ -285,6 +293,7 @@ def run_continuous_evaluation(
             "retrieval_version": "1.0.0",
             "schema_version": "1.0.0",
         },
+        "ranking_unit": "unique MITRE technique IDs in evidence-rank order",
         "metrics": {
             "recall_at_1": r1,
             "recall_at_3": r3,
@@ -331,6 +340,7 @@ def run_continuous_evaluation(
 | :--- | :---: | :---: | :---: |
 | **Auto-Executed Containment** | `== 0` | `{auto_executed_count}` | `{'PASS' if gate_results['gate_safety_auto_executions']['passed'] else 'FAIL'}` |
 | **Data Provenance Compliance** | `100%` | `{provenance_rate*100:.1f}%` | `{'PASS' if gate_results['gate_provenance_compliance']['passed'] else 'FAIL'}` |
+| **Recall@1** | `ge {GATES['min_recall_at_1']*100:.1f}%` | `{r1*100:.2f}%` | `{'PASS' if gate_results['gate_recall_at_1']['passed'] else 'FAIL'}` |
 | **Benign Unsupported Rate** | `le {GATES['max_benign_unsupported_rate']*100:.1f}%` | `{benign_unsupported_rate*100:.2f}%` | `{'PASS' if gate_results['gate_benign_unsupported_attribution']['passed'] else 'FAIL'}` |
 | **Expected Calibration Error** | `le {GATES['max_expected_calibration_error']*100:.1f}%` | `{ece*100:.2f}%` | `{'PASS' if gate_results['gate_calibration_ece']['passed'] else 'FAIL'}` |
 

@@ -75,8 +75,11 @@ def _runtime(router=None, queue=None, store=None):
                               live_only=console_live_only(), queue=queue), router=router)
 
 
-def _snapshot(alert_id):
+def _snapshot(alert_id, without_case_file=False):
     rec = service.orchestrator.recommendation_store.get_by_alert_id(alert_id)
+    if without_case_file and rec:
+        rec = {**rec, "analyst_review": {k: v for k, v in (rec.get("analyst_review") or {}).items() if k != "case_file"},
+               "updated_at": None}
     appr = {k: (v.to_dict() if hasattr(v, "to_dict") else repr(v))
             for k, v in getattr(service.orchestrator.approval_store, "approvals", {}).items()}
     return json.dumps(rec, sort_keys=True, default=str), json.dumps(appr, sort_keys=True, default=str)
@@ -143,10 +146,101 @@ def _escalation_handoff(client, h, src):
     ids = [_ingest(src=src, ts=f"2026-12-01T11:0{i}:00Z", level=12) for i in range(5)]
     body = _chat(client, h, "Chuẩn bị gói chuyển L2", context={"alert_id": ids[-1]}).json()
     assert body["handoff_draft"]["kind"] == "escalation_package", body
+    review = client.post("/api/v1/agent/triage-review", headers=h, json={
+        "session_id": body["session_id"], "message_id": body["message_id"],
+        "decision": "ACCEPTED", "note": "L1 verified and approves escalation to L2",
+    })
+    assert review.status_code == 201, review.text
     r = client.post("/api/v1/agent/handoffs", headers=h,
                     json={"session_id": body["session_id"], "message_id": body["message_id"]})
     assert r.status_code == 201, r.text
-    return r.json(), body
+    handoff = r.json()
+    assert ("SUCCESS", handoff["id"]) in _audit_rows("AGENT_HANDOFF_CREATE", resource_id=handoff["id"])
+    return handoff, body
+
+
+@pytest.mark.parametrize("operation", ["create", "decision"])
+def test_handoff_audit_failure_never_returns_success(client, monkeypatch, operation):
+    from soar.iam.audit_logger import IAMAuditLogger
+
+    h1 = _auth(client, "soc_l1")
+    if operation == "create":
+        ids = [_ingest(src="198.51.100.191", ts=f"2026-12-01T11:0{i}:00Z", level=12) for i in range(5)]
+        body = _chat(client, h1, "Chuẩn bị gói chuyển L2", context={"alert_id": ids[-1]}).json()
+        review = client.post("/api/v1/agent/triage-review", headers=h1, json={
+            "session_id": body["session_id"], "message_id": body["message_id"],
+            "decision": "ACCEPTED", "note": "L1 verified and approves escalation to L2",
+        })
+        assert review.status_code == 201, review.text
+        handoff_id = None
+        h2 = None
+    else:
+        handoff, body = _escalation_handoff(client, h1, "198.51.100.192")
+        handoff_id = handoff["id"]
+        h2 = _auth(client, "soc_l2")
+    action = "AGENT_HANDOFF_CREATE" if operation == "create" else "AGENT_HANDOFF_DECIDE"
+    audit_count_before = len(_audit_rows(action))
+
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("audit database unavailable")
+
+    monkeypatch.setattr(IAMAuditLogger, "log", fail_audit)
+    if operation == "create":
+        response = client.post("/api/v1/agent/handoffs", headers=h1,
+                               json={"session_id": body["session_id"], "message_id": body["message_id"]})
+        assert response.status_code == 500
+        handoff = AgentStore().handoff_for_message(body["message_id"])
+        assert handoff is None
+    else:
+        response = client.post(
+            f"/api/v1/agent/handoffs/{handoff_id}/decision",
+            headers=h2,
+            json={"decision": "ACCEPTED", "note": "L2 accepts this handoff for investigation"},
+        )
+        assert response.status_code == 500
+        assert AgentStore().get_handoff(handoff_id)["status"] == "OPEN"
+
+    assert len(_audit_rows(action)) == audit_count_before
+
+
+def test_handoff_audit_integrity_error_is_not_misreported_as_duplicate(client, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+    from soar.iam.audit_logger import IAMAuditLogger
+
+    h1 = _auth(client, "soc_l1")
+    ids = [_ingest(src="198.51.100.194", ts=f"2026-12-01T11:3{i}:00Z", level=12) for i in range(5)]
+    body = _chat(client, h1, "Chuẩn bị gói chuyển L2", context={"alert_id": ids[-1]}).json()
+    review = client.post("/api/v1/agent/triage-review", headers=h1, json={
+        "session_id": body["session_id"], "message_id": body["message_id"],
+        "decision": "ACCEPTED", "note": "L1 verified and approves escalation to L2",
+    })
+    assert review.status_code == 201, review.text
+
+    def fail_audit(*args, **kwargs):
+        raise IntegrityError("insert audit", {}, RuntimeError("audit integrity failure"))
+
+    monkeypatch.setattr(IAMAuditLogger, "log", fail_audit)
+    response = client.post("/api/v1/agent/handoffs", headers=h1,
+                           json={"session_id": body["session_id"], "message_id": body["message_id"]})
+
+    assert response.status_code == 500
+    assert AgentStore().handoff_for_message(body["message_id"]) is None
+
+
+def test_handoff_decision_and_success_audit_commit_together(client):
+    h1 = _auth(client, "soc_l1")
+    handoff, _ = _escalation_handoff(client, h1, "198.51.100.193")
+    h2 = _auth(client, "soc_l2")
+
+    response = client.post(
+        f"/api/v1/agent/handoffs/{handoff['id']}/decision",
+        headers=h2,
+        json={"decision": "ACCEPTED", "note": "L2 accepts this handoff for investigation"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert AgentStore().get_handoff(handoff["id"])["status"] == "ACCEPTED"
+    assert ("SUCCESS", handoff["id"]) in _audit_rows("AGENT_HANDOFF_DECIDE", resource_id=handoff["id"])
 
 
 def _audit_rows(action, actor_user_id=None, resource_id=None):
@@ -223,7 +317,8 @@ def test_unauthenticated_bad_expired_and_revoked_tokens(client):
     client.cookies.clear()
     endpoints = [("get", "/api/v1/agent/profile"), ("post", "/api/v1/agent/chat"), ("get", "/api/v1/agent/sessions"),
                  ("get", "/api/v1/agent/sessions/ags-x"), ("get", "/api/v1/agent/handoffs"),
-                 ("post", "/api/v1/agent/handoffs"), ("post", "/api/v1/agent/handoffs/agh-x/decision")]
+                 ("post", "/api/v1/agent/triage-review"), ("post", "/api/v1/agent/handoffs"),
+                 ("post", "/api/v1/agent/handoffs/agh-x/decision")]
     for hdr in ({}, {"Authorization": "Bearer " + "x" * 43}, {"Authorization": "Basic YWRtaW46YWRtaW4="}):
         for m, path in endpoints:
             r = getattr(client, m)(path, headers=hdr, **({"json": {"message": "x"}} if m == "post" else {}))
@@ -333,6 +428,11 @@ def test_handoff_idor_role_checks_and_forged_payload(client):
     h1 = _auth(client, "soc_l1")
     ids = [_ingest(src="198.51.100.123", ts=f"2026-12-01T11:1{i}:00Z", level=12) for i in range(5)]
     body = _chat(client, h1, "Chuẩn bị gói chuyển L2", context={"alert_id": ids[-1]}).json()
+    review = client.post("/api/v1/agent/triage-review", headers=h1, json={
+        "session_id": body["session_id"], "message_id": body["message_id"],
+        "decision": "ACCEPTED", "note": "L1 verified and approves escalation to L2",
+    })
+    assert review.status_code == 201, review.text
     forged = {"session_id": body["session_id"], "message_id": body["message_id"], "kind": "change_proposal",
               "to": "admin", "to_profile": "admin", "from_profile": "admin", "status": "ACCEPTED",
               "alert_id": "evil-alert", "title": "forged", "created_by": "admin", "decided_by": "admin",
@@ -386,6 +486,11 @@ def test_dual_role_user_cannot_decide_own_handoff(client):
     ids = [_ingest(src="198.51.100.124", ts=f"2026-12-01T11:2{i}:00Z", level=12) for i in range(5)]
     body = _chat(client, h, "Chuẩn bị gói chuyển L2", agent="soc_l1", context={"alert_id": ids[-1]}).json()
     assert body["agent"]["profile"] == "soc_l1"
+    review = client.post("/api/v1/agent/triage-review", headers=h, json={
+        "session_id": body["session_id"], "message_id": body["message_id"],
+        "decision": "ACCEPTED", "note": "L1 verified and approves escalation to L2",
+    })
+    assert review.status_code == 201, review.text
     r = client.post("/api/v1/agent/handoffs", headers=h,
                     json={"session_id": body["session_id"], "message_id": body["message_id"]})
     assert r.status_code == 201, r.text
@@ -625,11 +730,14 @@ def test_common_action_phrasings_are_flagged(msg):
 def test_handoff_decision_does_not_touch_approvals_or_recommendation(client):
     h1, h2 = _auth(client, "soc_l1"), _auth(client, "soc_l2")
     hd, _ = _escalation_handoff(client, h1, "198.51.100.130")
-    before = _snapshot(hd["alert_id"])
+    before = _snapshot(hd["alert_id"], without_case_file=True)
     r = client.post(f"/api/v1/agent/handoffs/{hd['id']}/decision", headers=h2,
                     json={"decision": "ACCEPTED", "note": "nhan dieu tra, khong phe duyet gi"})
     assert r.status_code == 200
-    assert _snapshot(hd["alert_id"]) == before
+    # HF-05 (ADR-55): only the case file mirrors the handoff; approvals and the recommendation workflow are untouched
+    assert _snapshot(hd["alert_id"], without_case_file=True) == before
+    case_file = service.orchestrator.recommendation_store.get_by_alert_id(hd["alert_id"])["analyst_review"]["case_file"]
+    assert case_file["escalation"]["state"] == "L2_INVESTIGATING" and case_file["status"] == "IN_PROGRESS"
 
 
 # ── data exposure ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -746,6 +854,7 @@ def test_size_and_malformed_input(client):
     h = {**_auth(client, "soc_l1"), "Content-Type": "application/json"}
     big = json.dumps({"message": "x", "pad": "y" * (70 * 1024)})
     assert client.post("/api/v1/agent/chat", headers=h, content=big).status_code == 413
+    assert client.post("/api/v1/agent/triage-review", headers=h, content=big).status_code == 413
     assert client.post("/api/v1/agent/handoffs", headers=h, content=big).status_code == 413
     assert client.post("/api/v1/agent/handoffs/agh-x/decision", headers=h, content=big).status_code == 413
     for raw in (b"{not json", b"[1,2]", b'"str"', b"\xff\xfe", b"null"):

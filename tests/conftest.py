@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import socket
 import sqlite3
 import tempfile
@@ -287,6 +288,14 @@ def _fail_on_live_access(request):
             rate_limiter._hits.clear()
     except Exception:
         pass
+    # TST-01: the agent chat limiter (20/min per user) is process-wide; without a reset, modules that reuse the same
+    # test identities fail with 429 when run back-to-back. Reset only if the module is already loaded (importing it
+    # here would pull in the dashboard).
+    _agent_routes = sys.modules.get("soc_dashboard.routes.agent_routes")
+    _agent_limiter = getattr(_agent_routes, "_limiter", None)
+    if _agent_limiter is not None:
+        with _agent_limiter._lock:
+            _agent_limiter._hits.clear()
     yield
     if not LIVE_MODE and _CURRENT["v"]:
         uniq = sorted(set(_CURRENT["v"]))

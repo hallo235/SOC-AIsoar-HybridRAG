@@ -13,7 +13,10 @@
     NEEDS_INVESTIGATION: 'Cần điều tra thêm', LOW_PRIORITY: 'Ưu tiên thấp', INSUFFICIENT_DATA: 'Thiếu dữ liệu' };
   const HANDOFF_LABEL = { escalation_package: 'Gửi gói chuyển L2', response_review: 'Gửi quản trị xem xét ứng phó',
     change_proposal: 'Gửi đề xuất thay đổi cho quản trị' };
-  const st = { profile: null, sessionId: null, busy: false, tab: 'chat', useContext: true };
+  const st = { profile: null, sessionId: null, sessionAlertId: null, busy: false, tab: 'chat', useContext: true,
+    pendingHandoff: null };  // G-3: an ACCEPTED handoff the next L2 question continues
+  const CONCLUSION_LABEL = { CONFIRMED_INCIDENT: 'Xác nhận sự cố', FALSE_POSITIVE: 'Dương tính giả',
+    BENIGN_TRUE_POSITIVE: 'Đúng nhưng vô hại', INCONCLUSIVE: 'Chưa kết luận được' };
   // UI-QA-9: API errors in Vietnamese, by status
   const HTTP_VI = { 400: 'Yêu cầu không hợp lệ', 401: 'Phiên đăng nhập đã hết hạn', 403: 'Tài khoản không có quyền dùng chức năng này',
     404: 'Không tìm thấy', 409: 'Xung đột trạng thái (đã được xử lý trước đó)', 413: 'Nội dung quá dài',
@@ -36,7 +39,10 @@
     const res = await C.apiFetch('/api/v1/agent/profile' + (ask ? '?agent=' + encodeURIComponent(ask) : ''));
     if (!res || !res.ok) { st.profile = null; render(); return; }
     const p = await res.json();
-    if (!st.profile || st.profile.profile !== p.profile) st.sessionId = null;  // another agent = new conversation
+    if (!st.profile || st.profile.profile !== p.profile) {
+      st.sessionId = null;
+      st.sessionAlertId = null;  // another agent = new conversation
+    }
     st.profile = p;
     render();
   }
@@ -141,6 +147,16 @@
     const alertsAllowed = st.profile.context_policy && st.profile.context_policy.alerts;
     if (st.tab !== 'chat') { box.hidden = true; return; }
     box.hidden = false;
+    if (st.pendingHandoff) {
+      box.innerHTML = `<span>Tiếp nối bàn giao <b class="mono">${esc(st.pendingHandoff)}</b> — câu hỏi tiếp theo dùng alert/case của bàn giao.</span>
+        <button type="button" class="btn btn-sm" id="agent-ho-off">Huỷ</button>`;
+      box.querySelector('#agent-ho-off').onclick = () => { st.pendingHandoff = null; renderCtx(); };
+      return;
+    }
+    if (st.sessionId && st.sessionAlertId) {
+      box.innerHTML = `<span>Cuộc trò chuyện gắn với alert <b class="mono">${esc(st.sessionAlertId)}</b></span>`;
+      return;
+    }
     const want = wantedAgent();
     const note = want && want !== st.profile.profile
       ? `<div class="agent-ws-note">Workspace này không có trợ lý riêng cho vai trò của bạn — đang dùng ${esc(st.profile.name)}.</div>` : '';  // UI-QA-2
@@ -205,18 +221,138 @@
       `<li><b>${esc({ containment: 'Ngăn chặn', eradication: 'Loại bỏ', recovery: 'Khôi phục', validation: 'Kiểm chứng', rollback: 'Rollback' }[k])}:</b> ${(a.response_plan[k] || []).map(esc).join(' ')}</li>`).join('') : '';
     const tools = (out.tool_calls || []).map(t => `<li><span class="agent-ref">${esc(t.ref)}</span> <code>${esc(t.tool)}</code> <span class="agent-ts" data-s="${esc(t.status)}">${esc(STATUS_LABEL[t.status] || t.status)}</span> ${esc(t.duration_ms)} ms${t.error ? ' — ' + esc(t.error) : ''}</li>`).join('');
     const handoff = out.handoff_draft ? `<div class="agent-handoff"><button type="button" class="btn btn-sm btn-primary" data-handoff="1">${esc(HANDOFF_LABEL[out.handoff_draft.kind] || 'Gửi bàn giao')}</button>
-        <span class="action-note">Người nhận quyết định; bạn không thể tự duyệt bàn giao của mình.</span></div>` : '';
+        <span class="action-note">Lưu quyết định L1 trước khi gửi; người nhận quyết định, bạn không thể tự duyệt bàn giao.</span></div>` : '';
     return `${guards}<div class="agent-answer">${mdLite(out.answer || '')}</div>
       <div class="agent-chips">${chips.join(' ')}</div>
       ${findings ? `<details open><summary>Phát hiện (${(a.findings || []).length})</summary><ul class="agent-list">${findings}</ul></details>` : ''}
-      ${(a.knowledge_context || []).length ? `<details><summary>Tri thức tham khảo (khớp từ khoá, cần đối chiếu)</summary><ul class="agent-list">${knowledgeHtml(a.knowledge_context)}</ul></details>` : ''}
+      ${(a.knowledge_context || []).length ? `<details><summary>Tri thức tham khảo (ngữ cảnh, không phải sự thật về alert)</summary><ul class="agent-list">${knowledgeHtml(a.knowledge_context)}</ul></details>` : ''}
       ${tl ? `<details><summary>Dòng thời gian</summary><ul class="agent-list">${tl}</ul></details>` : ''}
       ${hunt ? `<details open><summary>Giả thuyết săn</summary><ul class="agent-list">${hunt}</ul></details>` : ''}
       ${rp ? `<details open><summary>Kế hoạch ứng phó (khuyến nghị)</summary><ul class="agent-list">${rp}</ul></details>` : ''}
       ${recs ? `<details open><summary>Đề xuất (executed: false)</summary><ul class="agent-list">${recs}</ul></details>` : ''}
       ${unc ? `<details><summary>Điều chưa chắc chắn</summary><ul class="agent-list">${unc}</ul></details>` : ''}
       ${tools ? `<details><summary>Hoạt động công cụ (${(out.tool_calls || []).length})</summary><ul class="agent-list">${tools}</ul></details>` : ''}
+      ${l1HandoffHtml(a.l1_handoff)}
+      ${triageReviewHtml(out)}
+      ${l2ReportHtml(out)}
       ${handoff}`;
+  }
+
+  function l1HandoffHtml(h) {
+    if (!h) return '';
+    const list = (xs) => (xs || []).slice(0, 8).map(x => `<li>${esc(typeof x === 'string' ? x : (x.text || JSON.stringify(x)))}</li>`).join('');
+    const review = h.analyst_review || {};
+    return `<details><summary>Gói bàn giao L1 (đã lưu, không phải kết quả L2)</summary>
+      <div class="action-note">Bàn giao ${esc(h.handoff_id)} · gửi bởi ${esc(h.created_by)} · nhận bởi ${esc(h.decided_by)} · case ${esc(h.case_id || '—')}
+        · quyết định L1: ${esc(review.decision || '—')}</div>
+      ${h.facts ? `<b>Sự thật L1</b><ul class="agent-list">${list(h.facts)}</ul>` : ''}
+      ${h.gaps ? `<b>Thiếu dữ liệu</b><ul class="agent-list">${list(h.gaps)}</ul>` : ''}
+      ${h.questions_for_l2 ? `<b>Câu hỏi cho L2</b><ul class="agent-list">${list(h.questions_for_l2)}</ul>` : ''}</details>`;
+  }
+
+  function l2ReportHtml(out) {
+    if (!st.profile || st.profile.profile !== 'soc_l2' || !(out.analysis || {}).alert_id || !out.message_id) return '';
+    if (out.l2_report) {
+      const r = out.l2_report;
+      return `<section class="agent-triage-review" data-l2-report><b>Báo cáo điều tra L2 đã lưu</b>
+        <div>${esc(CONCLUSION_LABEL[r.conclusion] || r.conclusion)} · phiên bản ${esc(r.version)} · ${esc((r.author || {}).username)} · ${esc(r.created_at)}</div>
+        <small class="mono">${esc(r.report_id)}</small></section>`;
+    }
+    const opts = Object.keys(CONCLUSION_LABEL).map(k => `<option value="${k}">${esc(CONCLUSION_LABEL[k])}</option>`).join('');
+    return `<section class="agent-triage-review" data-l2-report><b>Lưu báo cáo điều tra L2</b>
+      <small>Nội dung báo cáo (sự thật, giả thuyết, khoảng trống, bằng chứng) do máy chủ lấy từ kết quả này; bạn chỉ chọn kết luận.</small>
+      <label>Kết luận <select data-l2-conclusion>${opts}</select></label>
+      <textarea data-l2-note rows="2" maxlength="4000" placeholder="Nhận định của L2 (ít nhất 10 ký tự)"></textarea>
+      <div><button type="button" class="btn btn-sm btn-primary" data-l2-save>Lưu báo cáo</button> <span class="action-note" data-l2-status></span></div>
+    </section>`;
+  }
+
+  function wireL2Report(node, out) {
+    const box = node.querySelector('[data-l2-report]');
+    const btn = box && box.querySelector('[data-l2-save]');
+    if (!btn) return;
+    btn.onclick = async () => {
+      const note = box.querySelector('[data-l2-note]').value.trim();
+      const status = box.querySelector('[data-l2-status]');
+      if (note.length < 10) { status.textContent = 'Nhận định cần ít nhất 10 ký tự.'; return; }
+      const payload = { session_id: out.session_id, message_id: out.message_id, note,
+        conclusion: box.querySelector('[data-l2-conclusion]').value };
+      const hid = out.task && out.task.handoff_id;
+      if (hid) payload.handoff_id = hid;
+      btn.disabled = true; status.textContent = 'Đang lưu…';
+      const res = await C.apiFetch('/api/v1/agent/investigation-reports', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const body = res ? await res.json().catch(() => ({})) : {};
+      if (res && res.ok) { out.l2_report = body.report; box.outerHTML = l2ReportHtml(out); return; }
+      btn.disabled = false;
+      status.textContent = 'Không lưu được: ' + (res ? errText(res, body) : 'mất phiên');
+    };
+  }
+
+  function triageReviewHtml(out) {
+    if (!st.profile || st.profile.profile !== 'soc_l1' || !(out.analysis || {}).alert_id || !out.message_id) return '';
+    const review = out.triage_review;
+    if (review) {
+      return `<section class="agent-triage-review" data-triage-review>
+        <b>Quyết định L1 đã lưu</b>
+        <div>${esc(review.decision)} · ${esc((review.analyst || {}).username)} · ${esc(review.reviewed_at)}</div>
+        <div>${esc(review.note || '')}</div>
+        ${review.revised ? `<div>Điều chỉnh: ${esc(review.revised.classification)} · ${esc(review.revised.severity)} · confidence ${esc(review.revised.confidence)}</div>` : ''}
+        <small>Kết quả AI gốc được giữ riêng.</small></section>`;
+    }
+    const classes = ['TRUE_POSITIVE_LIKELY', 'FALSE_POSITIVE_LIKELY', 'NEEDS_INVESTIGATION', 'LOW_PRIORITY', 'INSUFFICIENT_DATA'];
+    const severities = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO', 'UNKNOWN'];
+    const selected = (value, current) => value === current ? ' selected' : '';
+    return `<section class="agent-triage-review" data-triage-review>
+      <b>Quyết định của analyst L1</b>
+      <small>Độc lập với kết quả AI; ghi chú bắt buộc. “Sửa” lưu phân loại, severity và confidence có giới hạn.</small>
+      <label>Phân loại sửa đổi
+        <select data-review-class>${classes.map(v => `<option value="${v}"${selected(v, out.analysis.classification)}>${esc(CLASS_LABEL[v] || v)}</option>`).join('')}</select>
+      </label>
+      <label>Severity sửa đổi
+        <select data-review-severity>${severities.map(v => `<option value="${v}"${selected(v, out.analysis.severity)}>${v}</option>`).join('')}</select>
+      </label>
+      <label>Confidence sửa đổi
+        <input data-review-confidence type="number" min="0" max="1" step="0.01" value="${esc((out.analysis.confidence || {}).score ?? 0)}">
+      </label>
+      <textarea data-review-note maxlength="2000" rows="2" placeholder="Ghi chú của analyst (bắt buộc)"></textarea>
+      <div class="agent-triage-actions">
+        <button type="button" class="btn btn-sm btn-primary" data-review-decision="ACCEPTED">Chấp nhận</button>
+        <button type="button" class="btn btn-sm" data-review-decision="MODIFIED">Lưu sửa đổi</button>
+        <button type="button" class="btn btn-sm" data-review-decision="REJECTED">Từ chối</button>
+      </div><span class="action-note" data-review-status></span></section>`;
+  }
+
+  function wireTriageReview(node, out) {
+    const box = node.querySelector('[data-triage-review]');
+    if (!box || out.triage_review) return;
+    box.querySelectorAll('[data-review-decision]').forEach(button => button.onclick = async () => {
+      const note = box.querySelector('[data-review-note]').value.trim();
+      const status = box.querySelector('[data-review-status]');
+      if (!note) { status.textContent = 'Cần ghi chú trước khi lưu.'; return; }
+      const decision = button.dataset.reviewDecision;
+      const payload = { session_id: out.session_id, message_id: out.message_id, decision, note };
+      if (decision === 'MODIFIED') {
+        payload.revised = {
+          classification: box.querySelector('[data-review-class]').value,
+          severity: box.querySelector('[data-review-severity]').value,
+          confidence: Number(box.querySelector('[data-review-confidence]').value)
+        };
+      }
+      box.querySelectorAll('button, input, select, textarea').forEach(control => { control.disabled = true; });
+      status.textContent = 'Đang lưu quyết định…';
+      try {
+        const res = await C.apiFetch('/api/v1/agent/triage-review', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const body = res ? await res.json().catch(() => ({})) : {};
+        if (!res || !res.ok) throw new Error(res ? errText(res, body) : 'mất phiên');
+        out.triage_review = body.review;
+        box.outerHTML = triageReviewHtml(out);
+      } catch (err) {
+        box.querySelectorAll('button, input, select, textarea').forEach(control => { control.disabled = false; });
+        status.textContent = 'Không lưu được: ' + err.message;
+      }
+    });
   }
 
   async function send() {
@@ -230,7 +366,9 @@
     const wait = bubble('assistant pending', '<span class="agent-spin"></span> Đang phân tích bằng công cụ được phép…');
     const ctx = C.getContext();
     const context = { view: ctx.view };
-    if (st.useContext && ctx.alert_id) context.alert_id = ctx.alert_id;
+    if (st.pendingHandoff) context.handoff_id = st.pendingHandoff;  // the server supplies alert/case from the handoff
+    else if (st.sessionAlertId) context.alert_id = st.sessionAlertId;
+    else if (st.useContext && ctx.alert_id) context.alert_id = ctx.alert_id;
     try {
       const res = await C.apiFetch('/api/v1/agent/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text, session_id: st.sessionId, context, agent: st.profile.profile }) });
@@ -238,11 +376,16 @@
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(errText(res, body));
       st.sessionId = body.session_id;
+      st.pendingHandoff = null;
+      st.sessionAlertId = (body.task && body.task.alert_id) || (body.analysis && body.analysis.alert_id) || st.sessionAlertId || null;
       chatBox().dataset.session = st.sessionId;
+      renderCtx();
       wait.className = 'agent-msg assistant';
       wait.innerHTML = resultHtml(body);
       const hb = wait.querySelector('[data-handoff]');
       if (hb) hb.onclick = () => sendHandoff(body, hb);
+      wireTriageReview(wait, body);
+      wireL2Report(wait, body);
     } catch (err) {
       wait.className = 'agent-msg assistant error';
       wait.innerHTML = 'Không trả lời được: ' + esc(err.message);
@@ -253,7 +396,9 @@
   }
 
   function knowledgeHtml(list) {
-    return (list || []).map(k => `<li>${esc(k.title)} <span class="action-note">(${esc(k.origin)}${k.provenance && k.provenance.source_name ? ' · ' + esc(k.provenance.source_name) : ''})</span> ${(k.evidence || []).map(r => `<span class="agent-ev">${esc(r)}</span>`).join('')}</li>`).join('');
+    return (list || []).map(k => `<li>${esc(k.title)} <span class="action-note">(${esc(k.origin)}${k.provenance && k.provenance.source_name ? ' · ' + esc(k.provenance.source_name) : ''}${k.evidence_id ? ' · ' + esc(k.evidence_id) : ''})</span>
+      ${k.verified === true ? '<span class="chip chip-wf plain">đã xác minh</span>' : k.verified === false ? '<span class="chip chip-approval">chưa xác minh</span>' : ''}
+      ${(k.evidence || []).map(r => `<span class="agent-ev">${esc(r)}</span>`).join('')}</li>`).join('');
   }
 
   async function sendHandoff(out, btn) {
@@ -280,9 +425,18 @@
       <div class="action-note">${esc(h.kind)} · từ ${esc(h.created_by)} (${esc(h.from_profile)}) → ${esc(h.to_profile)} · ${esc(C.relTime(Date.parse(h.created_at)))} · <b>${esc(h.status)}</b>${h.decided_by ? ' bởi ' + esc(h.decided_by) : ''}</div>
       <details><summary>Nội dung</summary><pre class="agent-pre">${esc(JSON.stringify(h.payload, null, 2))}</pre></details>
       ${inbox && h.status === 'OPEN' ? `<div class="agent-ho-act"><button type="button" class="btn btn-sm btn-primary" data-d="ACCEPTED" data-id="${esc(h.id)}">Nhận xử lý</button>
-        <button type="button" class="btn btn-sm" data-d="RETURNED" data-id="${esc(h.id)}">Trả lại</button></div>` : ''}</div>`;
+        <button type="button" class="btn btn-sm" data-d="RETURNED" data-id="${esc(h.id)}">Trả lại</button></div>` : ''}
+      ${inbox && h.status === 'ACCEPTED' && h.to_profile === 'soc_l2' && h.alert_id ? `<div class="agent-ho-act"><button type="button" class="btn btn-sm btn-primary" data-continue="${esc(h.id)}">Tiếp tục điều tra</button></div>` : ''}</div>`;
     body.innerHTML = `<h4 class="agent-h">Gửi đến tôi (${(data.inbox || []).length})</h4>${(data.inbox || []).map(h => row(h, true)).join('') || '<div class="agent-empty">Không có.</div>'}
       <h4 class="agent-h">Tôi đã gửi (${(data.sent || []).length})</h4>${(data.sent || []).map(h => row(h, false)).join('') || '<div class="agent-empty">Không có.</div>'}`;
+    body.querySelectorAll('[data-continue]').forEach(b => b.onclick = () => {
+      st.pendingHandoff = b.dataset.continue;
+      st.sessionId = null; st.sessionAlertId = null;
+      const chat = chatBox(); chat.innerHTML = ''; delete chat.dataset.session;
+      st.tab = 'chat';
+      render();
+      document.getElementById('agent-input').focus();
+    });
     body.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => {
       const note = window.prompt(b.dataset.d === 'ACCEPTED' ? 'Ghi chú nhận xử lý (ít nhất 10 ký tự):' : 'Lý do trả lại (ít nhất 10 ký tự):', '');
       if (note === null) return;
@@ -305,7 +459,14 @@
       <button type="button" class="agent-sess" data-id="${esc(s.session_id)}"><b>${esc(s.title || '(không tiêu đề)')}</b>
       <span class="action-note">${esc(C.relTime(Date.parse(s.updated_at)))}${s.alert_id ? ' · alert ' + esc(s.alert_id) : ''}</span></button>`).join('')
       || '<div class="agent-empty">Chưa có cuộc trò chuyện.</div>');
-    body.querySelector('#agent-new').onclick = () => { st.sessionId = null; st.tab = 'chat'; chatBox().innerHTML = ''; delete chatBox().dataset.session; render(); };
+    body.querySelector('#agent-new').onclick = () => {
+      st.sessionId = null;
+      st.sessionAlertId = null;
+      st.tab = 'chat';
+      chatBox().innerHTML = '';
+      delete chatBox().dataset.session;
+      render();
+    };
     body.querySelectorAll('.agent-sess').forEach(b => b.onclick = () => openSession(b.dataset.id));
   }
 
@@ -313,15 +474,31 @@
     const res = await C.apiFetch('/api/v1/agent/sessions/' + encodeURIComponent(id));
     if (!res || !res.ok) return;
     const s = await res.json();
-    st.sessionId = s.session_id; st.tab = 'chat';
+    st.sessionId = s.session_id;
+    st.sessionAlertId = s.alert_id || null;
+    st.tab = 'chat';
+    // G-3: a reopened L2 session shows the reports already saved for its results (refresh / re-login)
+    const saved = {};
+    if (st.profile && st.profile.profile === 'soc_l2' && s.alert_id) {
+      const rr = await C.apiFetch('/api/v1/agent/investigation-reports?alert_id=' + encodeURIComponent(s.alert_id));
+      const rb = rr && rr.ok ? await rr.json().catch(() => ({})) : {};
+      (rb.reports || []).forEach(r => { if (r.source && r.source.message_id) saved[r.source.message_id] = r; });
+    }
     const body = chatBox();
     body.innerHTML = ''; body.dataset.session = s.session_id;
     render();
     (s.messages || []).forEach(m => {
       if (m.role === 'user') { bubble('user', esc(m.content)); return; }
       const r = m.result || {};
-      bubble('assistant', resultHtml({ answer: m.content, analysis: r.analysis, tool_calls: r.tool_calls, guards: r.guards,
-        ai: r.ai, evidence: {}, handoff_draft: null, session_id: s.session_id, message_id: m.message_id }));
+      const out = { answer: m.content, analysis: r.analysis, tool_calls: r.tool_calls, guards: r.guards,
+        ai: r.ai, evidence: r.evidence || {}, handoff_draft: r.handoff_draft || null, triage_review: m.triage_review,
+        task: r.task || {}, l2_report: saved[m.message_id] || null,
+        session_id: s.session_id, message_id: m.message_id };
+      const node = bubble('assistant', resultHtml(out));
+      const hb = node.querySelector('[data-handoff]');
+      if (hb) hb.onclick = () => sendHandoff(out, hb);
+      wireTriageReview(node, out);
+      wireL2Report(node, out);
     });
   }
 

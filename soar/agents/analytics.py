@@ -64,6 +64,8 @@ def _knowledge(results: Dict[str, Dict[str, Any]], f: Findings) -> int:
     kb, kref = _ok(results, "knowledge.search")
     if kb is None:
         return 0
+    if kb.get("source") == "pipeline_fusion":
+        return _fused_knowledge(kb, kref, f)
     statuses = {k: (v or {}).get("status") for k, v in (kb.get("retrievers") or {}).items()}
     if not any(s == "SUCCESS" for s in statuses.values()):
         f.add(GAP, "Không truy xuất được tri thức (" + ", ".join(f"{k}: {v}" for k, v in statuses.items()) + ").", kref)
@@ -78,6 +80,34 @@ def _knowledge(results: Dict[str, Dict[str, Any]], f: Findings) -> int:
         f.add(GAP, "Không tìm thấy tri thức liên quan trong kho được quản trị.", kref)
         return 1
     return 0
+
+
+def _fused_knowledge(kb: Dict[str, Any], kref: str, f: Findings) -> int:
+    """G-2: pipeline-fused evidence. Retrieved knowledge stays CONTEXT (never a FACT about the alert); each item keeps its
+    evidence_id and provenance; a degraded retriever, an insufficient fusion or a log/knowledge conflict is a GAP."""
+    gaps = 0
+    for name, r in (kb.get("retrievers") or {}).items():
+        if (r or {}).get("status") in ("FAILED", "DEGRADED"):
+            f.add(GAP, f"Bộ truy xuất {name} ở trạng thái {r.get('status')} ({r.get('method') or '?'}).", kref)
+            gaps += 1
+    if kb.get("rag_status") == "INSUFFICIENT_EVIDENCE":
+        f.add(GAP, "Hybrid RAG không đủ bằng chứng: " + "; ".join(kb.get("status_reasons") or [])[:300] + ".", kref)
+        gaps += 1
+    for c in (kb.get("conflicts") or [])[:2]:
+        f.add(GAP, f"Mâu thuẫn bằng chứng: {c}", kref)
+        gaps += 1
+    usable = [r for r in kb.get("results") or [] if not r.get("prompt_injection_suspected")
+              and r.get("knowledge_class") != "operational_log"]
+    for h in usable[:4]:
+        f.context.append({"title": h.get("title"), "origin": h.get("origin"), "score": h.get("score"),
+                          "evidence_id": h.get("evidence_id"), "knowledge_class": h.get("knowledge_class"),
+                          "verified": bool(h.get("verified")), "provenance": h.get("provenance"), "evidence": [kref],
+                          "note": ("tri thức đã xác minh — ngữ cảnh, cần đối chiếu với alert" if h.get("verified")
+                                   else "tri thức CHƯA xác minh — chỉ tham khảo")})
+    if not usable and not kb.get("results"):
+        f.add(GAP, "Pipeline không có bằng chứng Hybrid RAG cho alert này.", kref)
+        gaps += 1
+    return gaps
 
 
 def _tool_gaps(results: Dict[str, Dict[str, Any]], f: Findings) -> int:

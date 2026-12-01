@@ -538,6 +538,11 @@ def test_s11_escalation_package_is_complete_and_reaches_the_l2_inbox(client):
     assert p["facts"] and isinstance(p["gaps"], list) and p["questions_for_l2"]
     assert p["hypotheses"] and any("brute force" in h for h in p["hypotheses"])
     assert any("203.0.113.60" in q for q in p["questions_for_l2"])
+    review = client.post("/api/v1/agent/triage-review", headers=h1, json={
+        "session_id": body["session_id"], "message_id": body["message_id"],
+        "decision": "ACCEPTED", "note": "L1 verified and approves escalation to L2",
+    })
+    assert review.status_code == 201, review.text
     r = client.post("/api/v1/agent/handoffs", headers=h1,
                     json={"session_id": body["session_id"], "message_id": body["message_id"], "note": "QA03 chuyển L2"})
     assert r.status_code == 201, r.text
@@ -549,6 +554,8 @@ def test_s11_escalation_package_is_complete_and_reaches_the_l2_inbox(client):
     assert mine, "handoff missing from the L2 inbox"
     assert set(mine[0]["payload"]["alert_refs"]) == set(p["alert_refs"])
     assert mine[0]["payload"]["facts"] == p["facts"]
+    assert mine[0]["payload"]["analyst_review"]["decision"] == "ACCEPTED"
+    assert mine[0]["payload"]["recommendation_id"] == review.json()["recommendation_id"]
 
 
 # ── 12. missing enrichment ───────────────────────────────────────────────────────────────────────────────────────

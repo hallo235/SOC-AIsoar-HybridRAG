@@ -110,7 +110,6 @@ def _as_text(value: Any) -> str:
     return str(value)
 
 
-_TECH_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
 VALID_WAF_PLAYBOOK_IDS = {f"WAF-{i:03d}" for i in range(1, 11)}
 STRENGTH_TO_CONFIDENCE = {"strong": 0.8, "medium": 0.6, "weak": 0.4, "none": 0.0}
 
@@ -170,14 +169,20 @@ def _valid_waf_ids() -> set:
     return ids
 
 
-def _evidence_mitre_ids(alert: Any, evidence_list: Sequence[Dict[str, Any]]) -> set:
-    """MITRE IDs có căn cứ: do Wazuh gắn trong log + xuất hiện trong evidence đã truy xuất."""
+def _context_supported_mitre(context: Any) -> Optional[List[str]]:
+    """Hybrid RAG `supported_mitre_ids` (verified evidence only) carried by the context, or None when absent."""
+    ids = getattr(context, "supported_mitre_ids", None) if context is not None and not isinstance(context, dict) else (
+        context.get("supported_mitre_ids") if isinstance(context, dict) else None)
+    return list(ids) if isinstance(ids, (list, tuple, set)) else None
+
+
+def _grounding_context(alert: Any, context: Any, evidence_list: Sequence[Dict[str, Any]]) -> Any:
+    """G-1 (AIG-01): MITRE/IP/host/user allowlist = original alert data + explicitly verified evidence. MITRE IDs come
+    from the alert and Hybrid RAG `supported_mitre_ids`; unverified chunks never authorise an ID (previously any
+    technique ID written in any evidence text — including unverified vector chunks — was accepted)."""
     from .attack_classifier import extract_alert_mitre_ids
-    allowed = set(extract_alert_mitre_ids(alert))
-    for ev in evidence_list:
-        for key in ("entity_value", "description", "target_value"):
-            allowed.update(_TECH_RE.findall(str(ev.get(key) or "")))
-    return allowed
+    from .grounding_guard import build_pipeline_context
+    return build_pipeline_context(alert, evidence_list, _context_supported_mitre(context), extract_alert_mitre_ids(alert))
 
 
 def _epistemic_category(ev: Dict[str, Any]) -> str:
@@ -369,6 +374,7 @@ class AIAnalyst:
         lines, ev_ids = format_evidence_lines(evidence)
         # Chính sách dữ liệu gửi ra ngoài: che bí mật (+ giả danh user nếu bật) TRƯỚC khi rời hệ thống.
         (view, lines), report = apply_outbound_policy([view, lines])
+        self._pseudonym_count = int(getattr(report, "users_pseudonymized", 0) or 0)  # G-1: user_N are grounded
         prompt = build_investigation_prompt_v3(view, lines, list_playbooks_for_llm())
         self.last_prompt_meta = {
             "prompt_version": PROMPT_V3_VERSION,
@@ -497,6 +503,29 @@ class AIAnalyst:
                 return value
             return []
 
+        # G-1 Shared Grounding Guard (security boundary). Model output: every finding / list item carrying an IP, host,
+        # user or MITRE claim that is not in the alert or verified evidence is removed; valid findings are kept. Any
+        # guard failure discards the model output (fail closed). Deterministic offline payloads are not model output.
+        from .grounding_guard import Claim, MITRE as _MITRE_KIND, sanitize_payload
+        original_payload = payload
+        guard_report: Dict[str, Any] = {"guard_status": "NOT_APPLICABLE", "grounding_guard_triggered": False,
+                                        "ungrounded_claims_detected": 0, "ungrounded_claims_blocked": 0}
+        if from_model:
+            try:
+                gctx = _grounding_context(alert, context, evidence_list)
+                gctx.pseudonyms = int(getattr(self, "_pseudonym_count", 0) or 0)
+                payload, guard_report = sanitize_payload(payload, gctx)
+            except Exception as g_exc:
+                return self._grounding_failed_closed(alert, context, original_payload, g_exc)
+        else:
+            try:
+                gctx = _grounding_context(alert, context, evidence_list)
+            except Exception:
+                from .attack_classifier import extract_alert_mitre_ids
+                from .grounding_guard import GroundingContext
+                gctx = GroundingContext()
+                gctx.add_mitre(extract_alert_mitre_ids(alert))
+
         # "ALERT" = tham chiếu tới chính alert (prompt v3); luôn hợp lệ.
         evidence_ids = list(dict.fromkeys(evidence_ids + [ALERT_SELF_REF]))
         valid_ref_set = set(evidence_ids)
@@ -527,6 +556,19 @@ class AIAnalyst:
             for item in safe_list(payload.get("inferences"))
             if isinstance(item, dict)
         ]
+        # G-1 (AIG-04): a model "observation" without one valid evidence reference is not an observed fact; it is shown
+        # as an unsupported inference instead of being presented as a fact.
+        demoted_observations = 0
+        if from_model:
+            kept_obs = []
+            for ob in observations:
+                if ob["evidence_refs"]:
+                    kept_obs.append(ob)
+                else:
+                    demoted_observations += 1
+                    inferences.append({"statement": ob["statement"], "evidence_refs": [],
+                                       "uncertainty": "unsupported_observation"})
+            observations = kept_obs
         recommendations = [
             {
                 "action": str(item.get("action", "")),
@@ -569,12 +611,16 @@ class AIAnalyst:
 
         # MITRE techniques extraction — chỉ giữ ID có căn cứ trong log/evidence (chống bịa ATT&CK ID)
         grounding_notes: List[str] = []
-        allowed_mitre = _evidence_mitre_ids(alert, evidence_list)
-        proposed_mitre = [str(t) for t in safe_list(payload.get("mitre_techniques"))]
-        mitre_list = [t for t in proposed_mitre if t in allowed_mitre or t.split(".")[0] in allowed_mitre]
+        # G-1: allowlist = alert-tagged IDs + Hybrid RAG supported_mitre_ids (verified evidence only). The original model
+        # proposals are kept for audit in ai_extensions.proposed_mitre_techniques.
+        proposed_mitre = [str(t) for t in safe_list(original_payload.get("mitre_techniques"))] if isinstance(
+            original_payload, dict) else []
+        mitre_list = [t for t in (str(x) for x in safe_list(payload.get("mitre_techniques")))
+                      if gctx.supports(Claim(_MITRE_KIND, t.strip().upper()))]
         dropped_mitre = [t for t in proposed_mitre if t not in mitre_list]
         if dropped_mitre:
-            grounding_notes.append(f"Đã loại MITRE ID không có căn cứ trong log/evidence: {dropped_mitre}")
+            # count only: a blocked ID is not repeated in analyst-facing text (values stay in grounding.blocked_claims)
+            grounding_notes.append(f"Đã loại {len(dropped_mitre)} MITRE ID không có căn cứ trong alert/bằng chứng đã xác minh.")
         if not mitre_list:
             from .attack_classifier import extract_alert_mitre_ids
             mitre_list = extract_alert_mitre_ids(alert)
@@ -735,9 +781,19 @@ class AIAnalyst:
                 "mitre_proposed": len(proposed_mitre),
                 "mitre_dropped": len(dropped_mitre),
                 "playbook_dropped_or_overridden": len(dropped_pb),
+                "observations_demoted_unsupported": demoted_observations,
+                **guard_report,
             },
             "confidence_missing": confidence_missing,
         }
+        result.model_metadata["grounding_guard_status"] = guard_report.get("guard_status")
+        for _k in ("grounding_guard_triggered", "ungrounded_claims_detected", "ungrounded_claims_blocked"):
+            result.model_metadata[_k] = guard_report.get(_k)
+        if guard_report.get("grounding_guard_triggered"):
+            result.requires_human_review = True
+            grounding_notes.append(
+                f"Grounding guard: đã chặn {guard_report.get('ungrounded_claims_blocked')} thực thể/kỹ thuật không có căn cứ "
+                f"trong alert hoặc bằng chứng đã xác minh ({guard_report.get('items_removed')} mục bị loại).")
         if confidence_missing:
             result.limitations.append("Mô hình không trả về confidence; hệ thống không tự gán giá trị (abstention).")
         if result.playbook_id and result.playbook_id.startswith("EDR-"):
@@ -853,8 +909,10 @@ class AIAnalyst:
                                  **prompt_meta, "request_id": request_id, "retry_count": retries,
                                  "model_configured": self.model, "model_fallback_used": used_model != self.model,
                                  "llm_attempts": attempts,
-                                 "llm_succeeded": True, "error_category": None,
-                                 "analysis_mode": "gemini_live" if self.live_enabled else "injected_client"}
+                                 # G-1: a fail-closed guard means no model content reached the analyst
+                                 "llm_succeeded": not self._failed_closed(result), "error_category": None,
+                                 "analysis_mode": ("grounding_guard_failed_closed" if self._failed_closed(result)
+                                                   else "gemini_live" if self.live_enabled else "injected_client")}
         if governed:
             meta = result.model_metadata
             try:
@@ -917,6 +975,31 @@ class AIAnalyst:
         res.model_metadata = {**(res.model_metadata or {}), "analysis_mode": "deterministic_offline",
                               "llm_error_kind": "single_flight_timeout", "llm_succeeded": False, "llm_calls": 0}
         return None, res
+
+    def _grounding_failed_closed(self, alert: NormalizedAlert, context: Any, payload: Any,
+                                 exc: BaseException) -> AnalystResult:
+        """G-1 fail closed: the guard could not prove the model output grounded, so none of it is used. The analyst
+        receives the deterministic triage, clearly labelled; only a hash of the discarded output is kept."""
+        from .grounding_guard import failed_closed_report
+        logger.warning("grounding guard failed closed for alert %s: %s", getattr(alert, "alert_id", "?"),
+                       type(exc).__name__)
+        res = self._build_offline_result(alert, context)
+        report = failed_closed_report(f"{type(exc).__name__}: {exc}", payload)
+        res.status = "ERROR"
+        res.requires_human_review = True
+        res.limitations = list(res.limitations or []) + [
+            "Grounding guard lỗi: toàn bộ output của mô hình bị loại (fail closed); nội dung là phân tích tất định."]
+        ext = dict(res.ai_extensions or {})
+        ext["grounding"] = {**(ext.get("grounding") or {}), **report}
+        res.ai_extensions = ext
+        res.model_metadata = {**(res.model_metadata or {}), "grounding_guard_status": "FAILED_CLOSED",
+                              "grounding_guard_triggered": True, "ungrounded_claims_detected": 0,
+                              "ungrounded_claims_blocked": 0, "llm_output_discarded": True}
+        return res
+
+    @staticmethod
+    def _failed_closed(result: Any) -> bool:
+        return (getattr(result, "model_metadata", None) or {}).get("grounding_guard_status") == "FAILED_CLOSED"
 
     def _build_offline_result(self, alert: NormalizedAlert, context: Any = None) -> AnalystResult:
         """
@@ -1280,7 +1363,7 @@ class AIAnalyst:
             # Save in Cache — only real model output; a degraded/deterministic answer must never be replayed later
             # as if Gemini had produced it (Gemini model migration fix).
             if llm_res.status not in ("AI_DEGRADED", "DEGRADED", "ERROR") and llm_res.provider not in (
-                    "deterministic_offline",):
+                    "deterministic_offline",) and not self._failed_closed(result):
               self.cache.put(
                 key=cache_key,
                 response_content=llm_res.content,
@@ -1291,7 +1374,8 @@ class AIAnalyst:
                 saved_tokens=llm_res.usage.total_tokens,
               )
 
-            analysis_mode = "deterministic_offline" if llm_res.status in ("AI_DEGRADED", "DEGRADED") else "model_router_optimized"
+            analysis_mode = "deterministic_offline" if llm_res.status in ("AI_DEGRADED", "DEGRADED") else (
+                "grounding_guard_failed_closed" if self._failed_closed(result) else "model_router_optimized")
             result.model_metadata = {
                 **(result.model_metadata or {}),
                 "provider": llm_res.provider,

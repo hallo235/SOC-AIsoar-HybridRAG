@@ -201,9 +201,22 @@ class TestEnvelope:
         r = _client().post(URL, json=alert, headers={**ASYNC, "X-Correlation-ID": "corr-norm-1"})
         norm = _stored(r.json()["ingress_id"]).payload["normalized"]
         assert norm["alert_id"] == alert["id"] and norm["rule_id"] == "5712" and norm["rule_level"] == "10"
+        assert norm["severity"] == "10" and norm["timestamp"] == alert["timestamp"]
         assert norm["ip"] == "203.0.113.7" and norm["agent"] == "web01" and norm["host"] == "web01"
         assert norm["correlation_id"] == "corr-norm-1" and norm["source_mode"] == "simulation"
         assert "original_source" not in norm and "raw_event" not in norm  # raw lives once, in `raw`
+
+    def test_missing_optional_agent_and_data_do_not_turn_log_location_into_host(self):
+        alert = native_sshd_alert()
+        alert.pop("agent")
+        alert.pop("data")
+        response = _client().post(URL, json=alert, headers=ASYNC)
+        assert response.status_code == 202
+        payload = _stored(response.json()["ingress_id"]).payload
+        assert payload["raw"] == alert
+        assert payload["normalized"]["agent"] == "unknown"
+        assert payload["normalized"]["host"] == "unknown"
+        assert payload["normalized"]["ip"] == "unknown"
 
     def test_sender_envelope_keeps_outer_object(self, monkeypatch):
         monkeypatch.setenv("SOAR_WEBHOOK_SECRET", SECRET)
@@ -259,6 +272,13 @@ class TestConsumption:
         item = _stored(ingress_id)
         assert item.status == "PROCESSED", item.error
         assert item.result_summary["event_id"] == alert["id"]
+        from soar.recommendation import recommendation_store
+        recommendation = recommendation_store.get_by_alert_id(alert["id"])
+        assert recommendation is not None
+        assert recommendation["source_alert"]["ip"] == "203.0.113.7"
+        assert recommendation["source_alert"]["rule_id"] == "5712"
+        assert recommendation["analyst_review"]["case_file"]["case_id"] == f"CASE-{alert['id']}"
+        assert all(action["executed"] is False for action in recommendation["proposed_actions"])
 
     def test_worker_dead_letters_unnormalizable_envelope(self):
         alert = native_sshd_alert()

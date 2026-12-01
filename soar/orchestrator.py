@@ -359,6 +359,8 @@ class SOAROrchestrator:
             evidence.extend(hybrid_to_context_evidence(hybrid_res))
             if context_res:
                 context_res.evidence = evidence
+                # G-1: the analyst's MITRE allowlist is the fusion's verified-only list, never unverified chunk text
+                context_res.supported_mitre_ids = list(hybrid_res.supported_mitre_ids or [])
             stages[-1]["status"] = "COMPLETED" if evidence else "NO_CONTEXT"
             stages[-1]["hybrid_status"] = hybrid_res.status
             stages[-1]["retrievers"] = {r.name: r.status for r in hybrid_res.retrievers}
@@ -430,6 +432,13 @@ class SOAROrchestrator:
         llm_ok = bool(ai_res is not None and (getattr(ai_res, "model_metadata", None) or {}).get("llm_succeeded"))
         if ai_res is not None and getattr(self.ai_analyst, "client", None) is not None and llm_ok:
             analysis_block = {"mode": "gemini", "result": _jsonable(ai_res.to_dict())}
+        elif ai_res is not None and (getattr(ai_res, "model_metadata", None) or {}).get("grounding_guard_status") == "FAILED_CLOSED":
+            analysis_block = {
+                "mode": "ai_guarded",
+                "note": "Gemini đã trả lời nhưng grounding guard không xác minh được; toàn bộ output mô hình bị loại "
+                        "(fail closed). Nội dung là phân tích tất định.",
+                "result": _jsonable(ai_res.to_dict()),
+            }
         elif ai_res is not None and getattr(ai_res, "status", None) == "AI_DEGRADED":
             analysis_block = {
                 "mode": "ai_degraded",

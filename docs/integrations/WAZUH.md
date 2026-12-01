@@ -57,8 +57,9 @@ W-05); after the partner installs it, set `SOAR_WEBHOOK_HMAC_V2_REQUIRED=true`.
   `soar/durable_queue.py:compute_payload_fingerprint`.
 - Normalisation into the canonical event happens in the worker/orchestrator (`soar/adapters/wazuh_adapter.py`,
   `soar/normalizer.py`): `rule.{id,level,description,mitre}`, `agent.{id,name,ip}`, `data.{srcip,dstip,url,…}`,
-  `timestamp`, `decoder`, `location`. Known gaps: missing `id` gets a random UUID in the adapter; the normaliser fills a
-  missing `agent.id` with `"000"` (TASKS ING-01 notes the fingerprint alignment work).
+  `timestamp`, `decoder`, `location`. Host identity comes from `agent.name` or an explicit `host`; `location` is a log
+  source and is never used as a host fallback. Known gaps: missing `id` gets a random UUID in the adapter; the normaliser
+  fills a missing `agent.id` with `"000"` (TASKS ING-01 notes the fingerprint alignment work).
 
 ## 5. Diagnostics and tests
 - `python -m soar.wazuh_indexer.health` — 10 layers (config, DNS, TCP, TLS, auth, API, index pattern, read permission,

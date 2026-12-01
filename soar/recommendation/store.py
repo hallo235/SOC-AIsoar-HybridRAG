@@ -7,17 +7,272 @@ Bảo đảm dữ liệu tồn tại sau khi restart server, hỗ trợ Idempote
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "recommendations.db"
+logger = logging.getLogger(__name__)
 
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+class TriageReviewConflict(ValueError):
+    """A triage review already exists or its alert/case link is inconsistent."""
+
+
+def _triage_review_audit_id(recommendation_id: str) -> str:
+    return f"l1-review-{uuid.uuid5(uuid.NAMESPACE_URL, recommendation_id).hex}"
+
+
+def _triage_review_audit_matches(record: Any, recommendation_id: str, alert_id: str,
+                                review: Dict[str, Any]) -> bool:
+    analyst = review.get("analyst") or {}
+    original = review.get("original_ai_result") or {}
+    try:
+        metadata = json.loads(record.sanitized_metadata or "{}")
+    except (TypeError, ValueError):
+        return False
+    return (
+        record.action == "record_l1_triage_review"
+        and record.resource_type == "soar_recommendation"
+        and record.resource_id == recommendation_id
+        and record.result == "SUCCESS"
+        and record.actor_user_id == analyst.get("user_id")
+        and record.actor_username == (analyst.get("username") or "SYSTEM")
+        and metadata == {
+            "alert_id": alert_id,
+            "decision": review.get("decision"),
+            "message_id": original.get("message_id"),
+        }
+    )
+
+
+def _ensure_triage_review_audit(session: Any, recommendation_id: str, alert_id: str,
+                                review: Dict[str, Any]) -> None:
+    from soar.iam.audit_logger import IAMAuditLogger
+    from soar.iam.models import IAMAuditLog
+
+    audit_id = _triage_review_audit_id(recommendation_id)
+    existing = session.get(IAMAuditLog, audit_id)
+    if existing is not None:
+        if not _triage_review_audit_matches(existing, recommendation_id, alert_id, review):
+            raise RuntimeError("triage review audit identity conflicts with persisted event")
+        return
+
+    legacy_events = session.query(IAMAuditLog).filter_by(
+        action="record_l1_triage_review",
+        resource_type="soar_recommendation",
+        resource_id=recommendation_id,
+    ).all()
+    if any(_triage_review_audit_matches(row, recommendation_id, alert_id, review) for row in legacy_events):
+        return
+
+    analyst = review.get("analyst") or {}
+    original = review.get("original_ai_result") or {}
+    record = IAMAuditLogger.log(
+        session,
+        action="record_l1_triage_review",
+        resource_type="soar_recommendation",
+        result="SUCCESS",
+        actor_user_id=analyst.get("user_id"),
+        actor_username=analyst.get("username"),
+        resource_id=recommendation_id,
+        metadata={
+            "alert_id": alert_id,
+            "decision": review.get("decision"),
+            "message_id": original.get("message_id"),
+        },
+    )
+    record.id = audit_id
+
+
+def _write_triage_review_audit(recommendation_id: str, alert_id: str, review: Dict[str, Any]) -> None:
+    from sqlalchemy.exc import IntegrityError
+    from soar.iam.db import SessionFactory
+    from soar.iam.models import IAMAuditLog
+
+    try:
+        with SessionFactory.begin() as session:
+            _ensure_triage_review_audit(session, recommendation_id, alert_id, review)
+    except IntegrityError:
+        with SessionFactory() as session:
+            existing = session.get(IAMAuditLog, _triage_review_audit_id(recommendation_id))
+            if existing is not None and _triage_review_audit_matches(
+                existing, recommendation_id, alert_id, review
+            ):
+                return
+        raise
+
+
+def _enqueue_triage_review_audit(conn: sqlite3.Connection, recommendation_id: str, alert_id: str,
+                                 review: Dict[str, Any]) -> str:
+    audit_id = _triage_review_audit_id(recommendation_id)
+    review_json = json.dumps(review, ensure_ascii=False, sort_keys=True)
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO triage_review_audit_outbox
+            (audit_id, recommendation_id, alert_id, review_json, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (audit_id, recommendation_id, alert_id, review_json, utc_now_iso()),
+    )
+    queued = conn.execute(
+        "SELECT recommendation_id, alert_id, review_json FROM triage_review_audit_outbox WHERE audit_id = ?",
+        (audit_id,),
+    ).fetchone()
+    if (
+        queued is None
+        or queued["recommendation_id"] != recommendation_id
+        or queued["alert_id"] != alert_id
+        or queued["review_json"] != review_json
+    ):
+        raise RuntimeError("triage review audit outbox identity conflicts with persisted event")
+    return audit_id
+
+
+class InvestigationReportConflict(ValueError):
+    """An L2 investigation report with this id already exists with different content, or the case is inconsistent."""
+
+
+class InvestigationAuditPending(RuntimeError):
+    """The report is persisted but its audit event is not yet written; repeating the same request completes it."""
+
+
+def _l2_report_audit_id(report_id: str) -> str:
+    return f"l2-report-{uuid.uuid5(uuid.NAMESPACE_URL, report_id).hex}"
+
+
+def _ensure_l2_report_audit(session: Any, recommendation_id: str, alert_id: str, report: Dict[str, Any]) -> None:
+    """Idempotent IAM audit event for one L2 report (deterministic id: a retry never writes a second event)."""
+    from soar.iam.audit_logger import IAMAuditLogger
+    from soar.iam.models import IAMAuditLog
+
+    audit_id = _l2_report_audit_id(report["report_id"])
+    if session.get(IAMAuditLog, audit_id) is not None:
+        return
+    author = report.get("author") or {}
+    record = IAMAuditLogger.log(
+        session, action="record_l2_investigation_report", resource_type="soar_recommendation", result="SUCCESS",
+        actor_user_id=author.get("user_id"), actor_username=author.get("username"), resource_id=recommendation_id,
+        metadata={"alert_id": alert_id, "report_id": report["report_id"], "conclusion": report.get("conclusion"),
+                  "handoff_id": report.get("handoff_id"), "message_id": (report.get("source") or {}).get("message_id")},
+    )
+    record.id = audit_id
+
+
+def _write_l2_report_audit(recommendation_id: str, alert_id: str, report: Dict[str, Any]) -> None:
+    from sqlalchemy.exc import IntegrityError
+    from soar.iam.db import SessionFactory
+    from soar.iam.models import IAMAuditLog
+
+    try:
+        with SessionFactory.begin() as session:
+            _ensure_l2_report_audit(session, recommendation_id, alert_id, report)
+    except IntegrityError:  # a concurrent identical request wrote the same deterministic event
+        with SessionFactory() as session:
+            if session.get(IAMAuditLog, _l2_report_audit_id(report["report_id"])) is None:
+                raise
+
+
+def _append_l2_report(recommendation: Dict[str, Any], alert_id: str, report: Dict[str, Any],
+                      now: str) -> tuple:
+    """(analyst_review, stored_report, created). Append-only: an existing report is never rewritten, the L1 triage
+    review is never touched."""
+    analyst_review = dict(recommendation.get("analyst_review") or {})
+    if isinstance(analyst_review.get("case_file"), dict):
+        case_file = dict(analyst_review["case_file"])
+        if case_file.get("case_id") != f"CASE-{alert_id}" or case_file.get("alert_id") not in (None, alert_id):
+            raise InvestigationReportConflict("recommendation case does not belong to this alert")
+    else:
+        case_file = _triage_case_file(recommendation, alert_id, {"analyst": report.get("author") or {}})
+    reports = list(case_file.get("investigations") or [])
+    for existing in reports:
+        if existing.get("report_id") == report["report_id"]:
+            same = {k: v for k, v in existing.items() if k not in ("created_at", "version")} == report
+            if not same:
+                raise InvestigationReportConflict("this assistant result was already reported with different content")
+            return analyst_review, existing, False
+    stored = {**report, "version": len(reports) + 1, "created_at": now}
+    reports.append(stored)
+    case_file["investigations"] = reports
+    case_file["latest_investigation_id"] = report["report_id"]
+    esc = case_file.get("escalation") if isinstance(case_file.get("escalation"), dict) else None
+    if esc and report.get("handoff_id") and esc.get("handoff_id") == report["handoff_id"]:
+        case_file["escalation"] = {**esc, "state": "L2_REPORTED", "report_id": report["report_id"], "updated_at": now}
+    analyst_review["case_file"] = case_file
+    return analyst_review, stored, True
+
+
+HANDOFF_CASE_STATES = {"OPEN": "AWAITING_L2", "ACCEPTED": "L2_INVESTIGATING", "RETURNED": "RETURNED_TO_L1"}
+
+
+def _apply_handoff_event(recommendation: Dict[str, Any], alert_id: str, event: Dict[str, Any], now: str) -> tuple:
+    """HF-05 (ADR-55): mirror one handoff transition into the alert's case file. Idempotent per (handoff, status); the
+    recommendation status is NOT changed (it drives the approval requester). A CLOSED case keeps its status."""
+    if event.get("alert_id") != alert_id:
+        raise InvestigationReportConflict("handoff belongs to another alert")
+    status = str(event.get("status") or "")
+    if status not in HANDOFF_CASE_STATES:
+        raise ValueError(f"unsupported handoff status {status!r}")
+    analyst_review = dict(recommendation.get("analyst_review") or {})
+    if isinstance(analyst_review.get("case_file"), dict):
+        case_file = dict(analyst_review["case_file"])
+        if case_file.get("case_id") != f"CASE-{alert_id}" or case_file.get("alert_id") not in (None, alert_id):
+            raise InvestigationReportConflict("recommendation case does not belong to this alert")
+    else:
+        case_file = _triage_case_file(recommendation, alert_id, {"analyst": {"username": event.get("created_by")}})
+    events = list(case_file.get("handoff_events") or [])
+    event_id = f"{event['handoff_id']}:{status}"
+    if any(e.get("event_id") == event_id for e in events):
+        return analyst_review, False
+    actor = event.get("decided_by") if status != "OPEN" else event.get("created_by")
+    events.append({"event_id": event_id, "handoff_id": event["handoff_id"], "status": status, "actor": actor,
+                   "note": str(event.get("note") or "")[:500], "at": event.get("at") or now})
+    case_file["handoff_events"] = events
+    closed = str(case_file.get("status") or "").upper() == "CLOSED"
+    case_file["escalation"] = {"handoff_id": event["handoff_id"], "state": HANDOFF_CASE_STATES[status],
+                               "from": event.get("created_by"), "to_profile": event.get("to_profile") or "soc_l2",
+                               "decided_by": event.get("decided_by"), "updated_at": now}
+    if not closed:
+        if status == "ACCEPTED":
+            case_file["status"], case_file["owner"], case_file["tier"] = "IN_PROGRESS", event.get("decided_by"), "L2"
+        elif status == "RETURNED":
+            case_file["status"], case_file["owner"], case_file["tier"] = "OPEN", event.get("created_by"), "L1"
+        else:
+            case_file["tier"] = "L2_PENDING"
+    analyst_review["case_file"] = case_file
+    return analyst_review, True
+
+
+def _triage_review_matches(existing: Dict[str, Any], requested: Dict[str, Any]) -> bool:
+    return {key: value for key, value in existing.items() if key != "reviewed_at"} == requested
+
+
+def _triage_case_file(recommendation: Dict[str, Any], alert_id: str, review: Dict[str, Any]) -> Dict[str, Any]:
+    review_data = dict(recommendation.get("analyst_review") or {})
+    case_file = dict(review_data.get("case_file") or {})
+    case_id = f"CASE-{alert_id}"
+    if case_file.get("case_id") not in (None, case_id) or case_file.get("alert_id") not in (None, alert_id):
+        raise TriageReviewConflict("recommendation case does not belong to this alert")
+    analyst = review.get("analyst") or {}
+    revised = review.get("revised") or {}
+    case_file.setdefault("case_id", case_id)
+    case_file["alert_id"] = alert_id
+    case_file.setdefault("title", f"[SOC L1] {recommendation.get('summary') or 'Security Incident'}")
+    case_file.setdefault("status", "OPEN")
+    case_file.setdefault("severity", revised.get("severity") or recommendation.get("severity") or "UNKNOWN")
+    case_file.setdefault("owner", analyst.get("username") or "SOC L1")
+    case_file.setdefault("tasks", [])
+    case_file.setdefault("notes", [])
+    case_file.setdefault("verdict", None)
+    return case_file
 
 
 class RecommendationStore:
@@ -79,6 +334,21 @@ class RecommendationStore:
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_rec_correlation ON recommendations(correlation_id)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_rec_alert ON recommendations(alert_id)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_rec_status ON recommendations(status)")
+            cursor.execute(
+                """
+                CREATE TABLE IF NOT EXISTS triage_review_audit_outbox (
+                    audit_id TEXT PRIMARY KEY,
+                    recommendation_id TEXT NOT NULL,
+                    alert_id TEXT NOT NULL,
+                    review_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_triage_review_audit_outbox_created "
+                "ON triage_review_audit_outbox(created_at, audit_id)"
+            )
 
             # Migration: add dataset_id if not present
             cursor.execute("PRAGMA table_info(recommendations)")
@@ -394,6 +664,183 @@ class RecommendationStore:
             ).fetchone()[0]
         return {"total": int(total), "severity_counts": sev, "status_counts": st, "pending_approvals": int(pending)}
 
+    def record_triage_review(
+        self, recommendation_id: str, *, alert_id: str, review: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        now = utc_now_iso()
+        persisted_review = dict(review)
+        persisted_review["reviewed_at"] = now
+        audit_review = None
+        created = False
+        conflict = False
+        with self._get_connection() as conn:
+            if conn.in_transaction:
+                conn.commit()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT * FROM recommendations WHERE recommendation_id = ?", (recommendation_id,)
+                ).fetchone()
+                if row is None:
+                    conn.rollback()
+                    return None
+                recommendation = self._row_to_dict(row)
+                if recommendation.get("alert_id") != alert_id:
+                    raise TriageReviewConflict("recommendation does not belong to this alert")
+                analyst_review = dict(recommendation.get("analyst_review") or {})
+                existing = analyst_review.get("ai_triage_review")
+                if isinstance(existing, dict):
+                    audit_review = existing
+                    conflict = not _triage_review_matches(existing, review)
+                    audit_id = _enqueue_triage_review_audit(
+                        conn, recommendation_id, alert_id, audit_review
+                    )
+                    conn.commit()
+                else:
+                    case_file = _triage_case_file(recommendation, alert_id, review)
+                    analyst_review["ai_triage_review"] = persisted_review
+                    analyst_review["case_file"] = case_file
+                    conn.execute(
+                        """
+                        UPDATE recommendations
+                        SET analyst_review_json = ?, updated_at = ?
+                        WHERE recommendation_id = ?
+                        """,
+                        (json.dumps(analyst_review, ensure_ascii=False), now, recommendation_id),
+                    )
+                    audit_id = _enqueue_triage_review_audit(
+                        conn, recommendation_id, alert_id, persisted_review
+                    )
+                    conn.commit()
+                    audit_review = persisted_review
+                    created = True
+            except BaseException:
+                conn.rollback()
+                raise
+        self.flush_pending_triage_review_audits(
+            required_audit_id=audit_id,
+            raise_on_error=True,
+        )
+        if conflict:
+            raise TriageReviewConflict("this recommendation already has a different triage review")
+        return {"review": audit_review, "created": created}
+
+    def record_l2_investigation(
+        self, recommendation_id: str, *, alert_id: str, report: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        """Append an L2 investigation report to the alert's case file under BEGIN IMMEDIATE (G-3, ADR-53). The IAM audit
+        lives in another database: it is written after the commit with a deterministic id; when that write fails,
+        InvestigationAuditPending is raised and repeating the identical request completes the audit (no duplicate)."""
+        now = utc_now_iso()
+        with self._get_connection() as conn:
+            if conn.in_transaction:
+                conn.commit()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT * FROM recommendations WHERE recommendation_id = ?", (recommendation_id,)
+                ).fetchone()
+                if row is None:
+                    conn.rollback()
+                    return None
+                recommendation = self._row_to_dict(row)
+                if recommendation.get("alert_id") != alert_id:
+                    raise InvestigationReportConflict("recommendation does not belong to this alert")
+                analyst_review, stored, created = _append_l2_report(recommendation, alert_id, report, now)
+                if created:
+                    conn.execute(
+                        "UPDATE recommendations SET analyst_review_json = ?, updated_at = ? WHERE recommendation_id = ?",
+                        (json.dumps(analyst_review, ensure_ascii=False), now, recommendation_id),
+                    )
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+        try:
+            _write_l2_report_audit(recommendation_id, alert_id, stored)
+        except Exception as exc:
+            raise InvestigationAuditPending(f"report {stored['report_id']} saved; audit pending "
+                                            f"({type(exc).__name__})") from exc
+        return {"report": stored, "created": created}
+
+    def record_handoff_event(self, recommendation_id: str, *, alert_id: str,
+                             event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """HF-05: idempotent case-file update for a handoff transition (BEGIN IMMEDIATE)."""
+        now = utc_now_iso()
+        with self._get_connection() as conn:
+            if conn.in_transaction:
+                conn.commit()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute("SELECT * FROM recommendations WHERE recommendation_id = ?",
+                                   (recommendation_id,)).fetchone()
+                if row is None:
+                    conn.rollback()
+                    return None
+                recommendation = self._row_to_dict(row)
+                if recommendation.get("alert_id") != alert_id:
+                    raise InvestigationReportConflict("recommendation does not belong to this alert")
+                analyst_review, changed = _apply_handoff_event(recommendation, alert_id, event, now)
+                if changed:
+                    conn.execute("UPDATE recommendations SET analyst_review_json = ?, updated_at = ? "
+                                 "WHERE recommendation_id = ?",
+                                 (json.dumps(analyst_review, ensure_ascii=False), now, recommendation_id))
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+        return {"case_file": analyst_review["case_file"], "changed": changed}
+
+    def flush_pending_triage_review_audits(
+        self,
+        *,
+        limit: int = 100,
+        required_audit_id: Optional[str] = None,
+        raise_on_error: bool = False,
+    ) -> int:
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT audit_id, recommendation_id, alert_id, review_json
+                FROM triage_review_audit_outbox
+                ORDER BY CASE WHEN audit_id = ? THEN 0 ELSE 1 END, created_at, audit_id
+                LIMIT ?
+                """,
+                (required_audit_id, limit),
+            ).fetchall()
+
+        delivered = 0
+        for row in rows:
+            try:
+                review = json.loads(row["review_json"])
+                _write_triage_review_audit(row["recommendation_id"], row["alert_id"], review)
+                with self._get_connection() as conn:
+                    conn.execute(
+                        "DELETE FROM triage_review_audit_outbox WHERE audit_id = ?",
+                        (row["audit_id"],),
+                    )
+                    conn.commit()
+                delivered += 1
+            except Exception:
+                logger.exception(
+                    "Unable to deliver L1 triage audit event %s; retaining it for retry",
+                    row["audit_id"],
+                )
+                if raise_on_error:
+                    raise
+
+        if required_audit_id is not None:
+            with self._get_connection() as conn:
+                pending = conn.execute(
+                    "SELECT 1 FROM triage_review_audit_outbox WHERE audit_id = ?",
+                    (required_audit_id,),
+                ).fetchone()
+            if pending is not None:
+                raise RuntimeError("required L1 triage audit event remains pending")
+        return delivered
+
     def update_status(
         self,
         recommendation_id: str,
@@ -467,13 +914,48 @@ class RecommendationStore:
         review["case_file"] = case_file
 
         with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
-                UPDATE recommendations
-                SET status = ?, analyst_review_json = ?, updated_at = ?
-                WHERE recommendation_id = ?
-            """, (status, json.dumps(review, ensure_ascii=False), now, recommendation_id))
-            conn.commit()
+            if conn.in_transaction:
+                conn.commit()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT analyst_review_json FROM recommendations WHERE recommendation_id = ?",
+                    (recommendation_id,),
+                ).fetchone()
+                persisted_review = json.loads(row[0]) if row and row[0] else {}
+                triage_review = persisted_review.get("ai_triage_review")
+                if isinstance(triage_review, dict):
+                    review["ai_triage_review"] = triage_review
+                persisted_case = persisted_review.get("case_file")
+                if isinstance(persisted_case, dict):
+                    incoming_case = review.get("case_file") if isinstance(review.get("case_file"), dict) else {}
+                    merged_case = dict(persisted_case)
+                    for key, value in incoming_case.items():
+                        if key not in {"case_id", "alert_id", "status", "tasks", "notes", "verdict"}:
+                            merged_case[key] = value
+                    merged_case["status"] = incoming_case.get("status", merged_case.get("status"))
+                    if tasks is not None:
+                        merged_case["tasks"] = tasks
+                    if verdict:
+                        merged_case["verdict"] = verdict
+                    if case_note:
+                        notes = list(persisted_case.get("notes") or [])
+                        notes.append({
+                            "author": reviewed_by or "SOC1 Analyst",
+                            "timestamp": now,
+                            "text": case_note,
+                        })
+                        merged_case["notes"] = notes
+                    review["case_file"] = merged_case
+                conn.execute("""
+                    UPDATE recommendations
+                    SET status = ?, analyst_review_json = ?, updated_at = ?
+                    WHERE recommendation_id = ?
+                """, (status, json.dumps(review, ensure_ascii=False), now, recommendation_id))
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
 
         return self.get_recommendation(recommendation_id)
 
@@ -508,6 +990,15 @@ class RecommendationStore:
                 row = conn.execute("SELECT analyst_review_json FROM recommendations WHERE recommendation_id = ?",
                                    (recommendation_id,)).fetchone()
                 stored = json.loads(row[0]) if row and row[0] else {}
+                stored_triage = stored.get("ai_triage_review")
+                if isinstance(stored_triage, dict):
+                    review["ai_triage_review"] = stored_triage
+                stored_case = stored.get("case_file")
+                if isinstance(stored_case, dict):
+                    persisted_case = dict(stored_case)
+                    if status == "IN_REVIEW" and str(persisted_case.get("status") or "").upper() in {"NEW", "OPEN"}:
+                        persisted_case["status"] = "IN_PROGRESS"
+                    review["case_file"] = persisted_case
                 stored_approval = stored.get("approval") if isinstance(stored.get("approval"), dict) else {}
                 incoming = review.get("approval") if isinstance(review.get("approval"), dict) else {}
                 if stored_approval and incoming and stored_approval.get("approval_id") == incoming.get("approval_id"):

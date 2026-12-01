@@ -412,6 +412,8 @@ def test_pg_decided_handoff_must_name_a_decider(pg_engine, pg_store):
 @requires_pg
 def test_pg_store_roundtrip_and_cascade_from_sessions(pg_engine, pg_store):
     from sqlalchemy import text
+    from soar.agents.store import HandoffError
+
     s = pg_store.open_session(session_id=None, user_id="u-a", username="a", profile="soar_dev", title="t",
                               alert_id=None)
     sid = s["session_id"]
@@ -421,6 +423,10 @@ def test_pg_store_roundtrip_and_cascade_from_sessions(pg_engine, pg_store):
     h = pg_store.create_handoff(kind="change_proposal", from_profile="soar_dev", to_profile="admin", created_by="a",
                                 created_by_user_id="u-a", session_id=sid, message_id=mid, alert_id=None, title="t",
                                 payload={"proposal": "x"})
+    with pytest.raises(HandoffError, match="already sent"):
+        pg_store.create_handoff(kind="change_proposal", from_profile="soar_dev", to_profile="admin", created_by="a",
+                                created_by_user_id="u-a", session_id=sid, message_id=mid, alert_id=None, title="t",
+                                payload={"proposal": "duplicate"})
     got = pg_store.get_session(sid, "u-a")
     assert got["messages"][0]["result"] == {"analysis": {"ghi chú": "ĐÚNG"}, "n": [1, 2]}
     assert pg_store.get_session(sid, "u-other") is None
@@ -556,6 +562,144 @@ def test_pg_every_orm_index_exists_after_migrations(pg_engine):
         missing += [f"{table.name}.{i.name}" for i in table.indexes if i.name not in have]
     assert not [m for m in missing if m.startswith("soar_agent_")], missing
     assert missing == [], missing
+
+
+@requires_pg
+def test_pg_triage_review_and_audit_commit_together(pg_engine, monkeypatch):
+    from sqlalchemy import select
+    from sqlalchemy.orm import sessionmaker
+
+    from soar.iam.audit_logger import IAMAuditLogger
+    from soar.iam.models import IAMAuditLog
+    from soar.persistence import store as pg_store
+    from soar.persistence.models import SoarAuditLog
+
+    factory = sessionmaker(bind=pg_engine, expire_on_commit=False, future=True)
+    monkeypatch.setattr(pg_store, "SessionFactory", factory)
+    store = pg_store.PostgresRecommendationStore()
+    assert store.flush_pending_triage_review_audits() == 0
+    alert_id = f"triage-audit-{uuid.uuid4().hex[:12]}"
+    recommendation_id = f"rec-{alert_id}"
+    rec = {
+        "recommendation_id": recommendation_id,
+        "alert_id": alert_id,
+        "correlation_id": f"corr-{alert_id}",
+        "status": "NEW",
+        "severity": "HIGH",
+        "attack_type": "integration_test",
+        "summary": "Isolated L1 audit transaction test",
+        "source_mode": "synthetic",
+        "source_alert": {"event_id": alert_id, "timestamp": "2026-12-01T08:00:00Z"},
+    }
+    store.save_execution(rec, workflow_events=[], audit_records=[], workflow_status="NEW")
+    review = {
+        "decision": "ACCEPTED",
+        "note": "integration test review",
+        "analyst": {"username": "pg-reviewer"},
+        "original_ai_result": {"message_id": f"msg-{alert_id}"},
+    }
+
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("injected IAM audit failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(IAMAuditLogger, "log", fail_audit)
+        with pytest.raises(RuntimeError, match="injected IAM audit failure"):
+            store.record_triage_review(recommendation_id, alert_id=alert_id, review=review)
+
+    saved = store.get_recommendation(recommendation_id)
+    assert "ai_triage_review" not in saved["analyst_review"]
+    with factory() as session:
+        assert session.scalar(select(SoarAuditLog).where(
+            SoarAuditLog.alert_id == alert_id,
+            SoarAuditLog.action == "record_l1_triage_review",
+        )) is None
+        assert session.scalar(select(IAMAuditLog).where(
+            IAMAuditLog.resource_id == recommendation_id,
+            IAMAuditLog.action == "record_l1_triage_review",
+        )) is None
+
+    created = store.record_triage_review(recommendation_id, alert_id=alert_id, review=review)
+    retried = store.record_triage_review(recommendation_id, alert_id=alert_id, review=review)
+    assert created["created"] is True
+    assert retried["created"] is False
+    with factory() as session:
+        assert session.scalar(select(SoarAuditLog).where(
+            SoarAuditLog.alert_id == alert_id,
+            SoarAuditLog.action == "record_l1_triage_review",
+        )) is not None
+        assert session.query(IAMAuditLog).filter_by(
+            resource_id=recommendation_id,
+            action="record_l1_triage_review",
+        ).count() == 1
+
+
+@requires_pg
+def test_pg_concurrent_triage_reviews_are_first_write_wins(pg_engine, monkeypatch):
+    from sqlalchemy import func, select
+    from sqlalchemy.orm import sessionmaker
+
+    from soar.iam.models import IAMAuditLog
+    from soar.persistence import store as pg_store
+    from soar.persistence.models import SoarAuditLog
+    from soar.recommendation.store import TriageReviewConflict
+
+    monkeypatch.setattr(
+        pg_store,
+        "SessionFactory",
+        sessionmaker(bind=pg_engine, expire_on_commit=False, future=True),
+    )
+    store = pg_store.PostgresRecommendationStore()
+    alert_id = f"triage-race-{uuid.uuid4().hex[:12]}"
+    recommendation_id = f"rec-{alert_id}"
+    store.save_execution({
+        "recommendation_id": recommendation_id,
+        "alert_id": alert_id,
+        "correlation_id": f"corr-{alert_id}",
+        "status": "NEW",
+        "severity": "HIGH",
+        "attack_type": "integration_test",
+        "summary": "Isolated concurrent L1 review test",
+        "source_mode": "synthetic",
+        "source_alert": {"event_id": alert_id, "timestamp": "2026-12-01T08:00:00Z"},
+    }, workflow_events=[], audit_records=[], workflow_status="NEW")
+    reviews = [
+        {"decision": "ACCEPTED", "note": "accept", "analyst": {"username": "reviewer-a"},
+         "original_ai_result": {"message_id": f"msg-a-{alert_id}"}},
+        {"decision": "REJECTED", "note": "reject", "analyst": {"username": "reviewer-b"},
+         "original_ai_result": {"message_id": f"msg-b-{alert_id}"}},
+    ]
+    barrier = threading.Barrier(2)
+    outcomes = []
+    outcome_lock = threading.Lock()
+
+    def save(review):
+        barrier.wait()
+        try:
+            result = store.record_triage_review(recommendation_id, alert_id=alert_id, review=review)
+            outcome = ("created", result["created"])
+        except TriageReviewConflict:
+            outcome = ("conflict", False)
+        with outcome_lock:
+            outcomes.append(outcome)
+
+    threads = [threading.Thread(target=save, args=(review,)) for review in reviews]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert all(not thread.is_alive() for thread in threads)
+    assert sorted(outcomes) == [("conflict", False), ("created", True)]
+
+    with pg_engine.connect() as connection:
+        assert connection.scalar(select(func.count()).select_from(SoarAuditLog).where(
+            SoarAuditLog.alert_id == alert_id,
+            SoarAuditLog.action == "record_l1_triage_review",
+        )) == 1
+        assert connection.scalar(select(func.count()).select_from(IAMAuditLog).where(
+            IAMAuditLog.resource_id == recommendation_id,
+            IAMAuditLog.action == "record_l1_triage_review",
+        )) == 1
 
 
 @requires_pg

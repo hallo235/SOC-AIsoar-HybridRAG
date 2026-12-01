@@ -127,6 +127,11 @@ def test_postgres_concurrent_decisions_first_wins(monkeypatch):
             "source_mode": "synthetic",
             "analyst_review": {"approval": appr, "case_file": {"case_id": f"CASE-{aid}", "status": "OPEN"}}},
             workflow_events=[], audit_records=[], workflow_status="PENDING_APPROVAL")
+        store.update_review(
+            f"rec-{aid}", status="IN_REVIEW",
+            analyst_review={"approval": appr, "case_file": {"case_id": f"CASE-{aid}", "status": "OPEN"}},
+        )
+        assert store.get_recommendation(f"rec-{aid}")["analyst_review"]["case_file"]["status"] == "IN_PROGRESS"
         barrier = threading.Barrier(2)
         outcome = {}
 
@@ -158,5 +163,13 @@ def test_postgres_concurrent_decisions_first_wins(monkeypatch):
         with eng.connect() as c:
             assert c.execute(text("SELECT status FROM soar_approvals WHERE approval_id = :i"),
                              {"i": f"appr-{aid}"}).scalar() == winner
+
+        stale_case_review = store.get_recommendation(f"rec-{aid}")["analyst_review"]
+        store.update_status(f"rec-{aid}", "IN_REVIEW", case_note="persisted PostgreSQL case note")
+        store.update_review(f"rec-{aid}", status="IN_REVIEW", analyst_review=stale_case_review)
+        saved_review = store.get_recommendation(f"rec-{aid}")["analyst_review"]
+        assert [note["text"] for note in saved_review["case_file"]["notes"]] == [
+            "persisted PostgreSQL case note",
+        ]
     finally:
         eng.dispose()

@@ -17,6 +17,8 @@ import pytest
 WEB_DIR = Path(r"soc_dashboard/web").resolve()
 SOC1_HTML = WEB_DIR / "soc1.html"
 STYLES_CSS = WEB_DIR / "styles.css"
+AGENT_JS = WEB_DIR / "soc1-agent.js"
+AGENT_JS = WEB_DIR / "soc1-agent.js"
 
 
 @pytest.fixture(scope="module")
@@ -88,3 +90,21 @@ def test_loading_and_error_states(html_content):
     assert "Loading audit logs..." in html_content
     assert "Loading users..." in html_content
     assert 'console.error("Error loading' in html_content
+
+
+def test_agent_history_keeps_the_persisted_alert_context_and_handoff():
+    source = AGENT_JS.read_text(encoding="utf-8")
+    assert "st.sessionAlertId = s.alert_id || null;" in source
+    assert "if (st.sessionAlertId) context.alert_id = st.sessionAlertId;" in source
+    assert "Cuộc trò chuyện gắn với alert" in source
+    assert "st.sessionAlertId = null;" in source
+    assert "evidence: r.evidence || {}, handoff_draft: r.handoff_draft || null" in source
+    assert "if (hb) hb.onclick = () => sendHandoff(out, hb);" in source
+
+
+def test_agent_history_keeps_the_persisted_alert_context():
+    source = AGENT_JS.read_text(encoding="utf-8")
+    assert "st.sessionAlertId = s.alert_id || null;" in source
+    assert "if (st.sessionAlertId) context.alert_id = st.sessionAlertId;" in source
+    assert "Cuộc trò chuyện gắn với alert" in source
+    assert "st.sessionAlertId = null;" in source
