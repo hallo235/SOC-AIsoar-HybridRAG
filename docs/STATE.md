@@ -7,8 +7,8 @@
 | Item | Value |
 |---|---|
 | Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
-| Last pushed commit | `ad96ee8` pushed; AGENT-01 committed locally, NOT pushed (mission rule: push needs separate approval); patch `soar-patch-45b20da0781d` is the last code-only patch |
-| Uncommitted work | Final gate 2026-12-01: G-1 grounding guard (ADR-52), G-3 L2 continuation/report (ADR-53), PG/EDR/E2E tests — verdict `READY_FOR_ISOLATED_WAZUH_INTEGRATION` (docs/audit/FINAL_GRADUATION_READINESS_REPORT.md); HF-01/03/04 implementation, audit recovery/correlation fixes, security/evaluation fixes and reports in the Windows worktree; HEAD remains `52476f8`; not deployed or committed |
+| Last pushed commit | `3ada072` pushed 2026-12-01 (AGENT-01 + final gate G-1..G-4, HF-05); full release `D:/soar-release/soc-aisoar-3ada07241850.tar.gz` built, all gates passed; NOT yet installed on the VM (VM offline / no SSH path from the dev host) |
+| Uncommitted work | none in code (only untracked `COPILOT_*.md` scratch reports); final gate report `docs/audit/FINAL_GRADUATION_READINESS_REPORT.md`, verdict `READY_FOR_ISOLATED_WAZUH_INTEGRATION` |
 | Staging/production host | patch `b5f6a29a0dec` applied 2026-12-01 (owner; VERIFIED: services active, API READY, dead-letter 0); `soar_db` at `d3f5a7b9c1e2`; AI NOT_CONFIGURED on the VM; EDR live response OFF |
 | Alembic head | `f6b2c8d4e0a1` (ADR-48 agent tables, 2026-12-01; code-only patches refuse this head: the VM needs a full release + `alembic upgrade head`) |
 | Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |

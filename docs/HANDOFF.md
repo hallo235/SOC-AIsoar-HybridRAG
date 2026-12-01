@@ -7,12 +7,12 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 ## 0. Final gate 2026-12-01 (lead) — read first
 - Report: [audit/FINAL_GRADUATION_READINESS_REPORT.md](audit/FINAL_GRADUATION_READINESS_REPORT.md); verdict
   `READY_FOR_ISOLATED_WAZUH_INTEGRATION` (live Wazuh BLOCKED, Gemini live / real AR NOT_TESTED).
-- New uncommitted work at HEAD `52476f8`: G-1 grounding guard (ADR-52, `soar/grounding_guard.py`), G-3 L2 continuation +
+- Committed and pushed as `3ada072` (2026-12-01): G-1 grounding guard (ADR-52, `soar/grounding_guard.py`), G-3 L2 continuation +
   investigation report (ADR-53), TST-01 fixture, QA-03 extra cases, PG/EDR/E2E tests. Nothing committed/pushed/deployed.
 - Round 2 (same day): G-2 (ADR-54), HF-05 (ADR-55), G-4 (ADR-56, live Gemini on synthetic scenarios), browser flow 49 checks PASS, 2 UI fixes, guard precision fix (ADR-52 amendment).
 - Tests: full hermetic `1917 passed, 71 skipped, 0 failed`; PG suites `111 passed` on a fresh ephemeral DB; PG-gated suites on ephemeral PG 18.6 `110 passed`
   (cluster stopped and deleted afterwards).
-- Next action (owner decision): review + commit; then full release with the Agent Alembic head; G-2 / G-4 / HF-05 and a
+- Next action (owner): install full release `3ada072` on the VM following `D:/soar-release/RELEASE_3ada07241850_HUONG_DAN.md` (preflight Alembic `d3f5a7b9c1e2` → head `f6b2c8d4e0a1`; nginx/systemd/requirements/webhook guard unchanged). The dev host had no route: VM offline in the tailnet, SSH timeouts, no SSH key.
   browser run of the new minimal G-3 UI remain open. Local `.env` retired `GEMINI_MODEL` was blanked (default applies).
 
 ## 1. Context
