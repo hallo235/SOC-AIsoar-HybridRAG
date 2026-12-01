@@ -34,6 +34,7 @@ from soar.recommendation.store import (
     TriageReviewConflict,
     _append_l2_report,
     _apply_handoff_event,
+    _merge_escalations,
     _ensure_l2_report_audit,
     _ensure_triage_review_audit,
     _triage_case_file,
@@ -876,6 +877,8 @@ class PostgresRecommendationStore:
             if not row:
                 return None
             persisted_review = _json_value(row.analyst_review_json, {})
+            _merge_escalations(persisted_review, review, status, row.status, reviewed_by, actor_user_id,
+                               decision_note, _timestamp(now))
             triage_review = persisted_review.get("ai_triage_review")
             if isinstance(triage_review, dict):
                 review["ai_triage_review"] = triage_review

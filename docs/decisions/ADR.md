@@ -555,3 +555,21 @@ baseline and, on explicit request, live Gemini; metrics: verdict accuracy, unsaf
 precision/recall, MITRE precision/recall, forbidden MITRE/entities in analyst text, poisoned-document authorisation,
 guard detections, grounded-statement ratio, retrieval hit@5, conflicts, latency, tokens. A model answer counts as Gemini
 only when the analyst reports `llm_succeeded`. Results in `reports/evaluation/g4/` are per run, not a benchmark.
+
+### ADR-57 — L1 requests, L2 decides; escalation reason kept; L2 inbox; one session per browser tab · 2026-12-01 · ACCEPTED
+**Context:** owner review on the VM: L2 did not learn that L1 escalated a case, could not see why, and the L2 screen
+offered "Escalate to L2" / "Request approval"; several accounts could not be used side by side in one browser.
+**Decision:**
+- Escalating needs a reason (≥ 10 chars, HTTP 400 otherwise). Each escalation is appended to
+  `analyst_review.escalations[]` (by, user id, time, note, previous status) under the store's row lock; the overwritable
+  `decision_note` is no longer the only copy.
+- An escalated case belongs to L2: a status change by an account without `approval.approve` is refused (403, checked
+  before WF-01); L1 can still add notes. L2 (or the admin) decides the proposal in the investigation view (approve/reject,
+  Four-Eyes unchanged) and, when the EDR bridge is live (ADR-47), approval sends the Wazuh active response.
+- Agent handoffs publish `handoff-updated` (ids/state only) and keep the L1 note, L1 review decision and the analysis'
+  escalation criteria in `case_file.escalation` across transitions.
+- The console bell shows "Waiting for L2" (escalated cases + OPEN handoffs, with the reason) from server state.
+- TAB-01: the session identity lives in `sessionStorage` (per tab); a tab without its own sign-in goes to
+  `/login?fresh=1`; per-tab sign-out revokes that tab's session and removes the shared cookie only if it is that session.
+**Consequences:** contract change — escalation without a reason and L1 status changes on escalated cases are refused
+(tests updated). Recommendation detail exposes `edr_live_response`. No schema change.

@@ -37,6 +37,22 @@
     if (el) el.classList.toggle('open');
   };
 
+  /* TAB-01: one session per browser tab. A tab without its own sign-in goes to the login form (fresh=1 skips the
+     automatic redirect that a valid shared cookie would trigger), so admin / L1 / L2 can work side by side. */
+  if (!sessionStorage.getItem('soc_token') && !new URLSearchParams(window.location.search).get('token')) {
+    window.location.replace('/login?fresh=1&next=' + encodeURIComponent(window.location.pathname + window.location.hash));
+    return;
+  }
+  window.socTabLogout = async function(ev) {
+    if (ev) ev.preventDefault();
+    try {
+      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Authorization': 'Bearer ' + (sessionStorage.getItem('soc_token') || '') } });
+    } catch (_) {}
+    ['soc_token', 'soc_user', 'soc_roles', 'soc_permissions', 'soc_active_workspace'].forEach(k => sessionStorage.removeItem(k));
+    window.location.href = '/login?fresh=1';
+  };
+
   /* AUTHENTICATION HELPERS */
   function getToken() {
     const params = new URLSearchParams(window.location.search);
@@ -50,9 +66,9 @@
         '&next=' + encodeURIComponent(cleanNext));
       return null;
     }
-    const match = document.cookie.match(new RegExp('(^| )soc_session_token=([^;]+)'));
-    if (match) return match[2];
-    return localStorage.getItem('soc_token') || '';
+    // TAB-01: the identity of THIS tab (sessionStorage). Never fall back to the shared cookie: another tab may have
+    // signed in as a different account since, and this tab would silently act with that identity.
+    return sessionStorage.getItem('soc_token') || '';
   }
 
   async function apiFetch(path, opts = {}) {
@@ -64,7 +80,8 @@
     opts.credentials = 'same-origin';
     const res = await fetch(path, opts);
     if (res.status === 401) {
-      window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+      sessionStorage.removeItem('soc_token');
+      window.location.href = `/login?fresh=1&next=${encodeURIComponent(window.location.pathname)}`;
       return null;
     }
     return res;
@@ -302,10 +319,10 @@
       if (res && res.ok) {
         const data = await res.json();
         if (data.user) {
-          localStorage.setItem('soc_user', JSON.stringify(data.user));
+          sessionStorage.setItem('soc_user', JSON.stringify(data.user));
           const roles = (data.user.roles || []).map(r => typeof r === 'string' ? r : (r.name || ''));
-          localStorage.setItem('soc_roles', JSON.stringify(roles));
-          localStorage.setItem('soc_permissions', JSON.stringify(data.permissions || []));
+          sessionStorage.setItem('soc_roles', JSON.stringify(roles));
+          sessionStorage.setItem('soc_permissions', JSON.stringify(data.permissions || []));
           initUserBadge();
           resolvedRoles = roles;
         }
@@ -322,7 +339,7 @@
     }
     activeWs = appState.allowedWorkspaces[0];
     renderWorkspaceSelect();
-    const perms = (() => { try { return JSON.parse(localStorage.getItem('soc_permissions') || '[]'); } catch (_) { return []; } })();
+    const perms = (() => { try { return JSON.parse(sessionStorage.getItem('soc_permissions') || '[]'); } catch (_) { return []; } })();
     const simBtn = $('btn-toggle-sim'); if (simBtn) simBtn.hidden = !perms.includes('telemetry.replay');  // POST /alerts/simulate
 
     try {
@@ -723,7 +740,7 @@
     const recs = appState.recommendations || [];
     const m = appState.metrics || {}; const sc = m.status_counts || {};
     const li = (html, cls = '', style = '') => `<li class="${cls}" style="${style}">${html}</li>`;
-    const me = (JSON.parse(localStorage.getItem('soc_user') || '{}') || {});
+    const me = (JSON.parse(sessionStorage.getItem('soc_user') || '{}') || {});
     const hr = new Date().getHours();
     if ($('l1-greeting')) $('l1-greeting').textContent = `${hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'}${me.display_name || me.username ? ', ' + (me.display_name || me.username) : ''}`;
     const err = $('l1-error'); if (err) { err.classList.toggle('on', !!appState.loadError); if (appState.loadError && $('l1-error-text')) $('l1-error-text').textContent = appState.loadError; }
@@ -841,8 +858,8 @@
 
   /* USER BADGE */
   function initUserBadge() {
-    const user = JSON.parse(localStorage.getItem('soc_user') || '{}');
-    const roles = JSON.parse(localStorage.getItem('soc_roles') || '[]');
+    const user = JSON.parse(sessionStorage.getItem('soc_user') || '{}');
+    const roles = JSON.parse(sessionStorage.getItem('soc_roles') || '[]');
     const badge = $('user-profile-badge');
     if (badge && user.username) {
       badge.innerHTML = `
@@ -851,7 +868,7 @@
           <strong>${esc(user.display_name || user.username)}</strong>
           <small style="color:var(--blue-accent);">[${roles.join(', ') || 'Analyst'}]</small>
         </span>
-        <a href="/logout" class="btn-top" style="color:var(--sev-critical);text-decoration:none;" title="Sign out">
+        <a href="/login?fresh=1" onclick="socTabLogout(event)" class="btn-top" style="color:var(--sev-critical);text-decoration:none;" title="Sign out">
           <svg class="soc-icon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
         </a>
       `;
@@ -860,7 +877,7 @@
 
   /* FETCH DATA */
   async function loadAllData() {
-    const roles = JSON.parse(localStorage.getItem('soc_roles') || '[]');
+    const roles = JSON.parse(sessionStorage.getItem('soc_roles') || '[]');
     const isDev = roles.includes('SOAR_DEVELOPER') || appState.activeWorkspace === 'developer';
     const isAdmin = roles.includes('SOAR_ADMINISTRATOR') || appState.activeWorkspace === 'admin';
     const isBreakGlass = roles.includes('BREAK_GLASS_SUPERUSER') || appState.activeWorkspace === 'break_glass';
@@ -902,6 +919,7 @@
       renderInvestigationWorkspace();
       renderCasesView();
       renderMyDashboard();
+      refreshL2Inbox();
     } catch(err) {
       console.error("Error loading recommendations:", err);
       appState.loadError = 'Alert data could not be loaded (network error).'; appState.loaded = true;
@@ -1000,6 +1018,57 @@
     FAILED: ['Chặn thất bại', 'Block failed'], UNBLOCKED: ['Đã tự gỡ khi hết thời hạn (rule 652)', 'Removed at timeout (rule 652)'],
     NOT_EXECUTED: ['Không thực thi', 'Not executed'], DRY_RUN_NOT_EXECUTED: ['Chạy thử, không gửi', 'Dry run, nothing sent'],
     TIMED_OUT: ['Hết thời gian chờ, chưa rõ kết quả', 'Timed out, outcome unknown'] };
+  /* L2-ACT (ADR-57): one workflow — L1 sends the request (escalate with a reason, the containment proposal goes with
+     it), L2 decides and, when the EDR bridge is live, approving sends the Wazuh active response. The server enforces
+     it (escalated cases: only approval.approve may change status; Four-Eyes on every decision); this mirrors it. */
+  function analystActionsHtml(rec, curStatus) {
+    const vi = isVi(), id = rec.recommendation_id;
+    const apr = ((rec.analyst_review || {}).approval || {}).approval_id ? rec.analyst_review.approval : (rec.approval || {});  // the persisted approval carries the current requester
+    const pending = String(apr.status || '').toUpperCase() === 'PENDING';
+    const me = (JSON.parse(sessionStorage.getItem('soc_user') || '{}') || {}).username || '';
+    const escalated = curStatus === 'ESCALATED';
+    const closed = curStatus === 'RESOLVED' || curStatus === 'DISMISSED';
+    const note = `<button class="btn btn-sm" onclick="(document.getElementById('inv-new-note')||{}).focus && document.getElementById('inv-new-note').focus()">${vi ? 'Thêm ghi chú' : 'Add note'}</button>`;
+    const proposal = apr.action ? `${esc(apr.action)} → <code>${esc(apr.target || '—')}</code>` : (vi ? 'không có đề xuất ngăn chặn' : 'no containment proposal');
+    if (appState.activeWorkspace === 'soc_l2') {
+      const self = pending && me && apr.requested_by === me;
+      const live = rec.edr_live_response === true;
+      const decide = pending
+        ? (self
+          ? `<button class="btn btn-sm" disabled title="Four-Eyes">${vi ? 'Duyệt ứng phó' : 'Approve response'}</button><button class="btn btn-sm" disabled title="Four-Eyes">${vi ? 'Từ chối' : 'Reject'}</button>`
+          : `<button class="btn btn-primary btn-sm" onclick="decideFromInvestigation(${jsArg(id)}, 'APPROVED')">${vi ? 'Duyệt ứng phó' : 'Approve response'}</button><button class="btn btn-sm wf-dismiss" onclick="decideFromInvestigation(${jsArg(id)}, 'REJECTED')">${vi ? 'Từ chối' : 'Reject'}</button>`)
+        : '';
+      const take = escalated && !pending ? `<button class="btn btn-sm" onclick="changeRecStatus(${jsArg(id)}, 'IN_REVIEW')">${vi ? 'Nhận xử lý (L2)' : 'Take case (L2)'}</button>` : '';
+      return `<div class="action-bar" data-no-i18n>${decide}${take}${note}</div>
+        <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(apr.status || '—')}</b> · ${proposal}${apr.requested_by ? ` · ${vi ? 'yêu cầu bởi' : 'requested by'} <b>${esc(apr.requested_by)}</b>` : ''}.
+        ${self ? (vi ? 'Bạn là người yêu cầu: người khác phải quyết định (Four-Eyes).' : 'You requested it: another person must decide (Four-Eyes).') : ''}
+        ${pending ? (live ? `<b>${vi ? 'EDR thực thi thật:' : 'EDR live:'}</b> ${vi ? 'duyệt sẽ gửi lệnh Wazuh active response tới agent (qua cổng kiểm soát).' : 'approving sends the Wazuh active response to the agent (governed gateway).'}`
+          : `${vi ? 'EDR đang TẮT: duyệt chỉ ghi quyết định (executed: false).' : 'EDR is OFF: approving records the decision only (executed: false).'}`) : ''}</div>`;
+    }
+    // SOC L1 (and any other workspace): send the request, never decide
+    const esc2 = escalated
+      ? `<span class="action-note" data-no-i18n>${vi ? 'Đã chuyển L2 — chờ L2 quyết định. Có thể thêm ghi chú bổ sung.' : 'Escalated — waiting for the L2 decision. You can still add notes.'}</span>`
+      : closed ? '' : `<button class="btn btn-primary btn-sm" onclick="escalateRec(${jsArg(id)}, ${pending ? 'true' : 'false'})">${vi ? 'Chuyển L2' : 'Escalate to L2'}</button>`;
+    const ack = !escalated && !closed ? `<button class="btn btn-sm" ${curStatus === 'ACKNOWLEDGED' ? 'disabled' : ''} onclick="changeRecStatus(${jsArg(id)}, 'ACKNOWLEDGED')">${vi ? 'Nhận xử lý' : 'Acknowledge'}</button>` : '';
+    return `<div class="action-bar" data-no-i18n>${ack}${note}${esc2}</div>
+      <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(apr.status || '—')}</b> · ${proposal}. ${pending && !escalated
+        ? (vi ? 'Chuyển L2 sẽ gửi đề xuất này cho L2 quyết định (bạn là người yêu cầu, không tự duyệt được).' : 'Escalating sends this proposal to L2 for a decision (you become the requester and cannot approve it).')
+        : (vi ? 'L2 là người quyết định và thao tác ứng phó.' : 'L2 decides and operates the response.')} <span class="adv-line">Advisory Response Containment Proposal — executed: false</span></div>`;
+  }
+  window.decideFromInvestigation = async function(recId, decision) {
+    let rec = (appState.recommendations || []).find(r => r.recommendation_id === recId) || {};
+    try {  // the requester shown in the dialog must be the current one (the escalating L1), not a stale copy
+      const res = await apiFetch(`/api/v1/recommendations/${encodeURIComponent(recId)}`);
+      if (res && res.ok) rec = await res.json();
+    } catch (_) {}
+    const apr = ((rec.analyst_review || {}).approval || {}).approval_id ? rec.analyst_review.approval : (rec.approval || {});  // the persisted approval carries the current requester
+    if (!apr.approval_id) { alert('No approval proposal for this case.'); return; }
+    appState.approvals = (appState.approvals || []).filter(a => a.approval_id !== apr.approval_id);
+    appState.approvals.push(apr);
+    await window.triggerApprovalDecision(apr.approval_id, decision);
+    if (appState.selectedRecId === recId && typeof window.selectAndInvestigate === 'function') window.selectAndInvestigate(recId);
+  };
+
   function edrExecHtml(rec) {
     const ex = ((rec && rec.analyst_review) || {}).response_execution;
     if (!ex || typeof ex !== 'object') return '';
@@ -1028,7 +1097,9 @@
     const vi = isVi(), id = rec.recommendation_id;
     const st = curStatus === 'NEW' && effStatus(rec) === 'BACKLOG' ? 'BACKLOG' : curStatus;
     const label = (WF_STATUS[st] || [st, st])[vi ? 0 : 1];
-    const btns = (WF_NEXT[st] || []).map(a => {
+    const l2 = appState.activeWorkspace === 'soc_l2';
+    const nexts = st === 'ESCALATED' && !l2 ? [] : (WF_NEXT[st] || []);  // L2-ACT: an escalated case is L2's
+    const btns = nexts.map(a => {
       const target = a === 'REOPEN' ? 'IN_REVIEW' : a;
       const cls = a === 'RESOLVED' ? 'btn btn-primary btn-sm' : (a === 'DISMISSED' ? 'btn btn-sm wf-dismiss' : 'btn btn-sm');
       return `<button class="${cls}" ${locked ? `disabled title="${esc(lockTitle)}"` : ''} onclick="changeRecStatus(${jsArg(id)}, ${jsArg(target)})">${esc(WF_ACTION[a][vi ? 0 : 1])}</button>`;
@@ -1036,7 +1107,9 @@
     return `<div class="wf-bar" data-no-i18n><span class="wf-label">${vi ? 'Trạng thái' : 'Status'}:</span>`
       + `<span class="chip wf-cur" data-st="${esc(st)}">${esc(label)}</span>`
       + (btns ? `<span class="wf-sep">${vi ? 'Bước tiếp theo' : 'Next step'}:</span>${btns}` : '')
-      + (locked ? `<span class="action-note wf-lock">${vi ? 'Đang chờ L2 quyết định (Four-Eyes) — quyết định ở màn Duyệt phản ứng trước.' : esc(lockTitle)}</span>` : '')
+      + (locked ? `<span class="action-note wf-lock">${l2 ? (vi ? 'Quyết định đề xuất ứng phó trước (khung "Thao tác" bên phải, Four-Eyes).' : 'Decide the response proposal first (Actions panel, Four-Eyes).')
+        : (vi ? 'Đã chuyển L2 — đang chờ L2 quyết định (Four-Eyes).' : 'Escalated — waiting for the L2 decision (Four-Eyes).')}</span>`
+        : (st === 'ESCALATED' && !l2 ? `<span class="action-note wf-lock">${vi ? 'Đã chuyển L2 — L2 xử lý tiếp.' : 'Escalated — L2 takes it from here.'}</span>` : ''))
       + '</div>';
   }
   function effStatus(r) {
@@ -1217,6 +1290,9 @@
       const full = await res.json();
       // Giữ các trường đã được server làm phẳng trong bản summary; bổ sung trường chi tiết còn thiếu.
       for (const [k, v] of Object.entries(full)) { if (!(k in rec)) rec[k] = v; }
+      // ESC-REASON / L2-ACT: workflow fields change while the console is open (escalation reason, approval requester,
+      // EDR mode) — always take them from the fresh detail, never from the summary loaded earlier.
+      ['analyst_review', 'approval', 'status', 'edr_live_response', 'case_file'].forEach(k => { if (k in full) rec[k] = full[k]; });
       rec.detail_loaded = true;
       return true;
     } catch (e) {
@@ -1272,11 +1348,11 @@
 
     // Render Status Pills at top. WF-01: the backend refuses status changes on an escalated case whose approval is
     // still PENDING (409) — mirror it here so the analyst sees why instead of a failed click.
-    const apr = rec.approval || (rec.analyst_review || {}).approval || {};
+    const apr = ((rec.analyst_review || {}).approval || {}).approval_id ? rec.analyst_review.approval : (rec.approval || {});  // the persisted approval carries the current requester
     const awaitingDecision = curStatus === 'ESCALATED' && String(apr.status || '').toUpperCase() === 'PENDING'
       && apr.requested_by && apr.requested_by !== 'system:orchestrator';
     const lockTitle = 'Escalated case awaiting the L2 approval decision (Four-Eyes). Decide it in Response Approvals first.';
-    $('inv-status-pills').innerHTML = wfBarHtml(rec, curStatus, awaitingDecision, lockTitle);
+    $('inv-status-pills').innerHTML = wfBarHtml(rec, curStatus, awaitingDecision, lockTitle) + escalationReasonHtml(rec);
 
     // Observables list
     let obsHtml = observables.map(o => `
@@ -1481,15 +1557,7 @@
 
         <section class="detail-card-section" aria-label="Analyst actions">
           <div class="detail-section-title"><span>Analyst actions</span></div>
-          <div class="action-bar">
-            <button class="btn btn-sm" ${curStatus === 'ACKNOWLEDGED' ? 'disabled' : ''} onclick="changeRecStatus(${jsArg(rec.recommendation_id)}, 'ACKNOWLEDGED')">Acknowledge</button>
-            <button class="btn btn-sm" onclick="(document.getElementById('inv-new-note')||{}).focus && document.getElementById('inv-new-note').focus()">Add note</button>
-            <button class="btn btn-sm" onclick="escalateRec(${jsArg(rec.recommendation_id)}, false)">Escalate</button>
-            ${(rec.approval && String(rec.approval.status || '').toUpperCase() === 'PENDING')
-              ? `<button class="btn btn-primary btn-sm" onclick="escalateRec(${jsArg(rec.recommendation_id)}, true)">Request approval</button>`
-              : `<button class="btn btn-sm" disabled title="No containment proposal exists for this alert; proposals are created by the orchestrator when approval is required.">Request approval</button>`}
-          </div>
-          <div class="action-note">Approval: <b>${esc(rec.approval ? (rec.approval.status || '—') : 'no proposal')}</b>${rec.approval && rec.approval.action ? ` · ${esc(rec.approval.action)} → <code>${esc(rec.approval.target || '—')}</code>` : ''}. Decisions are made by L2 in Response Approvals (Four-Eyes). Advisory Response Containment Proposal — executed: false.</div>
+          ${analystActionsHtml(rec, curStatus)}
           ${edrExecHtml(rec)}
         </section>
 
@@ -1796,7 +1864,7 @@
     const dlg = $('decision-dialog');
     if (!dlg || typeof dlg.showModal !== 'function') return Promise.resolve(null);
     const a = (appState.approvals || []).find(x => x.approval_id === apprId) || {};
-    const me = (JSON.parse(localStorage.getItem('soc_user') || '{}') || {}).username || 'you';
+    const me = (JSON.parse(sessionStorage.getItem('soc_user') || '{}') || {}).username || 'you';
     $('dd-title').textContent = decision === 'APPROVED' ? 'Approve proposal' : 'Reject proposal';
     $('dd-facts').innerHTML = [['Proposal', apprId], ['Action', a.action || '–'], ['Target', a.target || '–'], ['Risk', a.risk_score != null ? `${a.risk_score}/100` : '–'], ['Requested by', a.requested_by || '–'], ['Decided by', me]]
       .map(([k, v]) => `<dt>${esc(k)}</dt><dd class="mono" style="margin:0">${esc(v)}</dd>`).join('');
@@ -1816,7 +1884,7 @@
   function askEscalationReason(rec, requestApproval) {
     const dlg = $('decision-dialog');
     if (!dlg || typeof dlg.showModal !== 'function') return Promise.resolve(null);
-    const me = (JSON.parse(localStorage.getItem('soc_user') || '{}') || {}).username || 'you';
+    const me = (JSON.parse(sessionStorage.getItem('soc_user') || '{}') || {}).username || 'you';
     const ap = rec.approval || {};
     $('dd-title').textContent = requestApproval ? 'Request L2 approval' : 'Escalate to L2';
     $('dd-facts').innerHTML = [['Alert', rec.recommendation_id], ['Attacker → target', `${rec.source_ip || '–'} → ${rec.host || '–'}`], ['Proposal', requestApproval ? `${ap.action || '–'} → ${ap.target || '–'}` : '—'], ['Requested by', me]]
@@ -1824,12 +1892,12 @@
     $('dd-foureyes').innerHTML = `Status becomes <b>ESCALATED</b>. You become the requester of a pending proposal, so Four-Eyes prevents you from approving it yourself. <span class="adv-line">ADVISORY ONLY — executed: false</span>`;
     const btn = $('dd-submit'); btn.className = 'primary'; btn.textContent = requestApproval ? 'Request approval' : 'Escalate';
     const ta = $('dd-reason'); ta.value = ''; btn.disabled = true;
-    ta.oninput = () => { btn.disabled = ta.value.trim().length < 5; };
+    ta.oninput = () => { btn.disabled = ta.value.trim().length < 10; };  // L2-ACT: L2 must know why
     return new Promise(resolve => {
       const done = (v) => { dlg.close(); resolve(v); };
       $('dd-cancel').onclick = () => done(null);
       dlg.onclose = () => resolve(null);
-      $('decision-form').onsubmit = (e) => { e.preventDefault(); const v = ta.value.trim(); if (v.length >= 5) done(v); };
+      $('decision-form').onsubmit = (e) => { e.preventDefault(); const v = ta.value.trim(); if (v.length >= 10) done(v); };
       dlg.showModal(); ta.focus();
     });
   }
@@ -1908,7 +1976,7 @@
         tbody.innerHTML = '<tr><td colspan="10" class="q-empty"><strong>No containment proposals</strong>Proposals appear here when an alert requires a Four-Eyes decision.</td></tr>';
         return;
       }
-      const currentUser = JSON.parse(localStorage.getItem('soc_user') || '{}');
+      const currentUser = JSON.parse(sessionStorage.getItem('soc_user') || '{}');
       tbody.innerHTML = list.map(a => {
         const isSelf = currentUser.username && (a.requested_by === currentUser.username);
         const approveBtn = isSelf
@@ -2377,8 +2445,8 @@
   };
   const PRIMARY_ROLES = ['SOC_ANALYST_L1', 'SENIOR_SOC_ANALYST', 'SUPER_ADMIN'];
   const iamState = { users: [], roles: [], editing: null };
-  const myPerms = () => { try { return JSON.parse(localStorage.getItem('soc_permissions') || '[]'); } catch (_) { return []; } };
-  const myUserId = () => { try { return (JSON.parse(localStorage.getItem('soc_user') || '{}') || {}).id; } catch (_) { return null; } };
+  const myPerms = () => { try { return JSON.parse(sessionStorage.getItem('soc_permissions') || '[]'); } catch (_) { return []; } };
+  const myUserId = () => { try { return (JSON.parse(sessionStorage.getItem('soc_user') || '{}') || {}).id; } catch (_) { return null; } };
   const roleLabel = (r) => ROLE_LABELS[r] ? `${ROLE_LABELS[r]}` : r;
 
   function iamFlash(msg, ok) {
@@ -2625,24 +2693,133 @@
   }
   function applyRecUpdate(ev) {
     const rec = ev.recommendation_id && (appState.recommendations || []).find(r => r.recommendation_id === ev.recommendation_id);
-    if (rec && ev.status) { rec.status = String(ev.status).toUpperCase(); renderAllAlertViews(); }
+    if (rec && ev.status) {
+      rec.status = String(ev.status).toUpperCase();
+      rec.detail_loaded = false;  // ESC-REASON: reason / requester changed server-side — refetch before showing
+      if (appState.selectedRecId === rec.recommendation_id && appState.currentView === 'alert-investigation') {
+        ensureRecDetail(rec.recommendation_id).then(() => renderInvestigationWorkspace());
+      }
+      renderAllAlertViews();
+    }
+    if (appState.activeWorkspace === 'soc_l2') refreshL2Inbox();  // L2-INBOX: escalations appear without a reload
     scheduleWsReload('meta');  // counters (NEW / IN_REVIEW / pending approvals) changed server-side
   }
+  /* ESC-REASON (ADR-57): why L1 sent this case to L2. Two sources, both persisted server-side:
+     analyst_review.escalations[] (the "Escalate to L2" button: who, when, note — append-only, never overwritten) and
+     case_file.escalation (agent handoff, HF-05: L1 note, L1 review decision, the analysis' escalation criteria). */
+  function escalationInfo(rec) {
+    const rv = rec.analyst_review || {};
+    const escs = Array.isArray(rv.escalations) ? rv.escalations : [];
+    const last = escs.length ? escs[escs.length - 1] : null;
+    const cf = rv.case_file || rec.case_file || {};
+    const ho = cf.escalation && cf.escalation.handoff_id ? cf.escalation : null;
+    // records escalated before ESC-REASON only have the (overwritable) decision note
+    const legacy = !last && String(rec.status || '').toUpperCase() === 'ESCALATED' && rv.decision_note
+      ? { by: rv.reviewed_by, at: rv.reviewed_at, note: rv.decision_note, legacy: true } : null;
+    return { last: last || legacy, count: escs.length, handoff: ho };
+  }
+  function escalationReasonText(rec) {
+    const i = escalationInfo(rec);
+    const parts = [];
+    if (i.last && i.last.note) parts.push(i.last.note);
+    if (i.handoff) {
+      if (i.handoff.l1_note) parts.push(i.handoff.l1_note);
+      (i.handoff.reasons || []).slice(0, 2).forEach(r => parts.push(r));
+    }
+    return parts.join(' · ');
+  }
+  function escalationReasonHtml(rec) {
+    const i = escalationInfo(rec);
+    if (!i.last && !i.handoff) return '';
+    const vi = isVi();
+    const rows = [];
+    if (i.last) {
+      rows.push(`<div class="esc-row"><span class="esc-k">${vi ? 'Chuyển bởi' : 'Escalated by'}</span>
+        <b>${esc(i.last.by || '—')}</b> · ${esc(i.last.at ? fmtTs(i.last.at) : '—')}${i.count > 1 ? ` · ${vi ? 'lần' : 'time'} ${i.count}` : ''}</div>
+        <div class="esc-row"><span class="esc-k">${vi ? 'Lý do' : 'Reason'}</span>${i.last.note ? esc(i.last.note)
+          : `<i>${vi ? 'L1 không ghi lý do' : 'no reason recorded by L1'}</i>`}${i.last.legacy ? ` <span class="action-note">(${vi ? 'ghi chú cũ, có thể đã bị ghi đè' : 'legacy note, may have been overwritten'})</span>` : ''}</div>`);
+    }
+    if (i.handoff) {
+      const h = i.handoff;
+      rows.push(`<div class="esc-row"><span class="esc-k">${vi ? 'Bàn giao' : 'Handoff'}</span>${esc(h.from || '—')} → L2 ·
+        <span class="chip chip-wf plain">${esc(h.state || '')}</span>${h.l1_decision ? ` · ${vi ? 'review L1' : 'L1 review'}: ${esc(h.l1_decision)}` : ''}</div>`);
+      if (h.l1_note || h.l1_review_note) rows.push(`<div class="esc-row"><span class="esc-k">${vi ? 'Ghi chú L1' : 'L1 note'}</span>${esc(h.l1_note || h.l1_review_note)}</div>`);
+      if ((h.reasons || []).length) rows.push(`<div class="esc-row"><span class="esc-k">${vi ? 'Tiêu chí' : 'Criteria'}</span>${(h.reasons || []).map(esc).join('; ')}</div>`);
+    }
+    return `<div class="esc-reason" data-esc-reason><div class="esc-title">${vi ? 'Lý do chuyển L2' : 'Why this was escalated to L2'}</div>${rows.join('')}</div>`;
+  }
+
+  /* L2-INBOX: work waiting for SOC L2 is server state, not a realtime blip — escalated cases and OPEN agent handoffs to
+     L2 are listed in the bell on every load (refresh / re-login safe) while the L2 workspace is active. */
+  appState.l2Inbox = { escalated: [], handoffs: [] };
+  async function refreshL2Inbox() {
+    if (appState.activeWorkspace !== 'soc_l2') { appState.l2Inbox = { escalated: [], handoffs: [] }; renderNotifs(); return; }
+    let escalated = (appState.recommendations || []).filter(r => String(r.status || '').toUpperCase() === 'ESCALATED');
+    try {
+      const r = await apiFetch('/api/v1/recommendations?view=summary&status=ESCALATED&limit=100');
+      if (r && r.ok) { const d = await r.json(); escalated = d.recommendations || escalated; }
+    } catch (_) {}
+    // the summary list carries no reason: read it from the detail of the newest few (cached per update time)
+    appState.escReasonCache = appState.escReasonCache || {};
+    await Promise.all(escalated.slice(0, 10).map(async r => {
+      const key = r.recommendation_id + '|' + (r.updated_at || '');
+      if (!appState.escReasonCache[key]) {
+        try {
+          const res = await apiFetch(`/api/v1/recommendations/${encodeURIComponent(r.recommendation_id)}`);
+          if (res && res.ok) { const d = await res.json(); appState.escReasonCache[key] = { analyst_review: d.analyst_review || {}, status: d.status }; }
+        } catch (_) {}
+      }
+      const c = appState.escReasonCache[key];
+      if (c) { r.analyst_review = c.analyst_review; }
+    }));
+    let handoffs = [];
+    try {
+      const r = await apiFetch('/api/v1/agent/handoffs?status=OPEN');
+      if (r && r.ok) { const d = await r.json(); handoffs = (d.inbox || []).filter(h => h.status === 'OPEN' && h.to_profile === 'soc_l2'); }
+    } catch (_) {}
+    appState.l2Inbox = { escalated, handoffs };
+    renderNotifs();
+  }
+  window.refreshL2Inbox = refreshL2Inbox;
+  window.openHandoffNotif = function(alertId) {
+    closeNotifPanel();
+    const rec = (appState.recommendations || []).find(r => r.alert_id === alertId);
+    if (rec) window.selectAndInvestigate(rec.recommendation_id);
+    const panel = document.getElementById('agent-panel');
+    if (panel && panel.hidden) { const t = document.getElementById('agent-toggle'); if (t) t.click(); }
+    setTimeout(() => { const b = document.querySelector('#agent-panel .agent-tabs button[data-tab="handoffs"]'); if (b) b.click(); }, 300);
+  };
+  setInterval(() => { if (appState.activeWorkspace === 'soc_l2' && !document.hidden) refreshL2Inbox(); }, 60000);
+
   /* NOTIF-01: the bell lists alerts that arrived through the realtime stream since the console was opened (newest first,
      at most 20). The badge counts the ones not seen yet; opening the list marks them seen. Nothing is stored server-side. */
   function renderNotifs() {
     const list = appState.notifs || [];
+    const l2 = appState.l2Inbox || { escalated: [], handoffs: [] };
+    const l2n = l2.escalated.length + l2.handoffs.length;
     const unread = list.filter(n => !n.seen).length;
-    if ($('notif-count')) $('notif-count').textContent = unread > 99 ? '99+' : String(unread);
+    const badge = unread + l2n;
+    if ($('notif-count')) $('notif-count').textContent = badge > 99 ? '99+' : String(badge);
     const pill = $('notif-pill');
-    if (pill) pill.classList.toggle('has-unread', unread > 0);
+    if (pill) pill.classList.toggle('has-unread', badge > 0);
     const box = $('notif-list'); if (!box) return;
-    box.innerHTML = list.length ? list.map(n => `
+    const vi = isVi();
+    const l2html = l2n ? `<div class="notif-sub">${vi ? 'Chờ L2 xử lý' : 'Waiting for L2'} (${l2n})</div>`
+      + l2.escalated.map(r => `<button type="button" class="notif-item unread" onclick="openNotif(${jsArg(r.recommendation_id)})">
+          <span class="notif-row">${sevChip(r.severity)}<strong>${esc(shortAttack(r.attack_type || r.summary))}</strong><span class="chip chip-approval">${vi ? 'Đã chuyển L2' : 'Escalated'}</span></span>
+          <span class="notif-meta">${esc((escalationInfo(r).last || {}).by || '—')}: ${esc(escalationReasonText(r) || (vi ? 'không ghi lý do' : 'no reason given'))}</span>
+        </button>`).join('')
+      + l2.handoffs.map(h => `<button type="button" class="notif-item unread" onclick="openHandoffNotif(${jsArg(h.alert_id || '')})">
+          <span class="notif-row"><strong>${esc(h.title || 'Handoff')}</strong><span class="chip chip-approval">${vi ? 'Bàn giao' : 'Handoff'}</span></span>
+          <span class="notif-meta">${esc(h.created_by || '—')}: ${esc([((h.payload || {}).sender_note || ''), ...(((h.payload || {}).escalation_reason) || []).slice(0, 2)].filter(Boolean).join(' · ') || (vi ? 'không ghi lý do' : 'no reason given'))}</span>
+        </button>`).join('')
+      + `<div class="notif-sub">${vi ? 'Alert mới (realtime)' : 'New alerts (realtime)'}</div>` : '';
+    box.innerHTML = l2html + (list.length ? list.map(n => `
       <button type="button" class="notif-item ${n.seen ? '' : 'unread'}" onclick="openNotif(${jsArg(n.id)})">
         <span class="notif-row">${sevChip(n.severity)}<strong>${esc(shortAttack(n.attack))}</strong>${srcChip(n.rec)}</span>
         <span class="notif-meta">${esc(n.src || '—')} → ${esc(n.target || '—')} · ${esc(relTime(n.ts))}</span>
       </button>`).join('')
-      : '<div class="notif-empty">No new alert since this console was opened. New alerts appear here in realtime.</div>';
+      : '<div class="notif-empty">No new alert since this console was opened. New alerts appear here in realtime.</div>');
   }
   function pushNotifs(recs) {
     appState.notifs = appState.notifs || [];
@@ -2768,6 +2945,8 @@
           applyRecUpdate(ev);
         } else if (ev.type === 'approval-decided') {
           scheduleWsReload('meta');
+        } else if (ev.type === 'handoff-updated') {
+          refreshL2Inbox();
         }
       } catch(e) {}
     });

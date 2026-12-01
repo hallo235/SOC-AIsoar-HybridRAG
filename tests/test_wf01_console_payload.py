@@ -6,7 +6,7 @@ from test_wf01_workflow_guard import _auth, _pending_case, client  # noqa: F401 
 def test_list_payload_exposes_pending_human_requester(client):  # noqa: F811
     _, rec_id = _pending_case()
     l1 = _auth(client, "soc_l1")
-    assert client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l1, json={"status": "ESCALATED"}).status_code == 200
+    assert client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l1, json={"status": "ESCALATED", "decision_note": "Escalation reason for L2 (ADR-57)"}).status_code == 200
     for view in ("", "?view=summary"):
         items = client.get(f"/api/v1/recommendations{view}", headers=l1).json().get("recommendations", [])
         rec = next(r for r in items if r["recommendation_id"] == rec_id)

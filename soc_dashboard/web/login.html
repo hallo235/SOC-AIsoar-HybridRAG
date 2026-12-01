@@ -385,10 +385,11 @@
           // Authoritative identity storage for frontend rendering
           const token = data.token;
           try {
-            localStorage.setItem('soc_token', token);
-            localStorage.setItem('soc_user', JSON.stringify(data.user || {}));
-            localStorage.setItem('soc_roles', JSON.stringify(data.roles || []));
-            localStorage.setItem('soc_permissions', JSON.stringify(data.permissions || []));
+            ['soc_token', 'soc_user', 'soc_roles', 'soc_permissions'].forEach(k => localStorage.removeItem(k));  // TAB-01: legacy shared copies
+            sessionStorage.setItem('soc_token', token);
+            sessionStorage.setItem('soc_user', JSON.stringify(data.user || {}));
+            sessionStorage.setItem('soc_roles', JSON.stringify(data.roles || []));
+            sessionStorage.setItem('soc_permissions', JSON.stringify(data.permissions || []));
           } catch(e) {}
 
           // Chống open-redirect / DOM XSS (next=javascript:..., //evil, /\evil): chỉ đường dẫn tương đối cùng origin.

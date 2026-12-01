@@ -4,7 +4,7 @@ const byId = (id) => document.getElementById(id);
 function getToken() {
   const match = document.cookie.match(new RegExp('(^| )soc_session_token=([^;]+)'));
   if (match) return match[2];
-  return localStorage.getItem('soc_token') || '';
+  return sessionStorage.getItem('soc_token') || '';
 }
 
 async function api(path, options = {}) {
@@ -391,8 +391,8 @@ function escHtml(s) {
 
 function initUserBar() {
   const token = getToken();
-  const user = JSON.parse(localStorage.getItem('soc_user') || '{}');
-  const roles = JSON.parse(localStorage.getItem('soc_roles') || '[]');
+  const user = JSON.parse(sessionStorage.getItem('soc_user') || '{}');
+  const roles = JSON.parse(sessionStorage.getItem('soc_roles') || '[]');
   const userEl = document.getElementById('user-profile-bar');
   if (userEl) {
     const displayName = escHtml(user.display_name || user.username || 'Analyst');

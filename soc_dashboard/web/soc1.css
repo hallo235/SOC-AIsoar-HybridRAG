@@ -1496,3 +1496,10 @@ button.notif-pill.has-unread #notif-count { color: var(--sev-high, #f97316); fon
 @media (max-width: 1800px) { #workspace-switcher-wrapper > span { display: none; } #role-workspace-select { min-width: 140px !important; } }  /* UI-QA-1 */
 /* UI-QA-1: below 1800 px the search box gives up the width the AI assistant button takes (Sign out stays visible) */
 @media (max-width: 1800px) { .topbar-center .search-input-wrap { width: clamp(160px, 15vw, 280px); } }
+
+/* ESC-REASON / L2-INBOX */
+.esc-reason { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border-strong); border-left: 3px solid #f59e0b; border-radius: 6px; background: var(--bg-card); max-width: 620px; text-align: left; font-size: 12px; }
+.esc-title { font-weight: 700; margin-bottom: 4px; color: var(--text-primary); }
+.esc-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; color: var(--text-secondary, var(--text-primary)); margin: 2px 0; }
+.esc-k { min-width: 84px; color: var(--text-tertiary); }
+.notif-sub { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-tertiary); padding: 6px 4px 2px; }

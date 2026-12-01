@@ -97,6 +97,11 @@ async def api_logout(request: Request) -> JSONResponse:
             AuthService.logout(db, token)
     is_secure = os.getenv("SOC_COOKIE_SECURE", "false").lower() in ("true", "1", "yes")
     resp = JSONResponse({"status": "success", "message": "Đăng xuất thành công."})
+    # TAB-01: several tabs may hold different sessions; the shared page cookie is removed only when it is the session
+    # being closed (otherwise another tab would be signed out on its next page load).
+    cookie_token = request.cookies.get("soc_session_token")
+    if cookie_token and token and cookie_token.strip() != token:
+        return resp
     resp.delete_cookie(
         key="soc_session_token",
         path="/",

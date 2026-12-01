@@ -54,12 +54,12 @@ def _status(rec_id: str) -> str:
 def test_escalated_pending_case_cannot_be_closed_until_decided(client):
     approval_id, rec_id = _pending_case()
     l1 = _auth(client, "soc_l1")
-    r = client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l1, json={"status": "ESCALATED"})
+    r = client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l1, json={"status": "ESCALATED", "decision_note": "Escalation reason for L2 (ADR-57)"})
     assert r.status_code == 200, r.text
 
     for status in ("RESOLVED", "DISMISSED", "ACKNOWLEDGED"):
         r = client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l1, json={"status": status})
-        assert r.status_code == 409, (status, r.text)
+        assert r.status_code == 403, (status, r.text)  # ADR-57: an escalated case is L2's (was 409 via WF-01)
     assert _status(rec_id) == "ESCALATED"
 
     l2 = _auth(client, "soc_l2")

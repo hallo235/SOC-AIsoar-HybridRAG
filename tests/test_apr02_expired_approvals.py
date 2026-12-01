@@ -99,9 +99,13 @@ def test_escalated_case_with_expired_approval_can_be_closed(client):
     approval_id, rec_id = _pending_case()
     l1 = _auth(client, "soc_l1")
     assert client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l1,
-                        json={"status": "ESCALATED"}).status_code == 200
+                        json={"status": "ESCALATED", "decision_note": "Escalation reason for L2 (ADR-57)"}).status_code == 200
+    # ADR-57: an escalated case belongs to L2 — L1 may not close it (403); L2 is locked only while PENDING (409)
     assert client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l1,
+                        json={"status": "DISMISSED"}).status_code == 403
+    l2 = _auth(client, "soc_l2")
+    assert client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l2,
                         json={"status": "DISMISSED"}).status_code == 409, "still PENDING: locked (WF-01)"
     _expire(approval_id, rec_id)
-    r = client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l1, json={"status": "DISMISSED"})
+    r = client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l2, json={"status": "DISMISSED"})
     assert r.status_code == 200, "an approval nobody can decide any more must not lock the case: " + r.text

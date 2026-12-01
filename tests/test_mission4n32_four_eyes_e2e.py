@@ -139,10 +139,10 @@ def test_first_escalator_is_not_overwritten_by_later_escalation(client):
     rec_id = rec["recommendation_id"]
     l2 = _token(client, "soc_l2")
     assert client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=_auth(l2),
-                        json={"status": "ESCALATED"}).status_code == 200
+                        json={"status": "ESCALATED", "decision_note": "Escalation reason for L2 (ADR-57)"}).status_code == 200
     mgr = _token(client, "manager")
     assert client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=_auth(mgr),
-                        json={"status": "ESCALATED"}).status_code == 200
+                        json={"status": "ESCALATED", "decision_note": "Escalation reason for L2 (ADR-57)"}).status_code == 200
     assert _persisted_approval(rec_id)["requested_by"] == "soc_l2"
 
 

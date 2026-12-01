@@ -441,6 +441,14 @@ def get_agent_routes(service: Any) -> List[Route]:
                             "created_by": h.get("created_by"), "decided_by": h.get("decided_by"),
                             **{k: payload.get(k) for k in keep if payload.get(k) is not None}}}
 
+    async def _publish_handoff(h: Dict[str, Any]) -> None:
+        """L2-INBOX: tell open consoles that the L2 inbox changed (ids and state only, no payload)."""
+        try:
+            await service.events.publish("handoff-updated", {"handoff_id": h.get("id"), "alert_id": h.get("alert_id"),
+                                                             "to_profile": h.get("to_profile"), "status": h.get("status")})
+        except Exception as exc:  # a missing realtime event never fails the handoff
+            logger.debug("handoff event not published: %s", type(exc).__name__)
+
     def _sync_case(h: Dict[str, Any]) -> str:
         """HF-05: mirror the handoff state into CASE-<alert> (idempotent). The handoff decision is already committed
         and audited; a failed sync is retried by every later read of that handoff (continuation, case view)."""
@@ -454,11 +462,17 @@ def get_agent_routes(service: Any) -> List[Route]:
             seq = [("OPEN", h.get("created_at"))]
             if h.get("status") in ("ACCEPTED", "RETURNED"):
                 seq.append((h["status"], h.get("decided_at")))
+            payload = h.get("payload") or {}
+            review = payload.get("analyst_review") or {}
+            reason = {"reasons": [str(r)[:300] for r in (payload.get("escalation_reason") or [])][:10],
+                      "l1_note": str(payload.get("sender_note") or "")[:1000] or None,
+                      "l1_decision": review.get("decision"), "l1_review_note": str(review.get("note") or "")[:1000] or None}
             for status, at in seq:
                 rec_store.record_handoff_event(rec["recommendation_id"], alert_id=h["alert_id"], event={
                     "handoff_id": h["id"], "alert_id": h["alert_id"], "status": status, "at": at,
                     "created_by": h.get("created_by"), "decided_by": h.get("decided_by"),
-                    "to_profile": h.get("to_profile"), "note": h.get("decision_note") if status != "OPEN" else None})
+                    "to_profile": h.get("to_profile"), "note": h.get("decision_note") if status != "OPEN" else None,
+                    **(reason if status == "OPEN" else {})})
             return "SYNCED"
         except Exception as exc:  # the committed handoff stays valid; the case is reconciled on the next read
             logger.warning("case sync for handoff %s pending: %s", h.get("id"), type(exc).__name__)
@@ -512,7 +526,9 @@ def get_agent_routes(service: Any) -> List[Route]:
                                      title=str(draft.get("title") or kind), payload=payload)
         except HandoffError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
-        return JSONResponse({**h, "case_sync": _sync_case(h)}, status_code=201, headers=_NO_STORE)
+        sync = _sync_case(h)
+        await _publish_handoff(h)
+        return JSONResponse({**h, "case_sync": sync}, status_code=201, headers=_NO_STORE)
 
     async def list_handoffs(request: Request) -> JSONResponse:
         ident = _identity(request)
@@ -545,7 +561,9 @@ def get_agent_routes(service: Any) -> List[Route]:
         except HandoffError as exc:
             _audit(ident, "AGENT_HANDOFF_DECIDE", hid, "DENIED", {"reason": str(exc)})
             raise HTTPException(status_code=409, detail=str(exc)) from None
-        return JSONResponse({**h, "case_sync": _sync_case(h)}, headers=_NO_STORE)
+        sync = _sync_case(h)
+        await _publish_handoff(h)
+        return JSONResponse({**h, "case_sync": sync}, headers=_NO_STORE)
 
     def _l2_permission(ident: Identity) -> None:
         if "case.update" not in ident.permissions or "soc_l2" not in entitled_profiles(ident.roles, ident.permissions):

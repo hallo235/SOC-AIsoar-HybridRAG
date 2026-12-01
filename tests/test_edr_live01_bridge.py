@@ -187,3 +187,22 @@ def test_dc01_block_uses_netsh_and_100151_100152_are_folded(client, live_env):
     service.orchestrator.process_raw_alert(dc01("100152", "delete"), source="wazuh", is_mock=False)
     assert [x["rule_id"] for x in _execution(rec_id)["results"]] == ["100151", "100152"]
     assert _execution(rec_id)["state"] == "UNBLOCKED"
+
+
+@pytest.mark.parametrize("decider", ["soc_l2", "admin"])
+def test_l2_and_admin_can_operate_the_wazuh_edr_after_l1_request(client, live_env, decider):
+    """Owner 2026-12-01: L1 sends the request; L2 or the admin (second person) decides and the approved block is sent
+    to Wazuh active response through the governed gateway. L1 itself can never trigger it."""
+    approval_id, rec_id = _live_case("198.51.100.64" if decider == "soc_l2" else "198.51.100.65")
+    l1, who = _auth(client, "soc_l1"), _auth(client, decider)
+    assert client.patch(f"/api/v1/recommendations/{rec_id}/status", headers=l1,
+                        json={"status": "ESCALATED", "decision_note": "S4 brute force from outside"}).status_code == 200
+    sent = len(live_env.calls)
+    denied = client.post(f"/api/v1/approvals/{approval_id}/decision", headers=l1,
+                         json={"decision": "APPROVED", "note": "L1 tries to approve own request"})
+    assert denied.status_code == 403 and len(live_env.calls) == sent  # the requester never executes
+    r = client.post(f"/api/v1/approvals/{approval_id}/decision", headers=who,
+                    json={"decision": "APPROVED", "note": "verified independently"})
+    assert r.status_code == 200, r.text
+    ex = r.json()["response_execution"]
+    assert ex["state"] == "SUBMITTED" and ex["executed"] is False and len(live_env.calls) == sent + 1

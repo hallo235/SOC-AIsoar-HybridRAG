@@ -272,7 +272,8 @@ class DashboardService:
     async def login_page(self, request: Request) -> Response:
         _require_local(request)
         ctx = get_current_user(request)
-        if ctx:
+        # TAB-01: ?fresh=1 always shows the form, so a new browser tab can sign in as another account (per-tab session)
+        if ctx and request.query_params.get("fresh") != "1":
             from soc_dashboard.iam_routes import safe_next_path
             # SEC-04: chống open redirect (/login?next=//evil.example) — chỉ đường dẫn tương đối cùng origin
             next_url = safe_next_path(request.query_params.get("next") or "/")
@@ -1121,7 +1122,12 @@ class DashboardService:
             rec = self.orchestrator.recommendation_store.get_by_alert_id(rec_id)
         if not rec:
             raise HTTPException(status_code=404, detail=f"Recommendation '{rec_id}' not found")
-        return JSONResponse(rec)
+        try:  # L2-ACT: the console tells the L2 decider whether approving also sends the Wazuh active response
+            from soar.edr.live_bridge import live_enabled
+            edr_live = bool(live_enabled())
+        except Exception:
+            edr_live = False
+        return JSONResponse({**rec, "edr_live_response": edr_live})
 
     async def update_recommendation_status(self, request: Request) -> JSONResponse:
         _require_local(request)
@@ -1138,6 +1144,17 @@ class DashboardService:
         current_rec = self.orchestrator.recommendation_store.get_recommendation(rec_id) or self.orchestrator.recommendation_store.get_by_alert_id(rec_id)
         if not new_status:
             new_status = current_rec.get("status", "NEW") if current_rec else "NEW"
+        # L2-ACT (ADR-57): L1 sends the request, L2 decides. Once a case is escalated only an L2 decider
+        # (approval.approve) may move it on; escalating requires a reason that L2 will read.
+        target_status = str(new_status).upper().strip()
+        cur_status = str((current_rec or {}).get("status") or "").upper()
+        perms = set(ctx[2]) if ctx else None
+        if perms is not None and cur_status == "ESCALATED" and target_status != "ESCALATED" \
+                and "approval.approve" not in perms:
+            raise HTTPException(status_code=403, detail="Case đã chuyển L2: chỉ SOC L2 (approval.approve) được đổi "
+                                                        "trạng thái. Thêm ghi chú nếu cần bổ sung thông tin.")
+        if target_status == "ESCALATED" and cur_status != "ESCALATED" and len(str(decision_note or "").strip()) < 10:
+            raise HTTPException(status_code=400, detail="Chuyển L2 cần lý do (ít nhất 10 ký tự) để L2 biết vì sao.")
         _guard_analyst_transition(current_rec, str(new_status))
 
         try:

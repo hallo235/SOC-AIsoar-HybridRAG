@@ -376,7 +376,7 @@
     function getToken() {
       var match = document.cookie.match(new RegExp('(^| )soc_session_token=([^;]+)'));
       if (match) return match[2];
-      return localStorage.getItem('soc_token') || '';
+      return sessionStorage.getItem('soc_token') || '';
     }
 
     function apiFetch(url, options) {
@@ -606,9 +606,9 @@
         var match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
         return match ? match[2] : null;
       }
-      var tok = getCookie('soc_session_token') || localStorage.getItem('soc_token') || '';
-      var u = JSON.parse(localStorage.getItem('soc_user') || '{}');
-      var r = JSON.parse(localStorage.getItem('soc_roles') || '[]');
+      var tok = getCookie('soc_session_token') || sessionStorage.getItem('soc_token') || '';
+      var u = JSON.parse(sessionStorage.getItem('soc_user') || '{}');
+      var r = JSON.parse(sessionStorage.getItem('soc_roles') || '[]');
       var pb = document.getElementById('user-profile-badge');
       if (pb && u.username) {
         var nameSafe = escHtml(u.display_name || u.username);

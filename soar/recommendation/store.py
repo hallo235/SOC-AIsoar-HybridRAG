@@ -137,6 +137,20 @@ def _enqueue_triage_review_audit(conn: sqlite3.Connection, recommendation_id: st
     return audit_id
 
 
+def _merge_escalations(persisted_review: Dict[str, Any], review: Dict[str, Any], status: str,
+                       previous_status: Optional[str], reviewed_by: Optional[str], actor_user_id: Optional[str],
+                       decision_note: Optional[str], now: str) -> None:
+    """ESC-REASON (ADR-57): why a case was sent to L2 is kept as its own append-only record. `decision_note` is
+    overwritten by every later status change or approval decision, so the L1 reason was lost before L2 read it."""
+    escalations = list(persisted_review.get("escalations") or [])
+    if status == "ESCALATED" and str(previous_status or "").upper() != "ESCALATED":
+        escalations.append({"by": reviewed_by or "unknown", "user_id": actor_user_id, "at": now,
+                            "note": (str(decision_note or "").strip()[:2000] or None),
+                            "from_status": previous_status})
+    if escalations:
+        review["escalations"] = escalations[-20:]
+
+
 class InvestigationReportConflict(ValueError):
     """An L2 investigation report with this id already exists with different content, or the case is inconsistent."""
 
@@ -237,7 +251,12 @@ def _apply_handoff_event(recommendation: Dict[str, Any], alert_id: str, event: D
                    "note": str(event.get("note") or "")[:500], "at": event.get("at") or now})
     case_file["handoff_events"] = events
     closed = str(case_file.get("status") or "").upper() == "CLOSED"
-    case_file["escalation"] = {"handoff_id": event["handoff_id"], "state": HANDOFF_CASE_STATES[status],
+    prev = case_file.get("escalation") if isinstance(case_file.get("escalation"), dict) else {}
+    keep = {k: prev.get(k) for k in ("reasons", "l1_note", "l1_decision", "l1_review_note")
+            if prev.get("handoff_id") == event["handoff_id"] and prev.get(k)}
+    if status == "OPEN":  # the L1 reason, as sent with the handoff (server-built package)
+        keep.update({k: event.get(k) for k in ("reasons", "l1_note", "l1_decision", "l1_review_note") if event.get(k)})
+    case_file["escalation"] = {**keep, "handoff_id": event["handoff_id"], "state": HANDOFF_CASE_STATES[status],
                                "from": event.get("created_by"), "to_profile": event.get("to_profile") or "soc_l2",
                                "decided_by": event.get("decided_by"), "updated_at": now}
     if not closed:
@@ -919,10 +938,12 @@ class RecommendationStore:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 row = conn.execute(
-                    "SELECT analyst_review_json FROM recommendations WHERE recommendation_id = ?",
+                    "SELECT analyst_review_json, status FROM recommendations WHERE recommendation_id = ?",
                     (recommendation_id,),
                 ).fetchone()
                 persisted_review = json.loads(row[0]) if row and row[0] else {}
+                _merge_escalations(persisted_review, review, status, row[1] if row else current.get("status"),
+                                   reviewed_by, actor_user_id, decision_note, now)
                 triage_review = persisted_review.get("ai_triage_review")
                 if isinstance(triage_review, dict):
                     review["ai_triage_review"] = triage_review
