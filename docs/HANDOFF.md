@@ -8,8 +8,11 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 - Commit `b65c262` (ADR-59, FAILURE_KB F-071..F-075): escalation opens the L2 window from the human request, expired
   proposals re-issued (L1 'Gửi lại yêu cầu cho L2'), L2 bell = work still owed, approvals list order/times/Decision column
   at 1366 px, agent understands unaccented questions, queue filter counts, header clock local time.
-- Patch `D:/soar-release/soar-patch-b65c2629c626.tar.gz` (head `f6b2c8d4e0a1`, same requirements as the VM); VM still runs
-  `c327004` until the owner applies it (guide: top of `D:/soar-release/CAP_NHAT_CUOI_c327004_EDR_HUONG_DAN.md`).
+- INSTALLED on the VM 2026-12-02 13:45 UTC by the owner (VERIFIED from output): `PATCH b65c2629c626 APPLIED`, head
+  `f6b2c8d4e0a1`, READY, queue 0 / dead-letter 0; code backup `/opt/soc-aisoar-code-prepatch-20261202T134453Z.tgz`.
+- EDR scope written by `D:/soar-release/vm_set_edr_scope.sh` (lab-verified IPs; never-block 8 lab IPs + SOAR VM,
+  internal 2 attacker-free zones, rules 100120/100301): SOAR's own checks PASS (kali01 blockable, infrastructure
+  protected); `.env` backup `.env.bak.20261202T134508Z`; EDR live response still OFF.
 - Evidence: full suite on ephemeral PostgreSQL 18 2041 passed / 7 skipped; browser `ui_owner_0212.py` 23/23, Sign out 38,
   multi-tab 24, assistant 10 (scripts in the session scratchpad; guards in `D:/soar-tools/qa_ui`).
 - Not pushed (push refused by the auto-mode classifier; owner pushes). EDR still OFF: wazuh01 offline on the tailnet and
