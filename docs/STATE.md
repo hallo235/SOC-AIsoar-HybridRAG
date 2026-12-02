@@ -41,6 +41,7 @@
 ## 3. Latest verified test results
 | Date | Command | Result |
 |---|---|---|
+| 2026-12-02 | `b65c262` (ADR-59): `SOAR_EPHEMERAL_PG_URL=…/soar_final3_ephemeral python -m pytest -q` (migrated to head) | **2041 passed, 7 skipped, 0 failed**; browser checks 23/23 + guards PASS |
 | 2026-12-02 | final audit of `c327004`: `python -m pytest -q -k "not test_real_wazuh_sender_to_real_http_server_end_to_end"` | **1944 passed, 62 skipped, 0 failed** (SQLite); same with `SOAR_EPHEMERAL_PG_URL` on a fresh PostgreSQL 18 cluster: **1999 passed, 7 skipped, 0 failed** (cluster deleted afterwards) |
 | 2026-12-02 | browser guards `D:/soar-tools/qa_ui` (isolated copy of the demo DBs, :8766) | Sign out 38/38, multi-tab L1→L2 flow 24/24, assistant + MTTA 10/10; 0 JS errors |
 | 2026-12-02 | `scripts/gemini_model_probe.py` with the rotated key (GEM-03) | `gemini-3.5-flash-lite` HTTP 200, schema OK; `gemini-3.1-flash-lite` 503 (provider overload) |

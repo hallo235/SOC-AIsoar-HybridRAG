@@ -4,6 +4,17 @@
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
+## 0. Owner VM fixes 2026-12-02 evening (lead) — read first
+- Commit `b65c262` (ADR-59, FAILURE_KB F-071..F-075): escalation opens the L2 window from the human request, expired
+  proposals re-issued (L1 'Gửi lại yêu cầu cho L2'), L2 bell = work still owed, approvals list order/times/Decision column
+  at 1366 px, agent understands unaccented questions, queue filter counts, header clock local time.
+- Patch `D:/soar-release/soar-patch-b65c2629c626.tar.gz` (head `f6b2c8d4e0a1`, same requirements as the VM); VM still runs
+  `c327004` until the owner applies it (guide: top of `D:/soar-release/CAP_NHAT_CUOI_c327004_EDR_HUONG_DAN.md`).
+- Evidence: full suite on ephemeral PostgreSQL 18 2041 passed / 7 skipped; browser `ui_owner_0212.py` 23/23, Sign out 38,
+  multi-tab 24, assistant 10 (scripts in the session scratchpad; guards in `D:/soar-tools/qa_ui`).
+- Not pushed (push refused by the auto-mode classifier; owner pushes). EDR still OFF: wazuh01 offline on the tailnet and
+  no Manager API CA on the VM (partner).
+
 ## 0a. Final VM update 2026-12-02 (lead) — read first
 - Gemini key rotated (GEM-03) in the local `.env` and `D:/soar-secrets/vm_ai_edr_keys.env`; old copies in `D:/soar-backups/keys/`.
 - Final release = code-only patch `D:/soar-release/soar-patch-c327004fa058.tar.gz` (verified identical to `c327004`,
