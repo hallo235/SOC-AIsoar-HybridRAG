@@ -4,6 +4,14 @@
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
+## 0-. EDR connection 2026-12-02 night (lead) — read first
+- Lab root CA confirmed out of band (file SHA-256 `c0ad3448…`, cert fingerprint `1C:48:…:B9:65`), installed on the VM as
+  `/etc/soc-aisoar/wazuh-api-root-ca.pem`; `openssl` verifies the 55000 chain, SOAR's strict profile refused it (no Key
+  Usage) → owner chose the pinned exception (ADR-60). Commit `252d789` also adds INV-01 (L2 'Điều tra thêm').
+- Patch `D:/soar-release/soar-patch-252d7896588c.tar.gz` + `D:/soar-release/vm_connect_edr.sh` (sets URL/CA/pin, real API
+  call, derives web01/dc01 agent ids, restores `.env` on failure; live blocking only with typed BAT EDR). NOT yet applied.
+- Next: owner applies the patch, runs `vm_connect_edr.sh`, sends output; then S4 rehearsal with the lab.
+
 ## 0. Owner VM fixes 2026-12-02 evening (lead) — read first
 - Commit `b65c262` (ADR-59, FAILURE_KB F-071..F-075): escalation opens the L2 window from the human request, expired
   proposals re-issued (L1 'Gửi lại yêu cầu cho L2'), L2 bell = work still owed, approvals list order/times/Decision column
