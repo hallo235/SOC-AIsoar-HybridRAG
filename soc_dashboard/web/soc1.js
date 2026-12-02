@@ -1061,10 +1061,28 @@
   /* L2-ACT (ADR-57): one workflow — L1 sends the request (escalate with a reason, the containment proposal goes with
      it), L2 decides and, when the EDR bridge is live, approving sends the Wazuh active response. The server enforces
      it (escalated cases: only approval.approve may change status; Four-Eyes on every decision); this mirrors it. */
+  /* APR-02 / ADR-59: a stored PENDING approval past expires_at is EXPIRED — the server refuses to decide it, so the
+     console must neither offer Approve/Reject nor lock the case on it (owner, VM 2026-12-02: HTTP 400 "EXPIRED"). */
+  function aprEff(apr) {
+    const s = String((apr || {}).status || '').toUpperCase();
+    if (s !== 'PENDING' || !apr.expires_at) return s;
+    const t = Date.parse(String(apr.expires_at));
+    return Number.isFinite(t) && Date.now() > t ? 'EXPIRED' : s;
+  }
+  window.aprEff = aprEff;
+  function aprExpiryText(apr) {
+    const t = Date.parse(String((apr || {}).expires_at || ''));
+    return Number.isFinite(t) ? new Date(t).toLocaleString(isVi() ? 'vi-VN' : 'en-GB', { hour12: false }) : '—';
+  }
   function analystActionsHtml(rec, curStatus) {
     const vi = isVi(), id = rec.recommendation_id;
     const apr = ((rec.analyst_review || {}).approval || {}).approval_id ? rec.analyst_review.approval : (rec.approval || {});  // the persisted approval carries the current requester
-    const pending = String(apr.status || '').toUpperCase() === 'PENDING';
+    const aprStatus = aprEff(apr);
+    const pending = aprStatus === 'PENDING';
+    const expired = aprStatus === 'EXPIRED';
+    const expiredNote = expired ? `<div class="action-note wf-lock" data-apr-expired>${vi
+      ? `Đề xuất đã HẾT HẠN lúc ${esc(aprExpiryText(apr))} nên không duyệt được nữa. Nếu vẫn cần chặn, L1 bấm "Gửi lại yêu cầu cho L2" để mở thời hạn mới; L2 vẫn có thể nhận xử lý hoặc đóng ca.`
+      : `The proposal EXPIRED at ${esc(aprExpiryText(apr))} and can no longer be decided. If the block is still needed, L1 clicks "Re-send request to L2"; L2 can still take or close the case.`}</div>` : '';
     const me = (JSON.parse(sessionStorage.getItem('soc_user') || '{}') || {}).username || '';
     const escalated = curStatus === 'ESCALATED';
     const closed = curStatus === 'RESOLVED' || curStatus === 'DISMISSED';
@@ -1079,19 +1097,21 @@
           : `<button class="btn btn-primary btn-sm" onclick="decideFromInvestigation(${jsArg(id)}, 'APPROVED')">${vi ? 'Duyệt ứng phó' : 'Approve response'}</button><button class="btn btn-sm wf-dismiss" onclick="decideFromInvestigation(${jsArg(id)}, 'REJECTED')">${vi ? 'Từ chối' : 'Reject'}</button>`)
         : '';
       const take = escalated && !pending ? `<button class="btn btn-sm" onclick="changeRecStatus(${jsArg(id)}, 'IN_REVIEW')">${vi ? 'Nhận xử lý (L2)' : 'Take case (L2)'}</button>` : '';
-      return `<div class="action-bar" data-no-i18n>${decide}${take}${note}</div>
-        <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(apr.status || '—')}</b> · ${proposal}${apr.requested_by ? ` · ${vi ? 'yêu cầu bởi' : 'requested by'} <b>${esc(apr.requested_by)}</b>` : ''}.
+      return `<div class="action-bar" data-no-i18n>${decide}${take}${note}</div>${expiredNote}
+        <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(aprStatus || '—')}</b> · ${proposal}${apr.requested_by ? ` · ${vi ? 'yêu cầu bởi' : 'requested by'} <b>${esc(apr.requested_by)}</b>` : ''}.
         ${self ? (vi ? 'Bạn là người yêu cầu: người khác phải quyết định (Four-Eyes).' : 'You requested it: another person must decide (Four-Eyes).') : ''}
         ${pending ? (live ? `<b>${vi ? 'EDR thực thi thật:' : 'EDR live:'}</b> ${vi ? 'duyệt sẽ gửi lệnh Wazuh active response tới agent (qua cổng kiểm soát).' : 'approving sends the Wazuh active response to the agent (governed gateway).'}`
           : `${vi ? 'EDR đang TẮT: duyệt chỉ ghi quyết định (executed: false).' : 'EDR is OFF: approving records the decision only (executed: false).'}`) : ''}</div>`;
     }
     // SOC L1 (and any other workspace): send the request, never decide
     const esc2 = escalated
-      ? `<span class="action-note" data-no-i18n>${vi ? 'Đã chuyển L2 — chờ L2 quyết định. Có thể thêm ghi chú bổ sung.' : 'Escalated — waiting for the L2 decision. You can still add notes.'}</span>`
-      : closed ? '' : `<button class="btn btn-primary btn-sm" onclick="escalateRec(${jsArg(id)}, ${pending ? 'true' : 'false'})">${vi ? 'Chuyển L2' : 'Escalate to L2'}</button>`;
+      ? (expired
+        ? `<button class="btn btn-primary btn-sm" onclick="escalateRec(${jsArg(id)}, true)">${vi ? 'Gửi lại yêu cầu cho L2' : 'Re-send request to L2'}</button>`
+        : `<span class="action-note" data-no-i18n>${vi ? 'Đã chuyển L2 — chờ L2 quyết định. Có thể thêm ghi chú bổ sung.' : 'Escalated — waiting for the L2 decision. You can still add notes.'}</span>`)
+      : closed ? '' : `<button class="btn btn-primary btn-sm" onclick="escalateRec(${jsArg(id)}, ${pending || expired ? 'true' : 'false'})">${vi ? 'Chuyển L2' : 'Escalate to L2'}</button>`;
     const ack = !escalated && !closed ? `<button class="btn btn-sm" ${curStatus === 'ACKNOWLEDGED' ? 'disabled' : ''} onclick="changeRecStatus(${jsArg(id)}, 'ACKNOWLEDGED')">${vi ? 'Nhận xử lý' : 'Acknowledge'}</button>` : '';
-    return `<div class="action-bar" data-no-i18n>${ack}${note}${esc2}</div>
-      <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(apr.status || '—')}</b> · ${proposal}. ${pending && !escalated
+    return `<div class="action-bar" data-no-i18n>${ack}${note}${esc2}</div>${expiredNote}
+      <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(aprStatus || '—')}</b> · ${proposal}. ${pending && !escalated
         ? (vi ? 'Chuyển L2 sẽ gửi đề xuất này cho L2 quyết định (bạn là người yêu cầu, không tự duyệt được).' : 'Escalating sends this proposal to L2 for a decision (you become the requester and cannot approve it).')
         : (vi ? 'L2 là người quyết định và thao tác ứng phó.' : 'L2 decides and operates the response.')} <span class="adv-line">Advisory Response Containment Proposal — executed: false</span></div>`;
   }
@@ -1246,16 +1266,42 @@
         ${srcChip(r0)}</td></tr>`;
     return head + (open ? g.items.map(r => rowHtml(r, true)).join('') : '');
   }
-  function renderQueueTable() {
-    let list = appState.recommendations;
-    if (appState.sevFilter !== 'ALL') list = list.filter(r => (r.severity || '').toUpperCase() === appState.sevFilter);
-    if (appState.statusFilter !== 'ALL') list = list.filter(r => effStatus(r) === appState.statusFilter);  // NEW-01
-    if (appState.modeFilter !== 'ALL') list = list.filter(r => (r.source_mode || 'simulation') === appState.modeFilter);
+  function queueMatches(r, skip) {
+    if (skip !== 'sev' && appState.sevFilter !== 'ALL' && (r.severity || '').toUpperCase() !== appState.sevFilter) return false;
+    if (skip !== 'status' && appState.statusFilter !== 'ALL' && effStatus(r) !== appState.statusFilter) return false;  // NEW-01
+    if (appState.modeFilter !== 'ALL' && (r.source_mode || 'simulation') !== appState.modeFilter) return false;
     if (appState.searchQuery) {
       const q = appState.searchQuery.toLowerCase();
-      list = list.filter(r => [r.recommendation_id, r.alert_id, r.host, r.source_ip, r.attack_type, r.description,
-        (r.mitre_techniques || []).join(' ')].some(v => String(v || '').toLowerCase().includes(q)));
+      if (![r.recommendation_id, r.alert_id, r.host, r.source_ip, r.attack_type, r.description,
+        (r.mitre_techniques || []).join(' ')].some(v => String(v || '').toLowerCase().includes(q))) return false;
     }
+    return true;
+  }
+  /* QCOUNT-01 (owner 2026-12-02): every status tab and severity pill shows how many loaded alerts it would list, given
+     the other active filters (severity / source / search). */
+  function setPillCount(btn, n, title) {
+    let c = btn.querySelector('.pill-count');
+    if (!c) { c = document.createElement('span'); c.className = 'pill-count'; c.setAttribute('data-no-i18n', ''); btn.appendChild(c); }
+    c.textContent = n > 999 ? '999+' : String(n);
+    c.title = title;
+  }
+  function updateFilterCounts() {
+    const recs = appState.recommendations || [];
+    const partial = (appState.totalAvailable || recs.length) > recs.length;
+    const title = partial ? `${isVi() ? 'Trong' : 'Within'} ${recs.length} ${isVi() ? 'alert mới nhất đã tải' : 'most recent loaded alerts'}` : '';
+    const byStatus = {}, bySev = {};
+    let stAll = 0, sevAll = 0;
+    recs.forEach(r => {
+      if (queueMatches(r, 'status')) { stAll++; const s = effStatus(r); byStatus[s] = (byStatus[s] || 0) + 1; }
+      if (queueMatches(r, 'sev')) { sevAll++; const v = (r.severity || '').toUpperCase(); bySev[v] = (bySev[v] || 0) + 1; }
+    });
+    document.querySelectorAll('[data-st-filter]').forEach(b => setPillCount(b, b.dataset.stFilter === 'ALL' ? stAll : (byStatus[b.dataset.stFilter] || 0), title));
+    document.querySelectorAll('[data-sev-filter]').forEach(b => setPillCount(b, b.dataset.sevFilter === 'ALL' ? sevAll : (bySev[b.dataset.sevFilter] || 0), title));
+  }
+  window.updateFilterCounts = updateFilterCounts;
+  function renderQueueTable() {
+    const list = (appState.recommendations || []).filter(r => queueMatches(r));
+    updateFilterCounts();
     const total = appState.totalAvailable || appState.recommendations.length;
     $('queue-count-label').textContent = total > appState.recommendations.length
       ? `${list.length} shown · ${appState.recommendations.length} most recent of ${total}`
@@ -1389,7 +1435,7 @@
     // Render Status Pills at top. WF-01: the backend refuses status changes on an escalated case whose approval is
     // still PENDING (409) — mirror it here so the analyst sees why instead of a failed click.
     const apr = ((rec.analyst_review || {}).approval || {}).approval_id ? rec.analyst_review.approval : (rec.approval || {});  // the persisted approval carries the current requester
-    const awaitingDecision = curStatus === 'ESCALATED' && String(apr.status || '').toUpperCase() === 'PENDING'
+    const awaitingDecision = curStatus === 'ESCALATED' && aprEff(apr) === 'PENDING'  // ADR-59: an expired one never locks
       && apr.requested_by && apr.requested_by !== 'system:orchestrator';
     const lockTitle = 'Escalated case awaiting the L2 approval decision (Four-Eyes). Decide it in Response Approvals first.';
     $('inv-status-pills').innerHTML = wfBarHtml(rec, curStatus, awaitingDecision, lockTitle) + escalationReasonHtml(rec);
@@ -2000,6 +2046,23 @@
     }
   };
 
+  /* APR-03 (owner 2026-12-02): when it was proposed, until when it can be decided, when it was decided — local machine
+     time, UTC in the tooltip, date shown when it is not today. */
+  function apprStamp(iso) {
+    const t = Date.parse(String(iso || ''));
+    if (!Number.isFinite(t)) return null;
+    const d = new Date(t), today = new Date();
+    const day = d.toDateString() === today.toDateString() ? '' : `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} `;
+    return `<span title="${esc(d.toISOString().replace('.000', ''))}">${day}${clockOf(t)}</span>`;
+  }
+  function apprTimesHtml(a, st) {
+    const vi = isVi(), rows = [];
+    const c = apprStamp(a.created_at), e = apprStamp(a.expires_at), dd = apprStamp(a.decided_at);
+    if (c) rows.push(`<div>${vi ? 'Đề xuất' : 'Proposed'}: ${c}</div>`);
+    if (dd) rows.push(`<div>${vi ? 'Quyết định' : 'Decided'}: ${dd}</div>`);
+    else if (e) rows.push(`<div class="${st === 'EXPIRED' ? 'appr-expired' : 'appr-deadline'}">${st === 'EXPIRED' ? (vi ? 'Hết hạn lúc' : 'Expired at') : (vi ? 'Hạn chót' : 'Deadline')}: ${e}</div>`);
+    return rows.join('') || '–';
+  }
   async function loadApprovals() {
     const tbody = $('approvals-tbody');
     if (!tbody) return;
@@ -2017,6 +2080,7 @@
         return;
       }
       const currentUser = JSON.parse(sessionStorage.getItem('soc_user') || '{}');
+      const vi = isVi();
       tbody.innerHTML = list.map(a => {
         const isSelf = currentUser.username && (a.requested_by === currentUser.username);
         const approveBtn = isSelf
@@ -2033,17 +2097,19 @@
           <td>${(a.severity || (rec && rec.severity)) ? sevChip(a.severity || rec.severity) : '<span class="abs-time" title="Severity not in the approval record or the loaded alerts">–</span>'}</td>
           <td><span class="appr-action">${esc(a.action)}</span></td>
           <td><span class="ip">${esc(a.target)}</span></td>
-          <td style="max-width:280px">${esc(a.reason)}</td>
-          <td><span class="who">${esc(a.requested_by || '–')}</span></td>
-          <td><span class="who">${esc(a.approver || '— (pending)')}</span></td>
-          <td>${wfChip(st)}</td>
+          <td>${esc(a.reason)}</td>
+          <td>${a.requested_by === 'system:orchestrator'
+            ? `<span class="who" title="system:orchestrator">${vi ? 'Hệ thống (tự đề xuất)' : 'System (auto-proposed)'}</span>`
+            : `<span class="who">${esc(a.requested_by || '–')}</span>`}</td>
+          <td><span class="who">${esc(a.approver || (st === 'EXPIRED' ? (vi ? '— (hết hạn)' : '— (expired)') : (vi ? '— (đang chờ)' : '— (pending)')))}</span></td>
+          <td>${wfChip(st)}<div class="appr-times" data-no-i18n>${apprTimesHtml(a, st)}</div></td>
           <td style="white-space:nowrap">
             ${st === 'PENDING' ? `
               ${approveBtn}
               ${isSelf  // the server applies Four-Eyes to every decision (approve AND reject): mirror it, do not offer a 403
                 ? `<button class="btn btn-sm" disabled title="Four-Eyes: you requested this action, so another person decides it">Reject</button>`
                 : `<button class="btn-reject-soc" onclick="triggerApprovalDecision(${jsArg(a.approval_id)}, 'REJECTED')">Reject</button>`}
-            ` : `<span class="abs-time">Decided</span>`}
+            ` : `<span class="abs-time" data-no-i18n title="${st === 'EXPIRED' ? (vi ? 'Không ai quyết định trước hạn. L1 gửi lại yêu cầu nếu vẫn cần.' : 'Nobody decided in time. L1 re-sends the request if still needed.') : ''}">${st === 'EXPIRED' ? (vi ? 'Hết hạn' : 'Expired') : (vi ? 'Đã quyết định' : 'Decided')}</span>`}
           </td>
         </tr>
       `;
@@ -2792,6 +2858,15 @@
   /* L2-INBOX: work waiting for SOC L2 is server state, not a realtime blip — escalated cases and OPEN agent handoffs to
      L2 are listed in the bell on every load (refresh / re-login safe) while the L2 workspace is active. */
   appState.l2Inbox = { escalated: [], handoffs: [] };
+  /* NOTIF-02 (owner 2026-12-02): the bell lists only what L2 still has to do. An escalated case whose proposal is
+     already APPROVED / REJECTED or has EXPIRED leaves the list (the case itself is unchanged; an expired one is re-sent
+     by L1, ADR-59). A case with no proposal stays: L2 still has to take or close it. */
+  function l2StillOwes(r) {
+    const apr = (r.analyst_review || {}).approval;
+    if (!apr || !apr.approval_id) return true;
+    return window.aprEff(apr) === 'PENDING';
+  }
+  window.l2StillOwes = l2StillOwes;
   async function refreshL2Inbox() {
     if (appState.activeWorkspace !== 'soc_l2') { appState.l2Inbox = { escalated: [], handoffs: [] }; renderNotifs(); return; }
     let escalated = (appState.recommendations || []).filter(r => String(r.status || '').toUpperCase() === 'ESCALATED');
@@ -2801,7 +2876,7 @@
     } catch (_) {}
     // the summary list carries no reason: read it from the detail of the newest few (cached per update time)
     appState.escReasonCache = appState.escReasonCache || {};
-    await Promise.all(escalated.slice(0, 10).map(async r => {
+    await Promise.all(escalated.slice(0, 30).map(async r => {
       const key = r.recommendation_id + '|' + (r.updated_at || '');
       if (!appState.escReasonCache[key]) {
         try {
@@ -2812,6 +2887,7 @@
       const c = appState.escReasonCache[key];
       if (c) { r.analyst_review = c.analyst_review; }
     }));
+    escalated = escalated.filter(l2StillOwes);
     let handoffs = [];
     try {
       const r = await apiFetch('/api/v1/agent/handoffs?status=OPEN');
@@ -2985,6 +3061,7 @@
           applyRecUpdate(ev);
         } else if (ev.type === 'approval-decided') {
           scheduleWsReload('meta');
+          refreshL2Inbox();  // NOTIF-02: a decided proposal leaves the L2 bell at once
         } else if (ev.type === 'handoff-updated') {
           refreshL2Inbox();
         }
@@ -3074,7 +3151,12 @@
     const el = $('utc-clock');
     if (!el) return;
     const now = new Date();
-    el.textContent = now.toUTCString().split(' ')[4] + ' UTC';
+    /* TIME-02 (owner 2026-12-02): the header showed UTC while every list shows the machine's local time (TIME-01),
+       so 13:18 next to 20:06 looked like a 7-hour drift. Local time + offset here too; UTC in the tooltip. */
+    const off = -now.getTimezoneOffset();
+    const tz = 'UTC' + (off >= 0 ? '+' : '-') + Math.floor(Math.abs(off) / 60) + (Math.abs(off) % 60 ? ':' + pad2(Math.abs(off) % 60) : '');
+    el.textContent = `${clockOf(now.getTime())} ${tz}`;
+    el.title = `${now.toUTCString().split(' ')[4]} UTC`;
   }
   setInterval(updateUtcClock, 1000);
   updateUtcClock();

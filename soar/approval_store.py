@@ -33,6 +33,59 @@ def effective_approval_status(approval: Any, now: Optional[datetime] = None) -> 
     return "EXPIRED" if (now or utc_now()) > exp else status
 
 
+def escalation_ttl_minutes() -> int:
+    """ADR-59: how long L2 has to decide a request that a human (L1) sent. Default one shift (480 min), 5..1440."""
+    import os
+    try:
+        value = int(os.getenv("SOAR_ESCALATION_APPROVAL_TTL_MINUTES", "480"))
+    except ValueError:
+        value = 480
+    return max(5, min(value, 1440))
+
+
+def _iso(dt: datetime) -> str:
+    return dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def open_for_human_request(approval: Dict[str, Any], requester: str, requester_id: Optional[str], *,
+                           now: Optional[datetime] = None, ttl_minutes: Optional[int] = None,
+                           new_id: Optional[str] = None) -> tuple:
+    """ADR-59: the decision window of an escalated proposal starts when a human asks for it, not when the pipeline
+    proposed it (30 min). Returns ``(approval, expired_copy, action)``:
+
+      * ``("stamped")``  PENDING and still open: the first human requester is recorded, expiry extended to now + TTL;
+      * ``("renewed")``  past expires_at (or stored EXPIRED): a NEW approval id is issued for the same proposal with this
+        requester; the expired one is returned for the history (a terminal record is never reopened, APR-01);
+      * ``("unchanged")`` APPROVED / REJECTED (final), no approval, or a human requester is already recorded.
+    """
+    if not isinstance(approval, dict) or not approval.get("approval_id"):
+        return approval, None, "unchanged"
+    stored = str(approval.get("status") or "PENDING").upper()
+    if stored in ("APPROVED", "REJECTED"):
+        return approval, None, "unchanged"
+    now = now or utc_now()
+    expires = _iso(now + timedelta(minutes=ttl_minutes or escalation_ttl_minutes()))
+    if effective_approval_status(approval, now) == "EXPIRED":
+        expired = {**approval, "status": "EXPIRED", "executed": False}
+        fresh = {k: approval.get(k) for k in ("event_id", "trace_id", "action", "target", "reason", "risk_score")
+                 if approval.get(k) is not None}
+        fresh.update(approval_id=new_id or f"appr-{uuid.uuid4().hex[:10]}", status="PENDING", created_at=_iso(now),
+                     expires_at=expires, requested_by=requester, requested_by_user_id=requester_id,
+                     renewed_from=approval.get("approval_id"), executed=False)
+        return fresh, expired, "renewed"
+    if approval.get("requested_by") not in (None, "", SYSTEM_REQUESTER):
+        return approval, None, "unchanged"  # the first human requester is kept; a later one never overwrites it
+    out = {**approval, "requested_by": requester, "requested_by_user_id": requester_id, "executed": False}
+    try:
+        current = datetime.fromisoformat(str(out.get("expires_at")).replace("Z", "+00:00"))
+        current = current if current.tzinfo else current.replace(tzinfo=timezone.utc)
+    except ValueError:
+        current = None
+    if current is None or current < now + timedelta(minutes=ttl_minutes or escalation_ttl_minutes()):
+        out["expires_at"] = expires
+    return out, None, "stamped"
+
+
 class ApprovalAlreadyDecidedError(ValueError):
     """A different decision was already persisted for this approval (first decision wins)."""
 

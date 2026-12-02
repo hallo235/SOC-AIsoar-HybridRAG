@@ -191,7 +191,7 @@ def test_queue_bursts_and_escaping():
 def test_approver_column_never_shows_the_requester():
     """Four-Eyes display bug: the APPROVER column fell back to requested_by (showed system:orchestrator as approver)."""
     assert "a.approver || a.requested_by" not in SCRIPT
-    assert "a.approver || '— (pending)'" in SCRIPT
+    assert "a.approver || (st === 'EXPIRED'" in SCRIPT  # APR-03: no decider shown as pending/expired, never the requester
 
 
 def _luminance(hex6: str) -> float:
@@ -329,7 +329,7 @@ def test_new01_backlog_and_no_model_name():
     from console_source import console_markup, console_script
     js, html = console_script(), console_markup()
     assert "function effStatus(r)" in js and "'BACKLOG'" in js
-    assert "list.filter(r => effStatus(r) === appState.statusFilter)" in js
+    assert "effStatus(r) !== appState.statusFilter) return false;  // NEW-01" in js  # QCOUNT-01: shared queueMatches
     assert 'data-st-filter="BACKLOG"' in html and 'id="l1-kpi-backlog"' in html
     assert "md.model" not in js, "model name must not be rendered"
     assert "applyLiveOnly(!!m.live_only)" in js

@@ -140,7 +140,8 @@ L2 = AgentProfile(
                          "no lateral movement/persistence/exfiltration claim without evidence",
                          "risk with named factors", "response plan advisory with rollback"),
     handoff_kind="response_review", handoff_target=ADMIN,
-    examples=("Điều tra sự cố của alert này", "Đề xuất giả thuyết săn mối đe doạ", "Kế hoạch ứng phó cho alert này"),
+    examples=("Điều tra sự cố của alert này", "Đề xuất giả thuyết săn mối đe doạ", "Kế hoạch ứng phó cho alert này",
+              "IP nào tấn công nhiều nhất 7 ngày qua?", "Hàng đợi đang tồn đọng gì?"),
 )
 
 ADMIN_PROFILE = AgentProfile(
@@ -177,8 +178,8 @@ ADMIN_PROFILE = AgentProfile(
     ),
     default_task="overview", alert_task=None,
     evaluation_criteria=("numbers come from live stores", "governance gaps named", "no change performed by the agent"),
-    examples=("Tổng quan quản trị hôm nay", "Có phê duyệt nào sắp hết hạn?", "Có truy cập bị từ chối gần đây không?",
-              "Chi phí Gemini 7 ngày qua"),
+    examples=("Tổng quan quản trị hôm nay", "IP nào tấn công nhiều nhất 7 ngày qua?", "Có phê duyệt nào sắp hết hạn?",
+              "Có truy cập bị từ chối gần đây không?", "Chi phí Gemini 7 ngày qua"),
 )
 
 DEV = AgentProfile(

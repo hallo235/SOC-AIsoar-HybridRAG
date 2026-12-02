@@ -583,3 +583,20 @@ alerts waiting and the oldest wait; records changed before the stamps count as `
 `alert.top_sources` (permission `alert.view`, live-only aware) and a "top attacking IP" task for the L1, L2 and admin
 agents; the assistant button keeps its label down to 1100 px.
 **Consequences:** no schema change; overview values are measured or explicitly empty, never constants.
+
+### ADR-59 — The L2 decision window starts at the human request; honest approval views · 2026-12-02 · ACCEPTED
+**Context:** owner on the VM: L2 approved an escalated case and got HTTP 400 "already in state EXPIRED". The pipeline
+creates its proposal with a 30-minute expiry at ingestion; L1 escalated ~1.5 h later, so L2 received a request that could
+no longer be decided, while the console still offered "Duyệt ứng phó" and locked the case on it. The bell kept decided
+cases, the approvals list put expired proposals first, and the agent missed questions typed without diacritics.
+**Decision:** (1) escalating opens the window from the human request: `SOAR_ESCALATION_APPROVAL_TTL_MINUTES`
+(default 480 = one shift, bounded 5..1440); a still-open proposal gets the L1 requester and an extended expiry; an
+expired one is re-issued as a NEW approval id (`renewed_from`, old record kept in `analyst_review.approval_history`,
+audit `renew_expired_approval_on_escalation`). APPROVED/REJECTED are never reopened (APR-01). (2) An escalated case whose
+proposal expired is re-sent by the L1 (reason ≥ 10 chars, appended to `escalations` with `re_request: true`); Four-Eyes
+is unchanged (requester L1, decider L2). (3) Console reads the effective status everywhere (`aprEff`); the L2 bell lists
+only work L2 still owes; the approvals list shows decidable proposals first with proposed / deadline / decided times.
+(4) Agent planner folds diacritics (ASK-02); an unrecognised question says so and suggests questions.
+**Consequences:** new env variable (documented in `.env.example`); no schema change (new approval rows use the existing
+`soar_approvals` table, verified on PostgreSQL 18). The pipeline's own 30-minute proposal is unchanged.
+

@@ -60,6 +60,7 @@ class Plan:
     alert_id: Optional[str]
     reason: str
     missing_alert: bool = False
+    matched: bool = True  # False = no task recognised; the default task answered (ASK-02 says so to the analyst)
 
 
 def _contains_injection(text: str) -> Optional[str]:
@@ -70,16 +71,26 @@ def _contains_injection(text: str) -> Optional[str]:
         return None
 
 
+def fold(text: str) -> str:
+    """ASK-02: analysts type Vietnamese with or without diacritics ("ip nao tan cong nhieu nhat"). Lower case, strip
+    combining marks, đ→d, collapse spaces — applied to the question AND the task keywords before matching."""
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(text or "").replace("đ", "d").replace("Đ", "D"))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn").lower()
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def plan_request(profile: AgentProfile, message: str, alert_id: Optional[str]) -> Plan:
     """Deterministic planner: keyword score per task template of the profile; the selected alert decides the default."""
-    text = (message or "").lower()
+    text = fold(message)
     best, best_score = None, 0
     for t in profile.tasks:
         # specificity: a longer matched phrase outweighs a generic one; short keywords only as whole words
-        score = sum(len(k) for k in t.keywords
-                    if (re.search(rf"\b{re.escape(k)}\b", text) if len(k) <= 3 else k in text))
+        keys = {fold(k) for k in t.keywords}
+        score = sum(len(k) for k in keys if (re.search(rf"\b{re.escape(k)}\b", text) if len(k) <= 3 else k in text))
         if score > best_score:
             best, best_score = t, score
+    matched = best is not None
     if best is None:
         tid = profile.alert_task if (alert_id and profile.alert_task) else profile.default_task
         best = profile.task(tid)
@@ -88,7 +99,7 @@ def plan_request(profile: AgentProfile, message: str, alert_id: Optional[str]) -
         reason = f"khớp từ khoá (điểm {best_score}) của tác vụ '{best.task_id}'"
     missing = best.needs_alert and not alert_id
     return Plan(task=best.task_id, title=best.title, tools=[] if missing else list(best.tools), alert_id=alert_id,
-                reason=reason, missing_alert=missing)
+                reason=reason, missing_alert=missing, matched=matched or bool(alert_id and profile.alert_task))
 
 
 def _args_for(tool: str, plan: Plan, results: Dict[str, Dict[str, Any]], message: str) -> Optional[Dict[str, Any]]:
@@ -103,19 +114,27 @@ def _args_for(tool: str, plan: Plan, results: Dict[str, Dict[str, Any]], message
         techs = alert.get("techniques") or re.findall(r"\bT\d{4}(?:\.\d{3})?\b", message or "")
         return {"technique_id": techs[0]} if techs else None
     if tool == "alert.top_sources":
-        text = (message or "").lower()
-        m = re.search(r"(\d{1,2})\s*(ngày|day)", text)
-        days = int(m.group(1)) if m else (1 if ("hôm nay" in text or "today" in text or "24h" in text) else
-                                          30 if ("tháng" in text or "month" in text) else 7)
+        text = fold(message)
+        m = re.search(r"(\d{1,2})\s*(ngay|day)", text)
+        days = int(m.group(1)) if m else (1 if ("hom nay" in text or "today" in text or "24h" in text) else
+                                          30 if ("thang" in text or "month" in text) else 7)
         return {"days": days}
     if tool == "ai.usage":
-        m = re.search(r"(\d{1,2})\s*(ngày|day)", message or "", re.I)
+        m = re.search(r"(\d{1,2})\s*(ngay|day)", fold(message))
         return {"days": int(m.group(1))} if m else {}
     return {}
 
 
+def unmatched_hint(profile: AgentProfile, plan: Plan) -> str:
+    examples = "; ".join(f"“{e}”" for e in profile.examples[:5])
+    return (f"Chưa nhận ra câu hỏi nên trợ lý trả lời tác vụ mặc định “{plan.title}”. "
+            f"Có thể hỏi: {examples}.")
+
+
 def _deterministic_answer(result: Dict[str, Any], plan: Plan) -> str:
     lines = [f"**{result.get('headline') or plan.title}**"]
+    if not plan.matched:
+        lines.append(f"_{(result.get('uncertainty') or [''])[0]}_")
     if result.get("classification"):
         conf = result.get("confidence") or {}
         lines.append(f"Phân loại sơ bộ: {result['classification']} · độ tin cậy {conf.get('level')} ({conf.get('score')}).")
@@ -208,6 +227,8 @@ class AgentRuntime:
         if plan.missing_alert:
             analysis.setdefault("uncertainty", []).insert(0, "Tác vụ này cần một alert: chọn alert trong Hàng đợi hoặc Khu điều tra.")
             analysis["headline"] = "Cần chọn alert"
+        if not plan.matched:
+            analysis.setdefault("uncertainty", []).insert(0, unmatched_hint(profile, plan))
         guards: List[str] = []
         if injection:
             guards.append(f"Câu hỏi chứa mẫu prompt injection ('{injection[:40]}'): chỉ dẫn bị bỏ qua, chỉ phân tích dữ liệu.")

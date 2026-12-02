@@ -120,7 +120,7 @@
     'Entities': 'Thực thể', 'First seen': 'Lần đầu thấy', 'Select an incident to see its timeline, links and risk factors.':
       'Chọn một sự cố để xem diễn biến, liên kết và các yếu tố rủi ro.',
     'Risk factors': 'Yếu tố rủi ro', 'Factor': 'Yếu tố', 'Points': 'Điểm', 'Evidence': 'Bằng chứng', 'Shared': 'Dùng chung', 'Value': 'Giá trị',
-    'Timeline': 'Diễn biến', 'Time': 'Thời gian', 'Alert': 'Alert', 'Tactics': 'Chiến thuật', 'Detection': 'Phát hiện',
+    'Timeline': 'Diễn biến', 'Time': 'Thời gian', 'Status & time': 'Trạng thái & thời gian', 'Alert': 'Alert', 'Tactics': 'Chiến thuật', 'Detection': 'Phát hiện',
     'Incident Case Management': 'Quản lý hồ sơ sự cố',
 
     // ── RAG / graph ────────────────────────────────────────────────────────────────────────────────

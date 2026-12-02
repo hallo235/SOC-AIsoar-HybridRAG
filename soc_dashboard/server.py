@@ -29,7 +29,8 @@ from soc_knowledge.catalog import source_catalog
 from soc_knowledge.dry_run import run_knowledge_dry_run
 from soar.orchestrator import SOAROrchestrator
 from soar.rule_engine import RuleEngine
-from soar.approval_store import SYSTEM_REQUESTER, ApprovalStore, effective_approval_status, is_self_approval
+from soar.approval_store import (SYSTEM_REQUESTER, ApprovalStore, effective_approval_status, is_self_approval,
+                                 open_for_human_request)
 from soar.iam.bootstrap import bootstrap_iam
 from soc_dashboard.iam_guard import require_permission, require_auth, require_ui_auth, get_current_user
 from soc_dashboard.iam_routes import iam_routes
@@ -1155,6 +1156,13 @@ class DashboardService:
                                                         "trạng thái. Thêm ghi chú nếu cần bổ sung thông tin.")
         if target_status == "ESCALATED" and cur_status != "ESCALATED" and len(str(decision_note or "").strip()) < 10:
             raise HTTPException(status_code=400, detail="Chuyển L2 cần lý do (ít nhất 10 ký tự) để L2 biết vì sao.")
+        # ADR-59: an escalated case whose proposal expired before L2 decided — the L1 sends the request again.
+        cur_approval = ((current_rec or {}).get("analyst_review") or {}).get("approval") or {}
+        re_request = (target_status == "ESCALATED" and cur_status == "ESCALATED" and cur_approval.get("approval_id")
+                      and effective_approval_status(cur_approval) == "EXPIRED")
+        if re_request and len(str(decision_note or "").strip()) < 10:
+            raise HTTPException(status_code=400, detail="Đề xuất đã hết hạn: gửi lại yêu cầu cho L2 cần lý do "
+                                                        "(ít nhất 10 ký tự).")
         _guard_analyst_transition(current_rec, str(new_status))
 
         try:
@@ -1177,7 +1185,8 @@ class DashboardService:
         # Four-Eyes: người escalate một hồ sơ có approval đang chờ trở thành "người yêu cầu" của approval đó
         # và vì vậy không được tự phê duyệt nó.
         if str(new_status).upper().strip() == "ESCALATED":
-            updated = self._stamp_approval_requester(updated, reviewed_by, actor_user_id) or updated
+            updated = self._stamp_approval_requester(updated, reviewed_by, actor_user_id,
+                                                     re_request_note=decision_note if re_request else None) or updated
 
         await self.events.publish("recommendation-updated", {
             "recommendation_id": rec_id,
@@ -1270,19 +1279,23 @@ class DashboardService:
                 return merged, rec
         return persisted, rec
 
-    def _stamp_approval_requester(self, rec: Optional[Dict[str, Any]], username: str, user_id: Optional[str]) -> Optional[Dict[str, Any]]:
-        """Gán người escalate làm requested_by cho approval PENDING (chỉ khi chưa có người yêu cầu là con người)."""
+    def _stamp_approval_requester(self, rec: Optional[Dict[str, Any]], username: str, user_id: Optional[str],
+                                  re_request_note: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Người escalate trở thành requested_by của approval (Four-Eyes: không tự duyệt được). ADR-59: cửa sổ quyết
+        định tính từ lúc con người yêu cầu; đề xuất đã hết hạn được cấp approval mới (bản cũ vào approval_history)."""
         if not rec:
             return None
         review = dict(rec.get("analyst_review") or {})
-        approval = dict(review.get("approval") or {})
-        if not approval.get("approval_id") or str(approval.get("status") or "PENDING").upper() != "PENDING":
+        approval, expired, action = open_for_human_request(dict(review.get("approval") or {}), username, user_id)
+        if action == "unchanged":
             return None
-        if approval.get("requested_by") not in (None, "", SYSTEM_REQUESTER):
-            return None  # giữ nguyên người yêu cầu đầu tiên; người sau không được ghi đè
-        approval["requested_by"] = username
-        approval["requested_by_user_id"] = user_id
-        approval["executed"] = False
+        if expired is not None:
+            review["approval_history"] = (list(review.get("approval_history") or []) + [expired])[-20:]
+        if re_request_note:
+            review["escalations"] = (list(review.get("escalations") or []) + [{
+                "by": username or "unknown", "user_id": user_id, "at": approval.get("created_at"),
+                "note": str(re_request_note).strip()[:2000], "from_status": "ESCALATED", "re_request": True,
+                "renewed_from": approval.get("renewed_from")}])[-20:]
         review["approval"] = approval
         self.orchestrator.approval_store.hydrate({**approval, "event_id": approval.get("event_id") or rec.get("alert_id")})
         self.orchestrator.approval_store.set_requester(approval["approval_id"], username, user_id)
@@ -1292,7 +1305,7 @@ class DashboardService:
             analyst_review=review,
             reviewed_by=username,
             actor_user_id=user_id,
-            audit_action="request_approval_escalation",
+            audit_action="renew_expired_approval_on_escalation" if action == "renewed" else "request_approval_escalation",
         )
 
     async def record_approval(self, request: Request) -> JSONResponse:
@@ -1559,7 +1572,10 @@ class DashboardService:
                 live_ids = set()
             approvals_map = {k: v for k, v in approvals_map.items() if v.get("event_id") in live_ids}
         all_approvals = list(approvals_map.values())
-        all_approvals.reverse()
+        # APR-03 (owner, VM 2026-12-02): the merge order put the oldest (expired, 11-28) first and pushed today's
+        # PENDING proposals to the end — past the default limit. Decidable proposals first, newest first in each group.
+        all_approvals.sort(key=lambda a: str(a.get("created_at") or "")[:19], reverse=True)
+        all_approvals.sort(key=lambda a: str(a.get("status") or "").upper() != "PENDING")
 
         if status_filter:
             target_status = status_filter.strip().upper()

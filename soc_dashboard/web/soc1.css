@@ -1519,3 +1519,23 @@ body.topbar-compact #role-workspace-select { max-width: 150px; text-overflow: el
 .kpi-bar > span { display: block; height: 100%; background: #22c55e; }
 .kpi-bar[data-level="warn"] > span { background: #f59e0b; }
 .kpi-bar[data-level="bad"] > span { background: #ef4444; }
+
+/* APR-03: approval times (proposed / deadline / decided) */
+.appr-times { margin-top:4px; white-space: normal; min-width: 120px; font-family: var(--font-mono, monospace); font-size: 11.5px; line-height: 1.5; color: var(--text-secondary, #9aa4b2); }
+.appr-times .appr-deadline { color: var(--warn, #f0b429); }
+.appr-times .appr-expired { opacity: .75; }
+
+/* QCOUNT-01: count inside filter pills */
+.pill-btn .pill-count { display:inline-block; margin-left:6px; padding:0 6px; border-radius:9px; font-size:10.5px; font-family:var(--font-mono, monospace); background:rgba(127,127,127,.18); line-height:16px; }
+.pill-btn.active .pill-count { background:rgba(255,255,255,.25); }
+
+/* APR-04 (owner 2026-12-02): on laptop widths the approvals table was wider than the view and .table-card clips
+   overflow, so the Approve / Reject column was cut off and could not be reached. Text cells wrap here; the card scrolls
+   horizontally as a last resort instead of hiding the decision buttons. Scoped to the approvals view. */
+#view-response-approval .table-card { overflow-x: auto; }
+#view-response-approval .soc-table td { white-space: normal; vertical-align: top; }
+#view-response-approval .soc-table td:first-child code,
+#view-response-approval .soc-table td:last-child { white-space: nowrap; }
+#view-response-approval .soc-table td:nth-child(6) { min-width: 180px; max-width: 260px; }
+#view-response-approval .soc-table .who { overflow-wrap: anywhere; }
+#view-response-approval .soc-table th { white-space: normal; }
