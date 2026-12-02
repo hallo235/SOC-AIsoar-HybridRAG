@@ -444,6 +444,24 @@ def t_mitre_lookup(ports: Ports, technique_id: str) -> Dict[str, Any]:
         raise ValueError("technique_id must look like T1110 or T1110.001")
     out = bounded_tool_registry._tool_read_mitre_graph(tid)
     out["graph_live"] = bool(ports.allow_live_graph)
+    if ports.allow_live_graph:
+        # ADR-61: the live SKG (Neo4j, READ session, fixed parameterised Cypher) adds the technique's tactics and the
+        # Security-Datasets attack scenarios that use it. Only when the deployment enabled the live graph.
+        from soar.knowledge_retriever import Neo4jKnowledgeRetriever
+        retriever = Neo4jKnowledgeRetriever(timeout=5.0)
+        try:
+            techs, _, tools = retriever._query_live_neo4j(tid)
+            out["graph"] = {"status": "SUCCESS", "techniques": techs[:3], "tools": tools[:8],
+                            "scenarios": [{k: (str(v)[:300] if v is not None else None) for k, v in sc.items()}
+                                          for sc in (getattr(retriever, "_last_scenarios", None) or [])[:3]]}
+            if techs and out.get("status") == "NOT_FOUND_IN_LOCAL_MAPPING":
+                out.update(status="FOUND_IN_LIVE_GRAPH", title=techs[0].get("title"),
+                           tactic=", ".join(techs[0].get("tactics") or []) or None, tools=tools[:8],
+                           source="neo4j_skg_live")
+        except Exception as exc:
+            out["graph"] = {"status": "UNAVAILABLE", "error": type(exc).__name__}
+        finally:
+            retriever.close()
     return out
 
 

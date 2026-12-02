@@ -212,6 +212,10 @@
     if (conf.level) chips.push(`<span class="chip chip-wf plain" title="${esc(conf.calibration || '')}">Độ tin cậy ${esc(conf.level)} (${esc(conf.score)})</span>`);
     if (a.escalation) chips.push(`<span class="chip ${a.escalation.recommended ? 'chip-approval' : 'chip-wf plain'}">${a.escalation.recommended ? 'Nên chuyển L2' : 'Chưa cần chuyển L2'}</span>`);
     chips.push(`<span class="chip chip-wf plain" title="${esc(out.ai && out.ai.guard || '')}">${out.ai && out.ai.mode === 'gemini' ? 'AI diễn giải' : 'Phân tích quy tắc'}${out.ai && out.ai.status !== 'OK' ? ' · ' + esc(out.ai.status) : ''}</span>`);
+    const route = (out.task || {}).route || {};  // ADR-61: how the question was understood
+    if (route.method) chips.push(`<span class="chip chip-wf plain" data-route="${esc(route.method)}" title="${esc((out.task || {}).reason || '')}">${route.method === 'gemini' ? 'Gemini hiểu câu hỏi' : 'Mô hình ý định'}${route.confidence === 'LOW' ? ' (chưa chắc)' : ''}</span>`);
+    const kn = (a.knowledge || []).map(k => `<li><span class="agent-ref">${esc(k.id)}</span> ${esc(k.title)} <span class="action-note">(${esc(k.source || k.origin)} · ${esc(k.knowledge_class)})</span>
+        ${k.verified ? '<span class="chip chip-wf plain">đã kiểm duyệt</span>' : '<span class="chip chip-approval">chưa xác minh</span>'}</li>`).join('');
     const guards = (out.guards || []).map(g => `<div class="agent-guard">${esc(g)}</div>`).join('');
     const findings = (a.findings || []).map(f => `<li class="agent-f" data-k="${esc(f.kind)}"><span class="agent-k">${esc(KIND_LABEL[f.kind] || f.kind)}</span>
         <span class="agent-ref">${esc(f.id)}</span> ${esc(f.text)} ${(f.evidence || []).map(r => `<span class="agent-ev" title="Công cụ ${esc((out.evidence || {})[r] ? out.evidence[r].tool : r)}">${esc(r)}</span>`).join('')}</li>`).join('');
@@ -227,6 +231,7 @@
     return `${guards}<div class="agent-answer">${mdLite(out.answer || '')}</div>
       <div class="agent-chips">${chips.join(' ')}</div>
       ${findings ? `<details open><summary>Phát hiện (${(a.findings || []).length})</summary><ul class="agent-list">${findings}</ul></details>` : ''}
+      ${kn ? `<details open data-knowledge-sources><summary>Nguồn tri thức (Hybrid RAG · MITRE/Neo4j)</summary><ul class="agent-list">${kn}</ul></details>` : ''}
       ${(a.knowledge_context || []).length ? `<details><summary>Tri thức tham khảo (ngữ cảnh, không phải sự thật về alert)</summary><ul class="agent-list">${knowledgeHtml(a.knowledge_context)}</ul></details>` : ''}
       ${tl ? `<details><summary>Dòng thời gian</summary><ul class="agent-list">${tl}</ul></details>` : ''}
       ${hunt ? `<details open><summary>Giả thuyết săn</summary><ul class="agent-list">${hunt}</ul></details>` : ''}

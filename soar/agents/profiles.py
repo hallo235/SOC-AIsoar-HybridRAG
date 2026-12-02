@@ -35,6 +35,7 @@ class TaskTemplate:
     keywords: Tuple[str, ...]
     tools: Tuple[str, ...]
     needs_alert: bool = False
+    knowledge: bool = False  # ADR-61: the intent model also learns this task from the governed knowledge corpus
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,7 @@ L1 = AgentProfile(
                     "platform": False, "engineering": False},
     tasks=(
         TaskTemplate("triage", "Triage alert đang chọn", ("triage", "phân loại", "đánh giá", "phân tích", "alert này",
-                                                          "nghiêm trọng", "severity", "true positive", "là gì"),
+                                                          "nghiêm trọng", "severity", "true positive"),
                      ("alert.get", "alert.related", "knowledge.search"), needs_alert=True),
         TaskTemplate("false_positive", "Xét dương tính giả", ("false positive", "dương tính giả", "fp", "bỏ qua",
                                                                "nhiễu", "benign", "lành tính"),
@@ -88,12 +89,19 @@ L1 = AgentProfile(
         TaskTemplate("escalation", "Chuẩn bị gói chuyển L2", ("escalat", "chuyển l2", "chuyển lên", "leo thang",
                                                               "gói chuyển", "bàn giao"),
                      ("alert.get", "alert.related", "knowledge.search"), needs_alert=True),
+        TaskTemplate("knowledge", "Hỏi đáp chuyên môn (Hybrid RAG)", ("là gì", "giải thích", "khái niệm", "định nghĩa",
+                                                                        "kỹ thuật tấn công", "cách phát hiện",
+                                                                        "phòng chống", "giảm thiểu", "mitigation",
+                                                                        "att&ck", "tactic", "technique", "what is",
+                                                                        "explain", "how to detect", "kiến thức",
+                                                                        "tri thức"),
+                     ("knowledge.search", "mitre.lookup"), knowledge=True),
         TaskTemplate("top_sources", "IP tấn công nhiều nhất", ("ip nào tấn công", "tấn công nhiều nhất", "ip tấn công", "tấn công nhiều", "nhiều nhất",
                                                                "top ip", "ip nào", "nguồn tấn công", "kẻ tấn công",
                                                                "attacker", "top source", "most active", "xếp hạng ip"),
                      ("alert.top_sources",)),
         TaskTemplate("queue", "Tình hình hàng đợi", ("hàng đợi", "queue", "tồn đọng", "backlog", "bao nhiêu alert",
-                                                     "ưu tiên", "ca trực", "hôm nay"),
+                                                     "ưu tiên", "ca trực"),
                      ("alert.queue_summary",)),
     ),
     default_task="queue", alert_task="triage",
@@ -128,6 +136,13 @@ L2 = AgentProfile(
         TaskTemplate("response_plan", "Kế hoạch ứng phó", ("ứng phó", "response", "ngăn chặn", "contain", "khôi phục",
                                                            "rollback", "kế hoạch", "chặn"),
                      ("alert.get", "incident.correlate", "approval.of_alert", "knowledge.search"), needs_alert=True),
+        TaskTemplate("knowledge", "Hỏi đáp chuyên môn (Hybrid RAG)", ("là gì", "giải thích", "khái niệm", "định nghĩa",
+                                                                        "kỹ thuật tấn công", "cách phát hiện",
+                                                                        "phòng chống", "giảm thiểu", "mitigation",
+                                                                        "att&ck", "tactic", "technique", "what is",
+                                                                        "explain", "how to detect", "kiến thức",
+                                                                        "tri thức"),
+                     ("knowledge.search", "mitre.lookup"), knowledge=True),
         TaskTemplate("top_sources", "IP tấn công nhiều nhất", ("ip nào tấn công", "tấn công nhiều nhất", "ip tấn công", "tấn công nhiều", "nhiều nhất",
                                                                "top ip", "ip nào", "nguồn tấn công", "kẻ tấn công",
                                                                "attacker", "top source", "most active", "xếp hạng ip"),
@@ -140,8 +155,7 @@ L2 = AgentProfile(
                          "no lateral movement/persistence/exfiltration claim without evidence",
                          "risk with named factors", "response plan advisory with rollback"),
     handoff_kind="response_review", handoff_target=ADMIN,
-    examples=("Điều tra sự cố của alert này", "Đề xuất giả thuyết săn mối đe doạ", "Kế hoạch ứng phó cho alert này",
-              "IP nào tấn công nhiều nhất 7 ngày qua?", "Hàng đợi đang tồn đọng gì?"),
+    examples=("Điều tra sự cố của alert này", "Đề xuất giả thuyết săn mối đe doạ", "Kế hoạch ứng phó cho alert này"),
 )
 
 ADMIN_PROFILE = AgentProfile(
@@ -178,8 +192,8 @@ ADMIN_PROFILE = AgentProfile(
     ),
     default_task="overview", alert_task=None,
     evaluation_criteria=("numbers come from live stores", "governance gaps named", "no change performed by the agent"),
-    examples=("Tổng quan quản trị hôm nay", "IP nào tấn công nhiều nhất 7 ngày qua?", "Có phê duyệt nào sắp hết hạn?",
-              "Có truy cập bị từ chối gần đây không?", "Chi phí Gemini 7 ngày qua"),
+    examples=("Tổng quan quản trị hôm nay", "Có phê duyệt nào sắp hết hạn?", "Có truy cập bị từ chối gần đây không?",
+              "Chi phí Gemini 7 ngày qua"),
 )
 
 DEV = AgentProfile(

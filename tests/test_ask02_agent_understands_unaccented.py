@@ -52,12 +52,14 @@ def test_unaccented_time_window_is_read():
     assert _args_for("alert.top_sources", plan, {}, "top ip thang nay") == {"days": 30}
 
 
-def test_unrecognised_question_says_so_and_suggests_questions():
+def test_unrecognised_question_says_so_and_names_the_tasks_not_sample_questions():
+    """ADR-61 (owner 2026-12-03: "đừng thêm câu mẫu"): the hint lists what the agent can do, never canned questions."""
     from soar.agents.runtime import _deterministic_answer, unmatched_hint
     plan = plan_request(PROFILES["admin"], "xin chao ban", None)
     assert not plan.matched and plan.task == "overview"
     hint = unmatched_hint(PROFILES["admin"], plan)
-    assert "Chưa nhận ra câu hỏi" in hint and "IP nào tấn công nhiều nhất" in hint
+    assert "Chưa nhận ra câu hỏi" in hint and "IP tấn công nhiều nhất" in hint and "Chi phí và token Gemini" in hint
+    assert not any(e in hint for e in PROFILES["admin"].examples)
     text = _deterministic_answer({"headline": "Tổng quan quản trị", "findings": [], "uncertainty": [hint]}, plan)
     assert "Chưa nhận ra câu hỏi" in text.splitlines()[1]
 

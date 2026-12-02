@@ -127,6 +127,8 @@ def _tool_gaps(results: Dict[str, Dict[str, Any]], f: Findings) -> int:
 def analyze_l1(task: str, results: Dict[str, Dict[str, Any]], message: str) -> Dict[str, Any]:
     f = Findings()
     gaps = _tool_gaps(results, f)
+    if task == "knowledge":
+        return _knowledge_answer(results, f, gaps)
     if task == "queue":
         return _queue_result(results, f, gaps)
     if task == "top_sources":
@@ -305,6 +307,62 @@ def _top_sources_result(results: Dict[str, Dict[str, Any]], f: Findings, gaps: i
             "recommendations": recs, "uncertainty": uncertainty}
 
 
+def _knowledge_answer(results: Dict[str, Dict[str, Any]], f: Findings, gaps: int) -> Dict[str, Any]:
+    """ADR-61 domain question: the answer is built ONLY from the governed Hybrid RAG corpus (WAF playbooks, curated
+    knowledge, RELEASED imports, ChromaDB chunks) and the MITRE lookup (curated SKG mapping; the live Neo4j SKG when the
+    deployment enables the live graph). Each passage keeps its source, knowledge class and whether it is verified;
+    unverified knowledge is labelled as such. Nothing here is a fact about an alert."""
+    kb, kref = _ok(results, "knowledge.search")
+    mitre, mref = _ok(results, "mitre.lookup")
+    passages: List[Dict[str, Any]] = []
+    if kb is not None:
+        retr = {k: (v or {}).get("status") for k, v in (kb.get("retrievers") or {}).items()}
+        for name, st in retr.items():
+            if st not in ("SUCCESS",):
+                f.add(GAP, f"Nguồn tri thức {name}: {st}.", kref)
+                gaps += 1
+        for h in kb.get("results") or []:
+            if h.get("prompt_injection_suspected") or not (h.get("text") or "").strip():
+                continue
+            verified = h.get("knowledge_class") in ("curated_knowledge", "curated_static_mapping")
+            passages.append({"id": f"K{len(passages) + 1}", "title": h.get("title"), "origin": h.get("origin"),
+                             "knowledge_class": h.get("knowledge_class"), "verified": verified,
+                             "score": h.get("score"), "excerpt": (h.get("text") or "")[:280],
+                             "source": ((h.get("provenance") or {}).get("source_name")), "evidence": [kref]})
+            if len(passages) >= 5:
+                break
+    for p in passages:
+        f.add(FACT if p["verified"] else HYPOTHESIS,
+              f"[{p['id']}] {p['title']} ({p['source'] or p['origin']}, "
+              f"{'tri thức đã kiểm duyệt' if p['verified'] else 'tri thức CHƯA xác minh'}): {p['excerpt']}", kref)
+    if mitre and mitre.get("technique_id") and mitre.get("status") != "NOT_FOUND_IN_LOCAL_MAPPING":
+        f.add(FACT, f"MITRE {mitre['technique_id']} {mitre.get('title') or ''} — tactic {mitre.get('tactic') or '?'}"
+                    + (f"; {mitre['description']}" if mitre.get("description") else "")
+                    + (f"; công cụ thường gặp: {', '.join(mitre['tools'][:5])}" if mitre.get("tools") else "")
+                    + f" (nguồn: {mitre.get('source') or 'SKG'}).", mref)
+        for sc in (mitre.get("graph") or {}).get("scenarios", [])[:3]:
+            f.add(FACT, f"Kịch bản trong đồ thị tri thức Neo4j: {sc.get('title')} — {str(sc.get('description') or '')[:200]}",
+                  mref)
+    elif mitre and mitre.get("status") == "NOT_FOUND_IN_LOCAL_MAPPING":
+        f.add(GAP, f"Kỹ thuật {mitre.get('technique_id')} không có trong SKG cục bộ"
+                   + ("" if mitre.get("graph_live") else " và đồ thị Neo4j live không bật") + ".", mref)
+        gaps += 1
+    found = f.count(FACT) + f.count(HYPOTHESIS)
+    if not found:
+        f.add(GAP, "Kho tri thức được quản trị không có tài liệu khớp câu hỏi — không trả lời ngoài tri thức.", kref)
+        gaps += 1
+    verified = sum(1 for p in passages if p["verified"]) + (1 if mitre and mitre.get("title") else 0)
+    uncertainty = ["Câu trả lời chỉ dựa trên kho tri thức Hybrid RAG/MITRE của hệ thống; xếp hạng là lexical (BM25), "
+                   "cần đối chiếu nguồn trích dẫn."]
+    if passages and not verified:
+        uncertainty.append("Mọi đoạn tìm được đều là tri thức CHƯA xác minh (chỉ tham khảo).")
+    return {"task": "knowledge", "headline": "Hỏi đáp chuyên môn (Hybrid RAG)", "findings": f.items,
+            "knowledge": passages,
+            "confidence": _confidence(0.4 if found else 0.2, min(verified, 3), gaps,
+                                      [f"{len(passages)} đoạn tri thức, {verified} đã kiểm duyệt"]),
+            "recommendations": [], "uncertainty": uncertainty}
+
+
 def _queue_result(results: Dict[str, Dict[str, Any]], f: Findings, gaps: int) -> Dict[str, Any]:
     q, ref = _ok(results, "alert.queue_summary")
     if not q:
@@ -339,6 +397,8 @@ def _asset_criticality(host: Optional[str]) -> Optional[str]:
 def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> Dict[str, Any]:
     f = Findings()
     gaps = _tool_gaps(results, f)
+    if task == "knowledge":
+        return _knowledge_answer(results, f, gaps)
     if task == "queue":
         return _queue_result(results, f, gaps)
     if task == "top_sources":

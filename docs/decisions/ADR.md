@@ -615,3 +615,25 @@ connection. The Indexer client keeps the strict profile (pull still BLOCKED; sam
 Recommended follow-up for the lab after the defence: re-issue the root CA with `keyUsage=critical,keyCertSign,cRLSign`
 and remove the pin.
 
+
+### ADR-61 — Agent intent learned from the system's data; domain answers from Hybrid RAG + MITRE/Neo4j · 2026-12-03 · ACCEPTED (owner)
+**Context:** the owner rejected recognising questions with added sample questions ("đừng thêm câu mẫu, dựa vào dữ liệu,
+tri thức, LLM, Neo4j, Chroma"). The ADR-48 planner matched hand-written keyword phrases; a question worded differently, or
+a domain question ("sql injection là gì"), fell to the default task. Gemini on the Free Tier key cannot be fine-tuned.
+**Decision:** (1) `soar/agents/intent.py`: each profile trains, at first use, a pure-Python TF-IDF retrieval classifier
+(diacritic-folded words, bigrams, character n-grams for long words; time windows removed as arguments) from task
+metadata, the descriptions of the governed tools each task runs, and — for tasks marked `knowledge` — every chunk of the
+governed Hybrid RAG corpus (WAF playbooks, curated knowledge, RELEASED imports, ChromaDB chunks) plus the SKG MITRE
+mapping. Retrained when the corpus index changes. Sample questions (`examples`) are never training data; the examples
+added on 2026-12-02 were removed and the "not understood" hint lists the agent's tasks instead. (2) Below HIGH confidence
+(`INTENT_CONFIDENT_SCORE` 0.30 / margin 0.10) the runtime asks Gemini to choose ONE of the profile's task ids (enum
+schema, question delimited as untrusted); an unknown or foreign id is ignored, 429/503 keeps the model's plan
+(AI_DEGRADED). The LLM still never chooses a tool and every tool still checks the caller's permission. (3) New L1/L2 task
+`knowledge`: `knowledge.search` with the question itself + `mitre.lookup` (technique typed, named as an attack in the SKG
+mapping, or cited by the retrieved passages); `mitre.lookup` adds the live Neo4j SKG (technique, tactics, Security-Datasets
+scenarios; READ session, fixed Cypher) only when the deployment enables the live graph. Answers cite `[K#]` passages with
+source, class and verified/unverified; Gemini phrasing is told to use only those passages and stays under the G-1 guard.
+**Consequences:** no new dependency, no schema/env change. Evaluation (held-out, 30 questions in the tests, 50 + 18
+off-topic in the lead's scratch set): all routed correctly; off-topic ≤ 0.135 vs weakest genuine 0.15 — thin, which is
+why every non-HIGH question also goes to Gemini. Known limit: a single shared word can still mislead the model
+("kể chuyện" ~ "chuyển L2"). Response field `task.route` shows how the question was understood.

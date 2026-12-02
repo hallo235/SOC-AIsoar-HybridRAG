@@ -4,6 +4,14 @@
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
+## 0--. Agent intent from data 2026-12-03 (lead) — read first
+- ADR-61: `soar/agents/intent.py` (learned intent model), runtime Gemini template choice when unsure, L1/L2 `knowledge`
+  task (Hybrid RAG + MITRE, live Neo4j only when the live graph is enabled), console shows sources and how the question
+  was understood. Examples added 2026-12-02 removed (owner: no sample questions).
+- Evidence: full suite (SQLite) 2022 passed / 63 skipped; `tests/test_adr61_agent_intent_model.py` mutation 3/3; browser
+  ADR-61 64/64, assistant + INV-01 guards pass (isolated :8766 demo copies).
+- Next: build the patch for this commit and apply on the VM after 252d789 (code-only, same alembic head).
+
 ## 0-. EDR connection 2026-12-02 night (lead) — read first
 - Lab root CA confirmed out of band (file SHA-256 `c0ad3448…`, cert fingerprint `1C:48:…:B9:65`), installed on the VM as
   `/etc/soc-aisoar/wazuh-api-root-ca.pem`; `openssl` verifies the 55000 chain, SOAR's strict profile refused it (no Key
