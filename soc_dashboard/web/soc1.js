@@ -1074,6 +1074,23 @@
     const t = Date.parse(String((apr || {}).expires_at || ''));
     return Number.isFinite(t) ? new Date(t).toLocaleString(isVi() ? 'vi-VN' : 'en-GB', { hour12: false }) : '—';
   }
+  /* INV-01: L2 investigation entry points next to the decision (read-only; the server checks every tool). */
+  const INV_ACTIONS = [
+    ['Điều tra sâu', 'Deep investigation', 'Điều tra sự cố của alert này: dòng thời gian, tương quan host/IP/user, chuỗi tấn công'],
+    ['Săn mối đe doạ', 'Threat hunt', 'Đề xuất giả thuyết săn mối đe doạ và truy vấn cho alert này'],
+    ['Kế hoạch ứng phó', 'Response plan', 'Kế hoạch ứng phó cho alert này (ngăn chặn, loại bỏ, khôi phục, rollback)'],
+  ];
+  function investigateBarHtml(rec) {
+    const vi = isVi(), aid = rec.alert_id || '';
+    const ask = INV_ACTIONS.map(([v, e, q]) => `<button class="btn btn-sm" data-inv-ask onclick="invAsk(${jsArg(q)}, ${jsArg(aid)})">${vi ? v : e}</button>`).join('');
+    return `<div class="inv-tools" data-no-i18n><span class="action-note">${vi ? 'Điều tra thêm' : 'Investigate further'}:</span>
+      ${ask}<button class="btn btn-sm" onclick="switchView('incidents')">${vi ? 'Chuỗi tấn công' : 'Attack chain'}</button></div>`;
+  }
+  window.invAsk = function(question, alertId) {
+    if (!(window.socAgentAsk && window.socAgentAsk(question, alertId))) {
+      alert(isVi() ? 'Trợ lý AI chưa sẵn sàng cho vai trò này (hoặc đang trả lời câu trước).' : 'The assistant is not available for this role (or still answering).');
+    }
+  };
   function analystActionsHtml(rec, curStatus) {
     const vi = isVi(), id = rec.recommendation_id;
     const apr = ((rec.analyst_review || {}).approval || {}).approval_id ? rec.analyst_review.approval : (rec.approval || {});  // the persisted approval carries the current requester
@@ -1097,7 +1114,7 @@
           : `<button class="btn btn-primary btn-sm" onclick="decideFromInvestigation(${jsArg(id)}, 'APPROVED')">${vi ? 'Duyệt ứng phó' : 'Approve response'}</button><button class="btn btn-sm wf-dismiss" onclick="decideFromInvestigation(${jsArg(id)}, 'REJECTED')">${vi ? 'Từ chối' : 'Reject'}</button>`)
         : '';
       const take = escalated && !pending ? `<button class="btn btn-sm" onclick="changeRecStatus(${jsArg(id)}, 'IN_REVIEW')">${vi ? 'Nhận xử lý (L2)' : 'Take case (L2)'}</button>` : '';
-      return `<div class="action-bar" data-no-i18n>${decide}${take}${note}</div>${expiredNote}
+      return `<div class="action-bar" data-no-i18n>${decide}${take}${note}</div>${expiredNote}${investigateBarHtml(rec)}
         <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(aprStatus || '—')}</b> · ${proposal}${apr.requested_by ? ` · ${vi ? 'yêu cầu bởi' : 'requested by'} <b>${esc(apr.requested_by)}</b>` : ''}.
         ${self ? (vi ? 'Bạn là người yêu cầu: người khác phải quyết định (Four-Eyes).' : 'You requested it: another person must decide (Four-Eyes).') : ''}
         ${pending ? (live ? `<b>${vi ? 'EDR thực thi thật:' : 'EDR live:'}</b> ${vi ? 'duyệt sẽ gửi lệnh Wazuh active response tới agent (qua cổng kiểm soát).' : 'approving sends the Wazuh active response to the agent (governed gateway).'}`

@@ -93,11 +93,62 @@ def _parse(ts: Any) -> Optional[datetime]:
         return None
 
 
-# ── real HTTPS transport (stdlib, strict TLS — same context builder as the Indexer client) ──────────────────────────
+# ── real HTTPS transport (stdlib, strict TLS — same context builder as the Indexer client; ADR-60 pinned exception) ─
 
-def make_transport(ca_file: str) -> Callable[..., Dict[str, Any]]:
+def _norm_fp(value: str) -> str:
+    return "".join(ch for ch in str(value or "").lower() if ch in "0123456789abcdef")
+
+
+def _single_cert_sha256(ca_file: str) -> Optional[str]:
+    """SHA-256 of the DER certificate when the file holds exactly ONE PEM certificate, else None."""
+    import re as _re
+    import ssl
+    try:
+        pem = open(ca_file, "r", encoding="ascii", errors="strict").read()
+    except (OSError, UnicodeDecodeError):
+        return None
+    blocks = _re.findall(r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", pem, _re.S)
+    if len(blocks) != 1 or "PRIVATE KEY" in pem:
+        return None
+    try:
+        return hashlib.sha256(ssl.PEM_cert_to_DER_cert(blocks[0])).hexdigest()
+    except ValueError:
+        return None
+
+
+def api_tls_context(ca_file: str):
+    """TLS context for the Wazuh Manager API (ADR-60).
+
+    Default: the same strict context as the Indexer client (RFC 5280 profile, VERIFY_X509_STRICT, no partial chain).
+    The lab's root CA from wazuh-certs-tool has no Key Usage extension, which the strict profile rejects although the
+    chain is otherwise valid. When WAZUH_API_CA_PIN_SHA256 is set, it must equal the SHA-256 fingerprint of the ONE
+    certificate in WAZUH_API_CA_FILE; only then the RFC 5280 profile check is relaxed for this context. Everything
+    else stays verified: chain to that pinned root only, signature, validity, hostname (check_hostname), TLS >= 1.2,
+    no partial chain. A pin that does not match refuses the connection (fail closed)."""
+    import ssl
     from soar.wazuh_indexer.client import build_tls_context
     ctx = build_tls_context(ca_file)
+    raw = os.getenv("WAZUH_API_CA_PIN_SHA256", "").strip()
+    if not raw:
+        return ctx
+    pin = _norm_fp(raw)
+    if len(pin) != 64 or any(ch not in "0123456789abcdefABCDEF: " for ch in raw):
+        raise WazuhApiError("WAZUH_API_CA_PIN_SHA256 must be a SHA-256 fingerprint (64 hex digits)")
+    actual = _single_cert_sha256(ca_file)
+    if actual is None:
+        raise WazuhApiError("WAZUH_API_CA_PIN_SHA256 is set: WAZUH_API_CA_FILE must hold exactly one certificate")
+    if actual != pin:
+        raise WazuhApiError("WAZUH_API_CA_FILE does not match WAZUH_API_CA_PIN_SHA256 (refusing the connection)")
+    ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    ctx.verify_flags &= ~ssl.VERIFY_X509_PARTIAL_CHAIN
+    if not (ctx.check_hostname and ctx.verify_mode == ssl.CERT_REQUIRED):
+        raise WazuhApiError("TLS verification must stay on (hostname + certificate required)")
+    logger.info("Wazuh API TLS: pinned root CA %s…; RFC 5280 strict profile relaxed for this CA only (ADR-60)", pin[:16])
+    return ctx
+
+
+def make_transport(ca_file: str) -> Callable[..., Dict[str, Any]]:
+    ctx = api_tls_context(ca_file)
 
     def transport(method: str, url: str, headers: Optional[Dict[str, str]] = None, json: Any = None,
                   timeout: float = 10.0, verify: bool = True, auth: Optional[tuple] = None) -> Dict[str, Any]:

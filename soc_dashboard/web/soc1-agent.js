@@ -237,6 +237,7 @@
       ${l1HandoffHtml(a.l1_handoff)}
       ${triageReviewHtml(out)}
       ${l2ReportHtml(out)}
+      ${followUpHtml(out)}
       ${handoff}`;
   }
 
@@ -250,6 +251,19 @@
       ${h.facts ? `<b>Sự thật L1</b><ul class="agent-list">${list(h.facts)}</ul>` : ''}
       ${h.gaps ? `<b>Thiếu dữ liệu</b><ul class="agent-list">${list(h.gaps)}</ul>` : ''}
       ${h.questions_for_l2 ? `<b>Câu hỏi cho L2</b><ul class="agent-list">${list(h.questions_for_l2)}</ul>` : ''}</details>`;
+  }
+
+  /* INV-01: the agent panel covers the Actions panel, so the next investigative step is offered inside the answer. */
+  const FOLLOW_UPS = { investigate: ['hunt', 'response_plan'], hunt: ['investigate', 'response_plan'],
+    response_plan: ['investigate', 'hunt'] };
+  const FOLLOW_Q = { investigate: ['Điều tra sâu', 'Điều tra sự cố của alert này: dòng thời gian, tương quan host/IP/user, chuỗi tấn công'],
+    hunt: ['Săn mối đe doạ', 'Đề xuất giả thuyết săn mối đe doạ và truy vấn cho alert này'],
+    response_plan: ['Kế hoạch ứng phó', 'Kế hoạch ứng phó cho alert này (ngăn chặn, loại bỏ, khôi phục, rollback)'] };
+  function followUpHtml(out) {
+    const task = (out.task || {}).id, aid = (out.task || {}).alert_id;
+    if (!st.profile || st.profile.profile !== 'soc_l2' || !aid || !FOLLOW_UPS[task]) return '';
+    return `<div class="agent-followups" data-followups><span class="action-note">Hỏi tiếp:</span>${FOLLOW_UPS[task].map(t =>
+      `<button type="button" class="agent-chip" data-q="${esc(FOLLOW_Q[t][1])}">${esc(FOLLOW_Q[t][0])}</button>`).join('')}</div>`;
   }
 
   function l2ReportHtml(out) {
@@ -357,6 +371,13 @@
     });
   }
 
+  function wireFollowUps(node) {
+    node.querySelectorAll('[data-followups] .agent-chip').forEach(b => b.onclick = () => {
+      if (st.busy) return;
+      document.getElementById('agent-input').value = b.dataset.q; send();
+    });
+  }
+
   async function send() {
     const input = document.getElementById('agent-input');
     const text = input.value.trim();
@@ -388,6 +409,7 @@
       if (hb) hb.onclick = () => sendHandoff(body, hb);
       wireTriageReview(wait, body);
       wireL2Report(wait, body);
+      wireFollowUps(wait);
     } catch (err) {
       wait.className = 'agent-msg assistant error';
       wait.innerHTML = 'Không trả lời được: ' + esc(err.message);
@@ -503,6 +525,23 @@
       wireL2Report(node, out);
     });
   }
+
+  /* INV-01 (owner 2026-12-02: "L2 only has Approve and Add note — how do I investigate further?"). The investigation
+     tools live in the role agent (read-only, permission-checked by the server); the Actions panel starts them on the
+     alert being investigated. A different alert starts a new conversation bound to it. */
+  window.socAgentAsk = function(question, alertId) {
+    if (!st.profile || !question || st.busy) return false;
+    if (alertId && st.sessionAlertId !== alertId) {
+      st.sessionId = null; st.pendingHandoff = null;
+      const chat = chatBox(); chat.innerHTML = ''; delete chat.dataset.session;
+    }
+    if (alertId) st.sessionAlertId = alertId;
+    st.useContext = true; st.tab = 'chat';
+    render(); toggle(true);
+    document.getElementById('agent-input').value = String(question).slice(0, 2000);
+    send();
+    return true;
+  };
 
   mount();
   loadProfile();

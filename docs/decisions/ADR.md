@@ -600,3 +600,18 @@ only work L2 still owes; the approvals list shows decidable proposals first with
 **Consequences:** new env variable (documented in `.env.example`); no schema change (new approval rows use the existing
 `soar_approvals` table, verified on PostgreSQL 18). The pipeline's own 30-minute proposal is unchanged.
 
+### ADR-60 — Pinned exception to the RFC 5280 strict profile for the lab's Wazuh root CA · 2026-12-02 · ACCEPTED (owner)
+**Context:** the Manager API (55000) certificate is valid for `<wazuh-tailnet-fqdn>` and chains to the lab root CA
+(wazuh-certs-tool; SHA-256 fingerprint `1C:48:2D:F7:…:B9:65`, verified with the partner out of band). That root has
+`BasicConstraints CA:TRUE` but no Key Usage; SOAR's strict profile (`VERIFY_X509_STRICT`, ADR-31) refuses it ("CA cert
+does not include key usage extension"), while openssl's default verification accepts the chain. Re-issuing the lab PKI
+(API, Indexer, Dashboard, Filebeat) just before the defence was judged riskier.
+**Decision (owner):** `soar/edr/live_bridge.py` (`api_tls_context`): default unchanged (strict). Only when
+`WAZUH_API_CA_PIN_SHA256` is set AND equals the SHA-256 of the single certificate in `WAZUH_API_CA_FILE` (no key, no
+bundle) the strict *profile* flag is cleared for the Manager API context. Still enforced: CERT_REQUIRED, chain to that
+pinned root only (no partial chain), signatures, validity, hostname, TLS ≥ 1.2. A malformed or mismatching pin refuses the
+connection. The Indexer client keeps the strict profile (pull still BLOCKED; same decision can be applied there later).
+**Consequences:** new env variable; real-TLS tests (`tests/test_adr60_wazuh_api_pinned_ca.py`, mutation-checked).
+Recommended follow-up for the lab after the defence: re-issue the root CA with `keyUsage=critical,keyCertSign,cRLSign`
+and remove the pin.
+
