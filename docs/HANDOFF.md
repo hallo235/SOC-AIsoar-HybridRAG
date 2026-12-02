@@ -4,7 +4,15 @@
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
-## 0. Final gate 2026-12-01 (lead) — read first
+## 0a. Final VM update 2026-12-02 (lead) — read first
+- Gemini key rotated (GEM-03) in the local `.env` and `D:/soar-secrets/vm_ai_edr_keys.env`; old copies in `D:/soar-backups/keys/`.
+- Final release = code-only patch `D:/soar-release/soar-patch-c327004fa058.tar.gz` (verified identical to `c327004`,
+  same alembic head and requirements as the VM) + `vm_ai_edr_setup.sh`. Owner guide with incident playbook (UI / backend /
+  business / EDR states): `D:/soar-release/CAP_NHAT_CUOI_c327004_EDR_HUONG_DAN.md` (outside git: contains the lab LAN IP).
+- Evidence: STATE §3 rows of 2026-12-02. Not done: VM install, first live active-response call (needs the lab, guide part D).
+- Next action: owner runs guide parts A→D on the VM and sends the outputs of B and C.
+
+## 0. Final gate 2026-12-01 (lead)
 - Report: [audit/FINAL_GRADUATION_READINESS_REPORT.md](audit/FINAL_GRADUATION_READINESS_REPORT.md); verdict
   `READY_FOR_ISOLATED_WAZUH_INTEGRATION` (live Wazuh BLOCKED, Gemini live / real AR NOT_TESTED).
 - Committed and pushed as `3ada072` (2026-12-01): G-1 grounding guard (ADR-52, `soar/grounding_guard.py`), G-3 L2 continuation +

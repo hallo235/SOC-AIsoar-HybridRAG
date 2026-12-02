@@ -41,6 +41,9 @@
 ## 3. Latest verified test results
 | Date | Command | Result |
 |---|---|---|
+| 2026-12-02 | final audit of `c327004`: `python -m pytest -q -k "not test_real_wazuh_sender_to_real_http_server_end_to_end"` | **1944 passed, 62 skipped, 0 failed** (SQLite); same with `SOAR_EPHEMERAL_PG_URL` on a fresh PostgreSQL 18 cluster: **1999 passed, 7 skipped, 0 failed** (cluster deleted afterwards) |
+| 2026-12-02 | browser guards `D:/soar-tools/qa_ui` (isolated copy of the demo DBs, :8766) | Sign out 38/38, multi-tab L1→L2 flow 24/24, assistant + MTTA 10/10; 0 JS errors |
+| 2026-12-02 | `scripts/gemini_model_probe.py` with the rotated key (GEM-03) | `gemini-3.5-flash-lite` HTTP 200, schema OK; `gemini-3.1-flash-lite` 503 (provider overload) |
 | 2026-12-01 | `python -m pytest -rs -q -k "not test_real_wazuh_sender_to_real_http_server_end_to_end"` after durable outbox fix | **1838 passed, 63 skipped, 1 deselected, 1 warning**; zero live/real-data access attempts |
 | 2026-12-01 | `SOAR_EPHEMERAL_PG_URL=…/soc_reliability_ephemeral python -m pytest -rs -q tests/test_qa_agent_soar_data.py` | **31 passed** on a newly created local PostgreSQL 18 cluster; included L1 review atomicity/concurrency, handoff constraints and duplicate-message integrity handling |
 | 2026-12-01 | Isolated PostgreSQL approval first-decision-wins, summary-list and append-only-audit test modules | **21 passed**; case preservation, summary and append-only audit |

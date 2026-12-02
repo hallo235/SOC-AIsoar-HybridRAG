@@ -98,7 +98,7 @@ Evidence labels as in [CLAUDE.md](../CLAUDE.md) §2. Update your row when you st
 | A-03 | P1 | DONE | owner | Backup then `alembic upgrade head` on live `soar_db` (DB-01) | `alembic current` = `d3f5a7b9c1e2` (head since ADR-34) | A-02 | VERIFIED 2026-11-28: backup + restore test, `alembic upgrade` a7c3e5d9b1f2 → d3f5a7b9c1e2 on `soar_db`, Four-Eyes valid, 4 audit triggers |
 | A-04 | P1 | BLOCKED | owner | Remove/rotate published-password accounts on staging (CRED-02) | published passwords no longer log in | A-02 | — |
 | T-01 | P1 | BLOCKED | owner + partner | Approve Tailscale policy (Model A); real e-mails; policy hash | `validate_policy.py --strict` VALID + written approval | — | ADR-19 |
-| GEM-02 | P2 | BLOCKED | owner | Gemini billing/paid tier decision; GEM-03 rotate the key exposed in a screenshot (2026-11-26) | decision recorded; key rotated | — | — |
+| GEM-02 | P2 | BLOCKED | owner | Gemini billing/paid tier decision; GEM-03 key rotated 2026-12-02 (new key also shared as a screenshot — rotate again after the defence) | decision recorded; key rotated | — | — |
 
 ## Done (recent)
 | ID | Status | Evidence |
