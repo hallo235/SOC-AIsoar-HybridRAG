@@ -24,7 +24,7 @@ Both build from ONE commit (never the working tree) and refuse a tree with CRLF 
 ```bash
 python scripts/release/build_patch.py <sha> --out D:/soar-release        # dev host: soar-patch-<sha12>.tar.gz + .sha256
 # copy the archive and deploy/ubuntu/apply_patch.sh to the host (/tmp), then on the host:
-sudo bash /tmp/apply_patch.sh /tmp/soar-patch-<sha12>.tar.gz              # --check first for a dry run
+sudo bash /tmp/apply_patch.sh /tmp/soar-patch-<sha12>.tar.gz              # no dry-run flag: steps 1-4 are gates before any file is replaced
 ```
 The patch carries `soar/`, `soc_dashboard/` and `playbooks/` (runtime playbook data, ADR-42). The script refuses a patch whose Alembic head or `requirements.txt` hash differs from the host, never touches `.env`,
 TLS, nginx, systemd, `.venv`, the database or Tailscale, and restores the previous code if `/api/v1/system/liveness`
