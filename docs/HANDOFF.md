@@ -20,7 +20,10 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 - VM 2026-12-03: patch dd3df72 installed; `vm_connect_edr.sh` reached the manager (TLS pin + login OK, API 4.14.11) but
   `GET /agents?select=…` → 400 (F-081, fixed in the follow-up commit; .env restored by the script). First attempt timed
   out once (Tailscale path idle), second was fine.
-- Next: owner installs the follow-up patch, re-runs `vm_connect_edr.sh`, opens a case as L2 → "Trạng thái EDR" →
+- VM 2026-12-03 16:33Z: patch 896704209c85 applied (gates OK, READY); `vm_connect_edr.sh` → HEALTH UP (API 4.14.11,
+  pinned CA), agents 001 web01 **active**, 002 dc01 **disconnected**; SOAR_EDR_AGENTS=001,002, rules 100120/100301;
+  live blocking OFF (owner pressed Enter). EDR connection: VERIFIED (read path). Live block: NOT VERIFIED.
+- Next: partner reconnects the dc01 Wazuh agent (S7); opens a case as L2 → "Trạng thái EDR" →
   "Kiểm tra kết nối Wazuh" (read-only) and sends the output; S4 rehearsal with the lab when the partner is ready.
 
 ## 0--. Agent intent from data 2026-12-03 (lead) — read first
