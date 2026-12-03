@@ -659,3 +659,13 @@ connection and handover.
   the edit dialog keeps LOCKED. Previously a manual LOCKED was auto-cleared at the next login (security defect).
 **Consequences:** no schema, env or dependency change (code-only patch). Early manual unblock is still not offered:
 the Wazuh `firewall-drop` removes the block itself after `SOAR_EDR_BLOCK_TTL_S`.
+
+## ADR-63 — EDR execution scope widened to every lab detection rule (2026-12-04, owner)
+**Context:** live blocking was ON for S4 (100120) and S7 (100301) only; the owner approved an S2 (100103) case and SOAR
+refused it by scope. Owner: "thêm hết vào đi để chặn".
+**Decision:** `SOAR_EDR_RULE_IDS` on the VM lists every rule of `playbooks/lab/detection_catalog.yaml` (100101, 100103,
+100110, 100120, 100201–100206, 100301, 100304, 100305). Set in `.env` by the owner (not in git). All other guards are
+unchanged: Four-Eyes with a human requester, agent scope `SOAR_EDR_AGENTS` (web01, dc01 — alerts of fw01/wazuh01 are
+still refused), never-block/internal ranges, one block per IP per agent per TTL (15 min, then Wazuh removes it).
+**Consequences:** S1/S2/S4 from kali on web01 can now be blocked, which also stops the attacker for the following lab
+scenarios for 15 min — the lab partner is told before a rehearsal. Rollback: restore `.env.bak.rules`.

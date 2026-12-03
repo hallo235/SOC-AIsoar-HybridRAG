@@ -2125,7 +2125,7 @@
       if (ex && typeof ex === 'object') {
         const lab = (EXEC_LABEL[String(ex.state || '').toUpperCase()] || [ex.state, ex.state])[vi ? 0 : 1];
         alert((vi ? `Đã ghi quyết định ${decision}. Thực thi EDR: ${lab}` : `Decision ${decision} recorded. EDR execution: ${lab}`)
-              + (ex.reason || ex.error ? ` — ${ex.reason || ex.error}` : ''));
+              + (ex.reason || ex.error ? ` — ${edrReason(ex.reason || ex.error)}` : ''));
       } else {
         alert(vi ? `Đã ghi quyết định ${decision} (chỉ khuyến nghị, executed: false).` : `Decision recorded successfully: ${decision} (executed: false advisory maintained).`);
       }
