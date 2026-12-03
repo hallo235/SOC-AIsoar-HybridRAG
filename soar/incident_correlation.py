@@ -8,7 +8,8 @@ incident lists its alert ids, and the attack chain uses only the MITRE ATT&CK ta
 
 * provenance never mixes: synthetic/demo alerts are never correlated with live ones (`source_mode` is part of the key);
 * hub entities (one value on more than `hub_threshold` alerts — NAT gateways, scanners, shared service accounts) do not
-  create links, otherwise one IP would glue unrelated activity together; they are reported as a limitation;
+  create links, otherwise one IP would glue unrelated activity together; they are reported as a limitation. A source IP
+  is a hub only when it also reaches `hub_min_targets` distinct hosts: an attacker focused on one host stays linked;
 * the incident risk score is a transparent sum of named factors, each with its points and evidence alert ids;
   it is a triage heuristic, not a probability, and never triggers an action.
 """
@@ -42,6 +43,9 @@ MAX_ALERTS = 5000
 class CorrelationConfig:
     window_seconds: float = 1800.0
     hub_threshold: int = 50
+    # VM 2026-12-04: one attacker IP hammering ONE host (kali → web01, 156 alerts) is the incident to reconstruct, not
+    # shared infrastructure. A source IP is a hub only when it also reaches many distinct hosts (gateway/NAT pattern).
+    hub_min_targets: int = 5
     max_alerts: int = MAX_ALERTS
 
 
@@ -231,7 +235,12 @@ def correlate_alerts(records: Iterable[Dict[str, Any]], config: Optional[Correla
     for a in alerts:
         for et, ev in a.entities.items():
             counts[(a.source_mode, et, ev)] += 1
-    hubs = {k for k, c in counts.items() if c > cfg.hub_threshold}
+    targets: Dict[Tuple[str, str], set] = defaultdict(set)
+    for a in alerts:
+        if a.entities.get("src_ip") and a.entities.get("host"):
+            targets[(a.source_mode, a.entities["src_ip"])].add(a.entities["host"])
+    hubs = {k for k, c in counts.items() if c > cfg.hub_threshold
+            and (k[1] != "src_ip" or len(targets.get((k[0], k[2]), ())) >= cfg.hub_min_targets)}
 
     uf = _UnionFind(len(alerts))
     links: List[Tuple[int, int, str, str, float]] = []

@@ -2515,7 +2515,7 @@
     status.textContent = `${fmtInt(sum.alerts_considered)} alert(s) → ${fmtInt(sum.incidents)} incident(s), ${fmtInt(sum.multi_alert_incidents)} with correlated activity`
       + (sum.record_limit_reached ? ' · RECORD LIMIT REACHED (older alerts not read)' : '')
       + ((sum.hub_entities || []).length ? ` · ${sum.hub_entities.length} hub entit(ies) not used for linking` : '');
-    if (!incidentsCache.length) { list.innerHTML = `<tr><td colspan="6" class="ai-usage-empty">${esc(multiOnly ? 'No multi-alert incidents in this window.' : 'No alerts in this window.')}</td></tr>`; return; }
+    if (!incidentsCache.length) { list.innerHTML = `<tr><td colspan="6" class="ai-usage-empty">${esc(multiOnly ? (isVi() ? 'Không có sự cố nhiều alert trong khoảng thời gian này.' : 'No multi-alert incidents in this window.') : (isVi() ? 'Không có alert trong khoảng thời gian này.' : 'No alerts in this window.'))}</td></tr>`; return; }
     list.innerHTML = incidentsCache.slice(0, 200).map((inc, idx) => {
       const r = inc.risk || {};
       const ents = Object.entries(inc.entities || {}).filter(([, v]) => (v || []).length).map(([k, v]) => `${k}: ${v.slice(0, 2).join(', ')}${v.length > 2 ? ` +${v.length - 2}` : ''}`).join(' · ');

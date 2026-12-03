@@ -26,7 +26,12 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 - 2026-12-03 17:28:40Z rehearsal D (owner + lab): live blocking ON, scope widened (ADR-63); soc_l1 escalated an S2
   (100103) case, soc2 approved → Wazuh AR firewall-drop on web01: iptables DROP for kali, kali lost connectivity
   (curl timeout 17:29:22Z, lab-verified). Live block: VERIFIED. Auto-unblock (652) expected ~17:43:40Z — pending.
-- Next: confirm 652/UNBLOCKED in the console; partner reconnects the dc01 Wazuh agent (S7); opens a case as L2 → "Trạng thái EDR" →
+- Lab 2026-12-04: auto-delete 17:43:41Z did not clear iptables and a second 'add' appeared 17:44:43Z (SOAR only sends
+  on an L2 approval; a later approval after the 900 s window is a new block); built-in 651/652 not firing in the lab
+  since 02/12 (partner investigating); partner removed the block via API, web01 clean. Owner: live blocking stays ON,
+  async ingestion to be enabled (499s). `D:/soar-release/vm_connect_edr.sh` now keeps a previous ON state and an
+  owner-widened rule scope.
+- Next: confirm 651/652 once the lab restores them; partner reconnects the dc01 Wazuh agent (S7); opens a case as L2 → "Trạng thái EDR" →
   "Kiểm tra kết nối Wazuh" (read-only) and sends the output; S4 rehearsal with the lab when the partner is ready.
 
 ## 0--. Agent intent from data 2026-12-03 (lead) — read first

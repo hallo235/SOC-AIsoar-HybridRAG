@@ -58,11 +58,19 @@ def test_live_and_synthetic_are_never_correlated():
 
 
 def test_hub_entity_does_not_glue_unrelated_alerts():
-    alerts = [_a(f"h{i}", i * 0.1, ip="10.0.0.1") for i in range(6)]
+    alerts = [_a(f"h{i}", i * 0.1, ip="10.0.0.1", host=f"srv-{i}") for i in range(6)]  # one IP → 6 hosts: gateway
     out = correlate_alerts(alerts, CorrelationConfig(hub_threshold=5))
     assert out["summary"]["incidents"] == 6
     assert out["summary"]["hub_entities"] == ["live:src_ip=10.0.0.1"]
     assert "hub entities not used" in " ".join(out["incidents"][0]["limitations"])
+
+
+def test_attacker_focused_on_one_host_is_one_incident_not_a_hub():
+    """VM 2026-12-04: 156 alerts kali 10.10.10.66 → web01 gave 156 single-alert incidents (IP and host both hubs)."""
+    alerts = [_a(f"k{i}", i * 0.1, ip="10.10.10.66", host="web01", tactics=("Initial Access",)) for i in range(60)]
+    out = correlate_alerts(alerts, CorrelationConfig(hub_threshold=50))
+    assert out["summary"]["incidents"] == 1 and len(out["incidents"][0]["alert_ids"]) == 60
+    assert out["summary"]["hub_entities"] == ["live:host=web01"]
 
 
 def test_placeholder_entities_never_link():
