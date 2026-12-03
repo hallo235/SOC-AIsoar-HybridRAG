@@ -29,7 +29,10 @@ TACTIC_ORDER: Tuple[str, ...] = (
     "Exfiltration", "Impact",
 )
 _TACTIC_INDEX = {t.lower(): i for i, t in enumerate(TACTIC_ORDER)}
-_TACTIC_ALIASES = {"command & control": "command and control", "c2": "command and control"}
+# ATT&CK v20 đổi TA0005 "Defense Evasion" -> "Stealth" và tách TA0112 "Defense Impairment"; SKG nạp v20 (STIX)
+# còn Wazuh vẫn gắn tên cũ -> quy về cùng một bậc kill-chain.
+_TACTIC_ALIASES = {"command & control": "command and control", "c2": "command and control",
+                   "stealth": "defense evasion", "defense impairment": "defense evasion"}
 
 ENTITY_TYPES = ("src_ip", "user", "host")
 _NULL_VALUES = {"", "unknown", "none", "null", "n/a", "na", "-", "0.0.0.0", "127.0.0.1", "::1", "localhost",

@@ -238,6 +238,22 @@ class RetrievedKnowledge:
 # Node Technique không phải ID ATT&CK thật nhưng tồn tại trong SKG với source "MITRE ATT&CK" (Mission 4N.33 audit).
 INVALID_TECHNIQUE_IDS = {"T0000"}
 SCENARIO_EVIDENCE_LIMIT = 3
+MITIGATION_EVIDENCE_LIMIT = 3
+TECHNIQUE_DESCRIPTION_CHARS = 320
+
+
+def _technique_detail(tech: Dict[str, Any]) -> str:
+    """Mô tả ATT&CK (đã làm sạch khi nạp STIX) + mitigation, gắn một lần cho mỗi kỹ thuật; rỗng nếu node không có."""
+    parts: List[str] = []
+    desc = str(tech.get("description") or "").strip()
+    if desc:
+        if len(desc) > TECHNIQUE_DESCRIPTION_CHARS:
+            desc = desc[:TECHNIQUE_DESCRIPTION_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:") + " …"
+        parts.append(f"Mô tả ATT&CK: {desc}")
+    mitigations = [m for m in (tech.get("mitigations") or []) if m]
+    if mitigations:
+        parts.append("Biện pháp giảm thiểu ATT&CK: " + "; ".join(mitigations) + ".")
+    return (" " + " ".join(parts)) if parts else ""
 
 
 class Neo4jKnowledgeRetriever:
@@ -264,29 +280,13 @@ class Neo4jKnowledgeRetriever:
             from neo4j import GraphDatabase
             if getattr(GraphDatabase.driver, "__name__", "") == "_blocked_driver":
                 return None
-            driver = GraphDatabase.driver(
-                self.uri,
-                auth=(self.user, self.password),
+            from soar.neo4j_tls import open_verified_driver
+            # TLS luôn được xác minh; KHÔNG còn hạ xuống neo4j+ssc (CLAUDE.md §3) — xem soar/neo4j_tls.py.
+            driver = open_verified_driver(
+                self.uri, self.user, self.password,
                 max_connection_lifetime=300,
                 connection_timeout=self.timeout,
             )
-            if str(self.uri).startswith("neo4j+s://"):
-                try:
-                    driver.verify_connectivity()
-                except Exception as conn_err:
-                    if any(k in repr(conn_err).lower() for k in ("routing", "ssl", "certificate", "serviceunavailable", "security")):
-                        try:
-                            driver.close()
-                        except Exception:
-                            pass
-                        ssc_uri = str(self.uri).replace("neo4j+s://", "neo4j+ssc://")
-                        logger.info("Retrying Neo4j connection with SSC encryption: %s", ssc_uri)
-                        driver = GraphDatabase.driver(
-                            ssc_uri,
-                            auth=(self.user, self.password),
-                            max_connection_lifetime=300,
-                            connection_timeout=self.timeout,
-                        )
             self._driver = driver
             return self._driver
         except Exception as exc:
@@ -330,17 +330,25 @@ class Neo4jKnowledgeRetriever:
         # READ access mode: Neo4j từ chối mọi thao tác ghi ở phía server (lớp bảo vệ thứ 2 sau query cố định).
         with driver.session(database=self.database, default_access_mode="READ") as session:
             # 1. Truy vấn Technique và Tactic liên kết
+            # Chỉ kỹ thuật được hỏi + kỹ thuật cha của nó (không kéo các sub-technique "anh em" mà alert không chỉ ra —
+            # SKG nạp đủ ATT&CK Enterprise từ STIX, xem scripts/ingest_attack_stix.py). Kỹ thuật khớp đúng ID đứng đầu.
             tech_cypher = """
             MATCH (t:Technique)
-            WHERE t.id = $tech_id OR t.id STARTS WITH $tech_prefix
+            WHERE t.id = $tech_id OR t.id = $tech_prefix
             OPTIONAL MATCH (t)-[:HAS_TACTIC]->(tac:AttackTactic)
             OPTIONAL MATCH (sc:AttackScenario)-[:USES_TECHNIQUE]->(t)
             OPTIONAL MATCH (sc)-[:USES_TOOL]->(tl:Tool)
-            RETURN t.id AS id, t.title AS title, collect(DISTINCT tac.name) AS tactics, collect(DISTINCT tl.name) AS tools
+            OPTIONAL MATCH (m:Mitigation)-[:MITIGATES]->(t)
+            WITH t, collect(DISTINCT tac.name) AS tactics, collect(DISTINCT tl.name) AS tools,
+                 collect(DISTINCT CASE WHEN m IS NULL THEN NULL ELSE m.id + ' ' + m.name END) AS mitigations
+            RETURN t.id AS id, t.title AS title, t.description AS description, tactics, tools,
+                   mitigations[0..$mitigation_limit] AS mitigations
+            ORDER BY CASE WHEN t.id = $tech_id THEN 0 ELSE 1 END, t.id
             LIMIT 5
             """
             prefix = technique_id.split(".")[0] if "." in technique_id else technique_id
-            tech_result = session.run(Query(tech_cypher, timeout=self.timeout), tech_id=technique_id, tech_prefix=prefix)
+            tech_result = session.run(Query(tech_cypher, timeout=self.timeout), tech_id=technique_id, tech_prefix=prefix,
+                                      mitigation_limit=MITIGATION_EVIDENCE_LIMIT)
             self._last_scenarios = []
             for rec in tech_result:
                 if str(rec["id"]) in INVALID_TECHNIQUE_IDS:
@@ -348,6 +356,8 @@ class Neo4jKnowledgeRetriever:
                 tech_data = {
                     "id": rec["id"],
                     "title": rec["title"] or f"ATT&CK Technique {rec['id']}",
+                    "description": str(rec["description"] or ""),
+                    "mitigations": [m for m in (rec["mitigations"] or []) if m],
                     "tactics": [t for t in rec["tactics"] if t],
                     "tools": [t for t in rec["tools"] if t],
                 }
@@ -460,7 +470,7 @@ class Neo4jKnowledgeRetriever:
                 tools = live_tools
 
                 for tech in matched_techs:
-                    for tactic in tech.get("tactics", []):
+                    for idx, tactic in enumerate(tech.get("tactics", [])):
                         evidence_items.append(GraphEvidenceItem(
                             evidence_id=f"ev-tech-{tech['id']}-{_slug(tactic)}",
                             source="neo4j_graph",
@@ -468,7 +478,8 @@ class Neo4jKnowledgeRetriever:
                             entity_value=tech["id"],
                             relationship="HAS_TACTIC",
                             target_value=tactic,
-                            description=f"Kỹ thuật {tech['id']} ({tech['title']}) thuộc chiến thuật {tactic} trong MITRE ATT&CK.",
+                            description=(f"Kỹ thuật {tech['id']} ({tech['title']}) thuộc chiến thuật {tactic} trong MITRE ATT&CK."
+                                         + (_technique_detail(tech) if idx == 0 else "")),
                             confidence=0.95,
                         ))
 
@@ -558,15 +569,20 @@ class Neo4jKnowledgeRetriever:
                 errors.append(f"Neo4j live query failed for {tid}: {type(exc).__name__}: {exc}")
                 continue
             for tech in techs:
+                detail_added = False
                 for tactic in tech.get("tactics", []):
                     ev_id = f"ev-tech-{tech['id']}-{_slug(tactic)}"
                     if ev_id in seen_ids:
                         continue
                     seen_ids.add(ev_id)
+                    detail = "" if detail_added else (_technique_detail(tech) or " Node không có mô tả.")
+                    detail_added = True
+                    title = tech.get("title") or tech["id"]
                     evidence_items.append(GraphEvidenceItem(
                         evidence_id=ev_id, source="neo4j_graph", entity_type="Technique", entity_value=tech["id"],
                         relationship="HAS_TACTIC", target_value=tactic,
-                        description=f"Neo4j SKG: kỹ thuật {tech['id']} thuộc chiến thuật {tactic} (MITRE ATT&CK; node không có mô tả).",
+                        description=(f"Neo4j SKG: kỹ thuật {tech['id']} ({title}) thuộc chiến thuật {tactic} (MITRE ATT&CK)."
+                                     + detail),
                         confidence=0.9,
                     ))
                 matched.append(tech)

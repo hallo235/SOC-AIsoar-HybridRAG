@@ -351,29 +351,13 @@ class OperationalSecurityGraph:
             from neo4j import GraphDatabase
             if getattr(GraphDatabase.driver, "__name__", "") == "_blocked_driver":
                 return None
-            driver = GraphDatabase.driver(
-                self.uri,
-                auth=(self.user, self.password),
+            from soar.neo4j_tls import open_verified_driver
+            # TLS luôn được xác minh; KHÔNG còn hạ xuống neo4j+ssc (CLAUDE.md §3) — xem soar/neo4j_tls.py.
+            driver = open_verified_driver(
+                self.uri, self.user, self.password,
                 max_connection_lifetime=300,
                 connection_timeout=self.timeout_s,
             )
-            if str(self.uri).startswith("neo4j+s://"):
-                try:
-                    driver.verify_connectivity()
-                except Exception as conn_err:
-                    if any(k in repr(conn_err).lower() for k in ("routing", "ssl", "certificate", "serviceunavailable", "security")):
-                        try:
-                            driver.close()
-                        except Exception:
-                            pass
-                        ssc_uri = str(self.uri).replace("neo4j+s://", "neo4j+ssc://")
-                        logger.info("Retrying Neo4j connection with SSC encryption: %s", ssc_uri)
-                        driver = GraphDatabase.driver(
-                            ssc_uri,
-                            auth=(self.user, self.password),
-                            max_connection_lifetime=300,
-                            connection_timeout=self.timeout_s,
-                        )
             self._driver = driver
             return self._driver
         except Exception as exc:

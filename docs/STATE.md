@@ -1,6 +1,6 @@
 # STATE — SOC-AIsoar-HybridRAG
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-04 (graduation release package)
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-04 (ADR-65 ATT&CK SKG)
 **Rule:** facts only, each with a label; older history lives in git. Update when status changes.
 
 ## 1. Snapshot
@@ -9,7 +9,7 @@
 | Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
 | Last pushed commit | see `docs/FINAL_RELEASE_REPORT.md` (graduation release 2026-12-04; code up to `9ab7d2e`) |
 | VM code (2026-12-03) | code-only patch `e54baff6990a` INSTALLED 19:43 UTC (VERIFIED from owner output: gates OK, READY, queue empty); `SOAR_ASYNC_INGESTION=true`; EDR live response ON, scope agents 001/002, rule ids = every lab rule (ADR-63) |
-| Uncommitted work | none; graduation package in `docs/FINAL_GRADUATION_REPORT.md`, `docs/final_submission/` (ADR-64) |
+| Uncommitted work | none (ADR-65 SKG/TLS work committed locally on 2026-12-04, not deployed to the VM — SKG-02) |
 | Staging/production host | full release `3ada072` installed 2026-12-01 13:11 UTC by the owner with the phase scripts (VERIFIED from phase 3/4 output: migration `d3f5a7b9c1e2 → f6b2c8d4e0a1`, liveness/readiness OK, `soar-api`/`soar-worker`/`nginx` active, Four-Eyes constraint valid, 4 audit triggers, 4 agent tables, queue PROCESSED 493 / DEAD_LETTER 0, no errors); pre-deploy DB backup `soar_db_backup_20261201_131018Z` + code snapshot kept on the VM; AI NOT_CONFIGURED (VM has no outbound DNS); EDR live response OFF; Wazuh push VERIFIED after the install: 4 live alerts 2026-12-01 20:16 (+07) → HTTP 202, queue PROCESSED 4, 4 recommendations, no dead-letter |
 | Alembic head | `f6b2c8d4e0a1` in code AND on the VM (since 2026-12-01 13:11 UTC) |
 | Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |
@@ -85,7 +85,8 @@ Skips: live tests (need `SOAR_LIVE_TESTS`), POSIX file modes, `SOAR_POSTGRES_INT
 | Operator CLI on Ubuntu (`/usr/local/bin/soar`) | VERIFIED 2026-11-30 (owner: `soar services`, `soar health`, `soar login`, `soar overview`) |
 | Code-only patch path (`apply_patch.sh`) | VERIFIED 2026-11-30 (`9bf095ce48bf` applied after PATCH-01; automatic backup) |
 | Wazuh active response (`soar_response`, :55000) | contract matched to the lab's real curl samples; live call NOT run (gateway off, owner decision) |
-| Neo4j Aura / ChromaDB contents | NOT VERIFIED since 4N.35 |
+| Neo4j Aura SKG | VERIFIED 2026-12-04 (ADR-65): MITRE ATT&CK Enterprise v20.1 from STIX loaded, 1,939 nodes / 20,670 relationships, 0 non-ATT&CK tactic edges; read back through `Neo4jKnowledgeRetriever` (T1059.001, T1110, T1190, T1047) |
+| ChromaDB contents | NOT VERIFIED since 4N.35 |
 | Live Gemini | PARTIALLY VERIFIED 2026-11-26 (Free Tier; 3.5/3.1-flash-lite respond) |
 
 ## 5. Open defects and risks (full list in [TASKS.md](TASKS.md))

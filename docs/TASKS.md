@@ -9,6 +9,7 @@ Evidence labels as in [CLAUDE.md](../CLAUDE.md) §2. Update your row when you st
 ## Active and ready
 | ID | P | Status | Owner | Scope | Acceptance criteria | Depends on | Evidence |
 |---|---|---|---|---|---|---|---|
+| SKG-02 | P1 | READY | lead + owner | Install the ADR-65 code (retriever query, `soar/neo4j_tls.py`, correlation aliases) on the VM with the code-only patch path; Aura already holds the v20.1 graph | VM retrieval for a sub-technique alert shows only that technique + parent; no `+ssc` in VM logs | owner approval to deploy | ADR-65; F-084/F-085 |
 | CITE-01 / EDR-L2-01 / ADM-01 (ADR-62) | P1 | REVIEW | lead | Owner 2026-12-03: no exposed citations; better L2 EDR operation; admin adds/locks/deletes accounts of every role; final update | Answers/API carry no citation ids, sources or excerpts; L2 sees what approving does before deciding + EDR status/probe; admin lock enforced (sessions revoked, no auto-unlock) for every role | ADR-61 | `tests/test_adm01_admin_manages_every_role.py`, `tests/test_edr_l2_01_preflight_and_status.py`, `tests/test_adr61_agent_intent_model.py` (CITE-01); not on the VM yet |
 | GRAD-REL (ADR-64) | P1 | REVIEW | lead | Owner 2026-12-04: final release + graduation package (report, defence script, Q&A, install guide, acceptance matrix, release report; 4 DOCX) | Docs match code and evidence; secrets scan clean; tests re-run on the release HEAD; committed and pushed | — | `docs/FINAL_RELEASE_REPORT.md` |
 | AGENT-INTENT (ADR-61) | P1 | REVIEW | lead | Owner: no sample questions; agent must learn from data, knowledge, LLM, Neo4j, Chroma | Intent model trained from task/tool metadata + governed Hybrid RAG corpus + SKG; Gemini picks a template when unsure; L1/L2 domain Q&A with cited sources | — | `tests/test_adr61_agent_intent_model.py` (mutation 3/3), browser 64/64; full suite 2022 passed / 63 skipped; not on the VM yet |
@@ -108,6 +109,7 @@ Evidence labels as in [CLAUDE.md](../CLAUDE.md) §2. Update your row when you st
 ## Done (recent)
 | ID | Status | Evidence |
 |---|---|---|
+| SKG-01 | DONE (2026-12-04) | ADR-65: ATT&CK Enterprise v20.1 in Aura (1,939 nodes / 20,670 rels, backup in `D:/soar-backups/neo4j`); `tests/test_attack_stix_skg.py` 11 passed; full suite 2050 passed / 63 skipped / 0 failed |
 | PROV-01 / A-10 | DONE | live provenance only from authenticated explicit declaration — commit `73ebce8` |
 | Q-4N40 | DONE | queue lease/fencing + webhook hardening — `73ebce8` |
 | W-PULL | DONE (code; MOCK + isolated PG tested) | Indexer pull + checkpoints — `499a7d2`; health — `cb2b9be` |

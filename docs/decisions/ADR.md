@@ -679,3 +679,27 @@ installation guide, acceptance matrix, release report, four Word files). ADR-41 
 those Markdown files; Mermaid rendered by `render_mermaid.py`; Word fields by `update_fields.ps1`). When they disagree with
 STATE/ARCHITECTURE/code, the canonical documents and the code win (CLAUDE.md §2). Network identifiers stay placeholders;
 screenshots come from the isolated demo environment and are labelled as such.
+
+## ADR-65 — SKG = full MITRE ATT&CK Enterprise v20.1 from STIX; Neo4j TLS never downgraded (2026-12-04, owner)
+**Context:** Aura held 221 nodes / 325 relationships: only the techniques used by Security-Datasets scenarios, with
+placeholder titles ("ATT&CK Technique Txxxx") and no descriptions, plus 12 tactic edges those scenarios assigned in their
+own context (e.g. T1047 → Lateral Movement) that the retriever stated as "MITRE ATT&CK" facts. While loading, the Neo4j
+clients were found to retry with `neo4j+ssc://` (no certificate verification) on any TLS error. Owner: "tối ưu với đồ án
+bảo vệ thì nên làm".
+**Decision:** `scripts/ingest_attack_stix.py` loads the official bundle (`mitre-attack/attack-stix-data`,
+`enterprise-attack-20.1.json`, sha256 `539a843a…10b5`): 15 tactics, 706 techniques/sub-techniques with real name and
+cleaned description, 44 mitigations, 178 groups, 842 software; `HAS_TACTIC`, `SUBTECHNIQUE_OF`, `MITIGATES`,
+`USES_TECHNIQUE`, `USES_SOFTWARE`; revoked IDs already in the graph get their real name, `attack_status` and
+`REVOKED_BY`; tactic edges of active techniques that ATT&CK does not have are deleted. Every node carries `source`,
+`attack_version`, `stix_id`. Dry-run by default; writing needs `--apply --confirm-live-neo4j` and exports a JSON backup
+first. The retriever reads the asked technique and its parent only (no sibling sub-techniques), exact match first, and
+adds the ATT&CK description and up to 3 mitigations once per technique. `soar/neo4j_tls.py` replaces the `+ssc` retry:
+on a certificate error it retries with `TrustCustomCAs(certifi)` (still encrypted and verified); `+ssc` URIs are refused.
+ATT&CK v20 renamed TA0005 to "Stealth" and added TA0112 "Defense Impairment"; both map to the Defense Evasion step in
+incident correlation.
+**Alternatives:** keep the scenario subset (rejected: placeholder titles, wrong tactic claims); add campaigns, detection
+strategies and analytics (deferred: not read by any code path yet).
+**Consequences:** 1,939 nodes / 20,670 relationships (≈1 % / 5 % of the AuraDB Free limits). Aura is shared with the VM:
+until the VM runs this code, its old query (`STARTS WITH` + unordered `LIMIT 5`) can return sibling sub-techniques.
+Rollback: re-create the graph from `D:/soar-backups/neo4j/neo4j-before-attack-stix-20261203T204410Z.json`.
+

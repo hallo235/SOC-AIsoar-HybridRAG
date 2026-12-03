@@ -1,10 +1,18 @@
 # HANDOFF — cross-session / cross-agent continuity
 
-**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-04 by the lead agent (graduation release, ADR-64)
+**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-04 by the lead agent (ATT&CK SKG, ADR-65)
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
-## 0----. Graduation release 2026-12-04 (lead) — ADR-64 — read first
+## 0-----. ATT&CK SKG + Neo4j TLS 2026-12-04 (lead) — ADR-65 — read first
+- Aura now holds MITRE ATT&CK Enterprise v20.1 (STIX): 1,939 nodes / 20,670 rels. Loader `scripts/ingest_attack_stix.py`
+  (bundle in `D:/soar-tools/attack-stix/`, backups in `D:/soar-backups/neo4j/`). Re-run is idempotent.
+- Code: `soar/knowledge_retriever.py` (exact + parent query, ATT&CK description/mitigations in evidence),
+  `soar/neo4j_tls.py` (no `+ssc`; certifi retry, F-084), `soar/entity_extractor.py`, `soar/incident_correlation.py`
+  (Stealth / Defense Impairment aliases). Tests: `tests/test_attack_stix_skg.py`; full suite 2050 passed / 63 skipped.
+- Next: SKG-02 — deploy this code to the VM (the VM shares Aura and still runs the old prefix query).
+
+## 0----. Graduation release 2026-12-04 (lead) — ADR-64
 - Package: `docs/FINAL_GRADUATION_REPORT.md` (13 chapters), `docs/DEFENSE_DEMO_SCRIPT.md`, `docs/DEFENSE_QA.md` (48 Q),
   `docs/FINAL_ACCEPTANCE_MATRIX.md`, `docs/DEPLOYMENT_RUNBOOK.md`, `docs/FINAL_RELEASE_REPORT.md`; four DOCX in
   `docs/final_submission/` (rebuild: `tools/render_mermaid.py` → `tools/build_docx.py` → `tools/update_fields.ps1`).
