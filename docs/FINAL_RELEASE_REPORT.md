@@ -11,7 +11,7 @@
 | HEAD trước release | `9ab7d2e7a14077b96d1ea359592de0d8640f4f17` |
 | Remote | `origin` = `https://github.com/hallo235/SOC-AIsoar-HybridRAG.git` (không đổi URL) |
 | Trạng thái so với remote trước release | đi trước 7 commit, không thiếu commit nào của remote (`git rev-list --left-right --count` = `7 0`); không có upstream cấu hình sẵn, push tường minh `origin release/2026-11-28-baseline` |
-| Commit release | `release: finalize SOC-AIsoar-HybridRAG graduation package` — mã băm và kết quả push ghi ở §10 (commit tài liệu tiếp theo) |
+| Commit release | `76b4efe` — `release: finalize SOC-AIsoar-HybridRAG graduation package` (chi tiết §10) |
 | Cách push | push thường, không force, không viết lại lịch sử, không merge nhánh khác |
 
 ## 2. Phạm vi release
@@ -35,7 +35,7 @@ biến trong `.env.example`.
 
 | Kiểm tra | Kết quả |
 |---|---|
-| `gitleaks git --staged --redact` trước commit release | ghi ở §10 |
+| `gitleaks git --staged --redact` trước commit release | `no leaks found` |
 | Quét định danh mạng thật (tên máy tailnet, IP LAN/Tailscale của lab) trong tệp được theo dõi | không có (định danh viết dạng `<soar-host>`, `<wazuh-manager-fqdn>`) |
 | `.env`, khoá riêng, bản sao lưu cơ sở dữ liệu, log production | không được stage; `.env` bị `.gitignore` loại |
 | Ảnh chụp màn hình | chỉ từ môi trường demo cô lập (dữ liệu mô phỏng, dải IP tài liệu `198.51.100.0/24`, `203.0.113.0/24`) |
@@ -47,7 +47,7 @@ biến trong `.env.example`.
 |---|---|---|
 | `python -m pytest -rs -q -p no:cacheprovider` | SQLite hermetic, IAM nghiêm ngặt | **2039 passed, 63 skipped, 0 failed** |
 | `alembic upgrade head` + `SOAR_EPHEMERAL_PG_URL=postgresql+psycopg://ephemeral_owner@127.0.0.1:55433/soar_release_ephemeral python -m pytest -rs -q -p no:cacheprovider` | PostgreSQL 18 tạo mới, loopback, đã xoá | **2095 passed, 7 skipped, 0 failed** |
-| `python scripts/documentation/run_all_checks.py` | — | ghi ở §10 |
+| `python scripts/documentation/run_all_checks.py` | — | 4/4 PASS |
 
 Hai lần chạy dùng cùng bộ test nên không cộng dồn. Bỏ qua trên PostgreSQL: 3 test live Gemini/Neo4j, 2 test Wazuh Indexer live
 (BLOCKED), 1 test quyền file POSIX, 1 test cần `SOAR_POSTGRES_INTEGRATION_TESTS`.
@@ -105,4 +105,14 @@ báo hay lệnh ứng phó tới hệ thống đối tác. Push Git không đồ
 
 ## 10. Kết quả commit và push
 
-Được ghi bởi commit tài liệu ngay sau commit release (xem lịch sử Git của tệp này).
+| Mục | Giá trị |
+|---|---|
+| Commit release | `76b4efeb46bc7f7f018c039f8a20c2f0a5894290` — `release: finalize SOC-AIsoar-HybridRAG graduation package` |
+| Số tệp | 28 (6 Markdown mới, 4 tài liệu chuẩn cập nhật, 4 DOCX, 10 PNG, 3 công cụ, `.env.example`) |
+| `git diff --cached --check` | không lỗi |
+| `gitleaks git --staged --redact` | `no leaks found` (~248 KB quét) |
+| `python scripts/documentation/run_all_checks.py` | 4/4 PASS |
+| Push | `git push origin release/2026-11-28-baseline`: `dd3df72..76b4efe` — remote xác nhận; sau `git fetch`, `origin/release/2026-11-28-baseline` = `76b4efe`, chênh lệch `0 0` |
+| Commit này | ghi lại kết quả trên (chỉ tài liệu), push cùng nhánh |
+
+**Verdict: `RELEASE_COMMITTED_AND_PUSHED`.**
