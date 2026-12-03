@@ -669,3 +669,13 @@ unchanged: Four-Eyes with a human requester, agent scope `SOAR_EDR_AGENTS` (web0
 still refused), never-block/internal ranges, one block per IP per agent per TTL (15 min, then Wazuh removes it).
 **Consequences:** S1/S2/S4 from kali on web01 can now be blocked, which also stops the attacker for the following lab
 scenarios for 15 min — the lab partner is told before a rehearsal. Rollback: restore `.env.bak.rules`.
+
+## ADR-64 — Graduation submission package outside the canonical set (2026-12-04, owner)
+**Context:** the owner asked for a final release with a complete graduation package (system report, defence script, Q&A,
+installation guide, acceptance matrix, release report, four Word files). ADR-41 keeps one canonical documentation set.
+**Decision:** the package is a dated snapshot, not canonical documentation: `docs/FINAL_GRADUATION_REPORT.md`,
+`docs/DEFENSE_DEMO_SCRIPT.md`, `docs/DEFENSE_QA.md`, `docs/FINAL_ACCEPTANCE_MATRIX.md`, `docs/DEPLOYMENT_RUNBOOK.md`,
+`docs/FINAL_RELEASE_REPORT.md` and `docs/final_submission/` (DOCX built by `docs/final_submission/tools/build_docx.py` from
+those Markdown files; Mermaid rendered by `render_mermaid.py`; Word fields by `update_fields.ps1`). When they disagree with
+STATE/ARCHITECTURE/code, the canonical documents and the code win (CLAUDE.md §2). Network identifiers stay placeholders;
+screenshots come from the isolated demo environment and are labelled as such.

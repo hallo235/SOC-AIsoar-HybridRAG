@@ -1,15 +1,15 @@
 # STATE — SOC-AIsoar-HybridRAG
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-01 (reliability and release gate)
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-04 (graduation release package)
 **Rule:** facts only, each with a label; older history lives in git. Update when status changes.
 
 ## 1. Snapshot
 | Item | Value |
 |---|---|
 | Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
-| Last pushed commit | `3ada072` (code) + docs commits, pushed 2026-12-01; full release `soc-aisoar-3ada07241850.tar.gz` |
-| VM code (2026-12-02) | `b65c262` code-only patch INSTALLED 13:45 UTC (VERIFIED from owner output); EDR scope set and checked, EDR live OFF (wazuh01 offline on tailnet, Manager API CA missing — partner) |
-| Uncommitted work | none in code (only untracked `COPILOT_*.md` scratch reports); final gate report `docs/audit/FINAL_GRADUATION_READINESS_REPORT.md`, verdict `READY_FOR_ISOLATED_WAZUH_INTEGRATION` |
+| Last pushed commit | see `docs/FINAL_RELEASE_REPORT.md` (graduation release 2026-12-04; code up to `9ab7d2e`) |
+| VM code (2026-12-03) | code-only patch `e54baff6990a` INSTALLED 19:43 UTC (VERIFIED from owner output: gates OK, READY, queue empty); `SOAR_ASYNC_INGESTION=true`; EDR live response ON, scope agents 001/002, rule ids = every lab rule (ADR-63) |
+| Uncommitted work | none; graduation package in `docs/FINAL_GRADUATION_REPORT.md`, `docs/final_submission/` (ADR-64) |
 | Staging/production host | full release `3ada072` installed 2026-12-01 13:11 UTC by the owner with the phase scripts (VERIFIED from phase 3/4 output: migration `d3f5a7b9c1e2 → f6b2c8d4e0a1`, liveness/readiness OK, `soar-api`/`soar-worker`/`nginx` active, Four-Eyes constraint valid, 4 audit triggers, 4 agent tables, queue PROCESSED 493 / DEAD_LETTER 0, no errors); pre-deploy DB backup `soar_db_backup_20261201_131018Z` + code snapshot kept on the VM; AI NOT_CONFIGURED (VM has no outbound DNS); EDR live response OFF; Wazuh push VERIFIED after the install: 4 live alerts 2026-12-01 20:16 (+07) → HTTP 202, queue PROCESSED 4, 4 recommendations, no dead-letter |
 | Alembic head | `f6b2c8d4e0a1` in code AND on the VM (since 2026-12-01 13:11 UTC) |
 | Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |
@@ -42,6 +42,9 @@
 ## 3. Latest verified test results
 | Date | Command | Result |
 |---|---|---|
+| 2026-12-04 | release HEAD `9ab7d2e`: `python -m pytest -rs -q -p no:cacheprovider` | **2039 passed, 63 skipped, 0 failed** (SQLite hermetic) |
+| 2026-12-04 | same suite, `SOAR_EPHEMERAL_PG_URL=…/soar_release_ephemeral` (fresh PostgreSQL 18, migrated to head) | **2095 passed, 7 skipped, 0 failed** (cluster deleted afterwards) |
+| 2026-12-03 | browser (isolated :8766 demo copies): ADR-62 / ADR-61 / assistant / INV-01 | 86/86, 64/64, 10/10, 19/19 |
 | 2026-12-02 | `b65c262` (ADR-59): `SOAR_EPHEMERAL_PG_URL=…/soar_final3_ephemeral python -m pytest -q` (migrated to head) | **2041 passed, 7 skipped, 0 failed**; browser checks 23/23 + guards PASS |
 | 2026-12-02 | final audit of `c327004`: `python -m pytest -q -k "not test_real_wazuh_sender_to_real_http_server_end_to_end"` | **1944 passed, 62 skipped, 0 failed** (SQLite); same with `SOAR_EPHEMERAL_PG_URL` on a fresh PostgreSQL 18 cluster: **1999 passed, 7 skipped, 0 failed** (cluster deleted afterwards) |
 | 2026-12-02 | browser guards `D:/soar-tools/qa_ui` (isolated copy of the demo DBs, :8766) | Sign out 38/38, multi-tab L1→L2 flow 24/24, assistant + MTTA 10/10; 0 JS errors |
@@ -74,6 +77,8 @@ Skips: live tests (need `SOAR_LIVE_TESTS`), POSIX file modes, `SOAR_POSTGRES_INT
 ## 4. Production and infrastructure
 | Item | Status |
 |---|---|
+| Wazuh Manager API (EDR) | VERIFIED 2026-12-03 (owner output: API 4.14.11 over the pinned lab CA; agent 001 web01 active, 002 dc01 disconnected) |
+| Wazuh active response after Four-Eyes | VERIFIED once 2026-12-03 17:28:40Z (lab: iptables DROP on web01, attacker lost connectivity); 651/652 results did not reach SOAR (stuck in the lab's integratord) — NOT VERIFIED |
 | Wazuh → SOAR push (token + HMAC, durable queue, worker, console realtime) | VERIFIED 2026-11-28 (owner + partner; `source_mode=live` 90 → 90) |
 | Staging deploy `64cf494`, `soar_db` `d3f5a7b9c1e2`, backup restore-tested | VERIFIED 2026-11-28 (owner-run) |
 | Wazuh Indexer pull | BLOCKED BY EXTERNAL INFRASTRUCTURE (D1–D4 in [integrations/WAZUH.md](integrations/WAZUH.md)) |

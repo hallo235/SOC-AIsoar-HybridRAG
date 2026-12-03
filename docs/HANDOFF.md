@@ -1,8 +1,18 @@
 # HANDOFF — cross-session / cross-agent continuity
 
-**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-03 by the lead agent (ADR-62 final update)
+**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-04 by the lead agent (graduation release, ADR-64)
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
+
+## 0----. Graduation release 2026-12-04 (lead) — ADR-64 — read first
+- Package: `docs/FINAL_GRADUATION_REPORT.md` (13 chapters), `docs/DEFENSE_DEMO_SCRIPT.md`, `docs/DEFENSE_QA.md` (48 Q),
+  `docs/FINAL_ACCEPTANCE_MATRIX.md`, `docs/DEPLOYMENT_RUNBOOK.md`, `docs/FINAL_RELEASE_REPORT.md`; four DOCX in
+  `docs/final_submission/` (rebuild: `tools/render_mermaid.py` → `tools/build_docx.py` → `tools/update_fields.ps1`).
+- Tests on the release HEAD `9ab7d2e`: SQLite 2039 passed / 63 skipped / 0 failed; fresh PostgreSQL 18 2095 passed / 7
+  skipped / 0 failed. No code change in the release commit (docs, tools, `.env.example` comment).
+- VM state (not changed by the release): patch `e54baff6990a`, async ingestion ON, EDR live response ON with every lab rule.
+- Next: owner fills the cover placeholders in the DOCX; partner restores 651/652 delivery and dc01; check the second
+  `add` (17:44:43Z) against `journalctl -u soar-api` (`active response … for approval`).
 
 ## 0---. Final update 2026-12-03 (lead) — ADR-62 — read first
 - Owner rules: no exposed citations (CITE-01), better L2 EDR operation (EDR-L2-01), admin adds/locks/deletes accounts of
