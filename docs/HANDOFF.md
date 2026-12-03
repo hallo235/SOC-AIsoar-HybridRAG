@@ -13,7 +13,9 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 - ADR-66 (same day): BM25 knowledge channel optimised and measured — `scripts/evaluate_knowledge_context.py`
   (before/after in `data/evaluation/knowledge_context_eval_rag_opt01.json`); ATT&CK reference corpus in
   `soar/knowledge_data/` (regenerate with `ingest_attack_stix.py --export-reference`); anchored licensing (F-086).
-- Next: SKG-02 — deploy this code to the VM (the VM shares Aura and still runs the old prefix query and old BM25).
+- Pushed `63b0ee1..88dfd22`. Patch `D:/soar-release/soar-patch-88dfd227b34c.tar.gz` (+ `.sha256`) built from `88dfd22`.
+- Next: SKG-02 — the owner copies the patch to the VM and runs `apply_patch.sh --check`, then the install
+  ([DEPLOYMENT_RUNBOOK.md](DEPLOYMENT_RUNBOOK.md) §6.2); verify liveness/readiness, Wazuh push still 202, BM25 corpus 894.
 
 ## 0----. Graduation release 2026-12-04 (lead) — ADR-64
 - Package: `docs/FINAL_GRADUATION_REPORT.md` (13 chapters), `docs/DEFENSE_DEMO_SCRIPT.md`, `docs/DEFENSE_QA.md` (48 Q),

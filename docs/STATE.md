@@ -9,7 +9,7 @@
 | Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
 | Last pushed commit | see `docs/FINAL_RELEASE_REPORT.md` (graduation release 2026-12-04; code up to `9ab7d2e`) |
 | VM code (2026-12-03) | code-only patch `e54baff6990a` INSTALLED 19:43 UTC (VERIFIED from owner output: gates OK, READY, queue empty); `SOAR_ASYNC_INGESTION=true`; EDR live response ON, scope agents 001/002, rule ids = every lab rule (ADR-63) |
-| Uncommitted work | none (ADR-65 and ADR-66 committed locally on 2026-12-04, not pushed, not deployed to the VM — SKG-02) |
+| Uncommitted work | none; ADR-65/ADR-66 pushed 2026-12-04 (`63b0ee1..88dfd22`); code-only patch `soar-patch-88dfd227b34c.tar.gz` (sha256 `5902e627…076f4f`) built in `D:/soar-release`, NOT yet installed on the VM (SKG-02) |
 | Staging/production host | full release `3ada072` installed 2026-12-01 13:11 UTC by the owner with the phase scripts (VERIFIED from phase 3/4 output: migration `d3f5a7b9c1e2 → f6b2c8d4e0a1`, liveness/readiness OK, `soar-api`/`soar-worker`/`nginx` active, Four-Eyes constraint valid, 4 audit triggers, 4 agent tables, queue PROCESSED 493 / DEAD_LETTER 0, no errors); pre-deploy DB backup `soar_db_backup_20261201_131018Z` + code snapshot kept on the VM; AI NOT_CONFIGURED (VM has no outbound DNS); EDR live response OFF; Wazuh push VERIFIED after the install: 4 live alerts 2026-12-01 20:16 (+07) → HTTP 202, queue PROCESSED 4, 4 recommendations, no dead-letter |
 | Alembic head | `f6b2c8d4e0a1` in code AND on the VM (since 2026-12-01 13:11 UTC) |
 | Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |
