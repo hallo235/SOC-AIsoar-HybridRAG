@@ -188,7 +188,9 @@
   }
 
   function mdLite(text) {
-    return esc(text).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\[(F\d+)\]/g, '<span class="agent-ref">$1</span>').replace(/\n/g, '<br>');
+    // CITE-01: no citation markers are shown, even if one reaches the browser
+    return esc(String(text || '').replace(/\s*[\[(]\s*[FKE]\d+(?:\s*[,;]\s*[FKE]?\d+)*\s*[\])]/g, ''))
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
   }
 
   function bubble(role, html) {
@@ -214,25 +216,23 @@
     chips.push(`<span class="chip chip-wf plain" title="${esc(out.ai && out.ai.guard || '')}">${out.ai && out.ai.mode === 'gemini' ? 'AI diễn giải' : 'Phân tích quy tắc'}${out.ai && out.ai.status !== 'OK' ? ' · ' + esc(out.ai.status) : ''}</span>`);
     const route = (out.task || {}).route || {};  // ADR-61: how the question was understood
     if (route.method) chips.push(`<span class="chip chip-wf plain" data-route="${esc(route.method)}" title="${esc((out.task || {}).reason || '')}">${route.method === 'gemini' ? 'Gemini hiểu câu hỏi' : 'Mô hình ý định'}${route.confidence === 'LOW' ? ' (chưa chắc)' : ''}</span>`);
-    const kn = (a.knowledge || []).map(k => `<li><span class="agent-ref">${esc(k.id)}</span> ${esc(k.title)} <span class="action-note">(${esc(k.source || k.origin)} · ${esc(k.knowledge_class)})</span>
-        ${k.verified ? '<span class="chip chip-wf plain">đã kiểm duyệt</span>' : '<span class="chip chip-approval">chưa xác minh</span>'}</li>`).join('');
+    const ks = a.knowledge_summary;  // CITE-01: how much governed knowledge was used — never which documents
+    if (ks && ks.passages) chips.push(`<span class="chip chip-wf plain" data-knowledge-used>Dựa trên ${esc(ks.passages)} nội dung tri thức${ks.verified ? ` (${esc(ks.verified)} đã kiểm duyệt)` : ' (chưa kiểm duyệt)'}</span>`);
     const guards = (out.guards || []).map(g => `<div class="agent-guard">${esc(g)}</div>`).join('');
     const findings = (a.findings || []).map(f => `<li class="agent-f" data-k="${esc(f.kind)}"><span class="agent-k">${esc(KIND_LABEL[f.kind] || f.kind)}</span>
-        <span class="agent-ref">${esc(f.id)}</span> ${esc(f.text)} ${(f.evidence || []).map(r => `<span class="agent-ev" title="Công cụ ${esc((out.evidence || {})[r] ? out.evidence[r].tool : r)}">${esc(r)}</span>`).join('')}</li>`).join('');
+        ${mdLite(f.text)}</li>`).join('');
     const recs = (a.recommendations || []).map(r => `<li>${esc(r.action)}${r.requires_approval ? ' <span class="chip chip-approval">cần phê duyệt</span>' : ''}</li>`).join('');
     const unc = (a.uncertainty || []).slice(0, 4).map(u => `<li>${esc(u)}</li>`).join('');
     const tl = (a.timeline || []).slice(0, 12).map(t => `<li><span class="mono">${esc(t.timestamp ? C.relTime(Date.parse(t.timestamp)) : '—')}</span> ${esc(t.severity)} · rule ${esc(t.rule_id)} — ${esc(t.description)}</li>`).join('');
     const hunt = (a.hunting || []).map(h => `<li>${esc(h.hypothesis)}<code class="agent-q">${esc(h.query)}</code></li>`).join('');
     const rp = a.response_plan ? ['containment', 'eradication', 'recovery', 'validation', 'rollback'].map(k =>
       `<li><b>${esc({ containment: 'Ngăn chặn', eradication: 'Loại bỏ', recovery: 'Khôi phục', validation: 'Kiểm chứng', rollback: 'Rollback' }[k])}:</b> ${(a.response_plan[k] || []).map(esc).join(' ')}</li>`).join('') : '';
-    const tools = (out.tool_calls || []).map(t => `<li><span class="agent-ref">${esc(t.ref)}</span> <code>${esc(t.tool)}</code> <span class="agent-ts" data-s="${esc(t.status)}">${esc(STATUS_LABEL[t.status] || t.status)}</span> ${esc(t.duration_ms)} ms${t.error ? ' — ' + esc(t.error) : ''}</li>`).join('');
+    const tools = (out.tool_calls || []).map(t => `<li><code>${esc(t.tool)}</code> <span class="agent-ts" data-s="${esc(t.status)}">${esc(STATUS_LABEL[t.status] || t.status)}</span> ${esc(t.duration_ms)} ms${t.error ? ' — ' + esc(t.error) : ''}</li>`).join('');
     const handoff = out.handoff_draft ? `<div class="agent-handoff"><button type="button" class="btn btn-sm btn-primary" data-handoff="1">${esc(HANDOFF_LABEL[out.handoff_draft.kind] || 'Gửi bàn giao')}</button>
         <span class="action-note">Lưu quyết định L1 trước khi gửi; người nhận quyết định, bạn không thể tự duyệt bàn giao.</span></div>` : '';
     return `${guards}<div class="agent-answer">${mdLite(out.answer || '')}</div>
       <div class="agent-chips">${chips.join(' ')}</div>
       ${findings ? `<details open><summary>Phát hiện (${(a.findings || []).length})</summary><ul class="agent-list">${findings}</ul></details>` : ''}
-      ${kn ? `<details open data-knowledge-sources><summary>Nguồn tri thức (Hybrid RAG · MITRE/Neo4j)</summary><ul class="agent-list">${kn}</ul></details>` : ''}
-      ${(a.knowledge_context || []).length ? `<details><summary>Tri thức tham khảo (ngữ cảnh, không phải sự thật về alert)</summary><ul class="agent-list">${knowledgeHtml(a.knowledge_context)}</ul></details>` : ''}
       ${tl ? `<details><summary>Dòng thời gian</summary><ul class="agent-list">${tl}</ul></details>` : ''}
       ${hunt ? `<details open><summary>Giả thuyết săn</summary><ul class="agent-list">${hunt}</ul></details>` : ''}
       ${rp ? `<details open><summary>Kế hoạch ứng phó (khuyến nghị)</summary><ul class="agent-list">${rp}</ul></details>` : ''}
@@ -422,12 +422,6 @@
       st.busy = false; document.getElementById('agent-send').disabled = false;
       document.getElementById('agent-body').scrollTop = 1e9;
     }
-  }
-
-  function knowledgeHtml(list) {
-    return (list || []).map(k => `<li>${esc(k.title)} <span class="action-note">(${esc(k.origin)}${k.provenance && k.provenance.source_name ? ' · ' + esc(k.provenance.source_name) : ''}${k.evidence_id ? ' · ' + esc(k.evidence_id) : ''})</span>
-      ${k.verified === true ? '<span class="chip chip-wf plain">đã xác minh</span>' : k.verified === false ? '<span class="chip chip-approval">chưa xác minh</span>' : ''}
-      ${(k.evidence || []).map(r => `<span class="agent-ev">${esc(r)}</span>`).join('')}</li>`).join('');
   }
 
   async function sendHandoff(out, btn) {

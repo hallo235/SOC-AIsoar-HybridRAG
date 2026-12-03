@@ -313,3 +313,75 @@ def fold_ar_event_persisted(store: Any, event: ArEvent, *, match_window_s: float
                             reviewed_by="wazuh:active-response", audit_action="active_response_result")
         changed.append(r["recommendation_id"])
     return changed
+
+
+# ── EDR-L2-01: what an L2 sees before and after deciding (read-only; never returns infrastructure lists) ───────────
+
+def _approval_of(rec: Dict[str, Any]) -> Dict[str, Any]:
+    review = rec.get("analyst_review") if isinstance(rec.get("analyst_review"), dict) else {}
+    apr = review.get("approval") if isinstance(review.get("approval"), dict) else {}
+    return apr if apr.get("approval_id") else (rec.get("approval") if isinstance(rec.get("approval"), dict) else {})
+
+
+def preflight(rec: Dict[str, Any], store: Any, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """What approving this case's BLOCK proposal would do, decided by the same rules as :func:`execute_for_approval`
+    (no Wazuh call). None when the case has no BLOCK proposal."""
+    apr = _approval_of(rec)
+    if str(apr.get("action") or "").upper() != "BLOCK":
+        return None
+    now = now or datetime.now(timezone.utc)
+    live = live_enabled()
+    ok, reason, ctx = eligibility({**apr, "status": "APPROVED"}, rec)
+    already = _active_block(store, ctx.get("agent_id", ""), ctx.get("ip", ""), now) if ok else None
+    if already:
+        reason = f"already blocked on this agent by {already} within {ttl_seconds()} s"
+    would = bool(live and ok and not already)
+    return {"live": live, "eligible": bool(ok and not already), "would_execute": would,
+            "reason": reason or ("" if live else "EDR live response is OFF (SOAR_EDR_LIVE_RESPONSE_ENABLED)"),
+            "agent_id": ctx.get("agent_id"), "agent_name": ctx.get("agent_name"), "rule_id": ctx.get("rule_id"),
+            "ip": ctx.get("ip") or apr.get("target"), "ttl_s": ttl_seconds(), "executed": False}
+
+
+def status_summary(store: Any, *, probe: bool = False, api: Any = None, limit: int = 20) -> Dict[str, Any]:
+    """EDR status for the L2 console: switches, scope, recent executions; with ``probe`` a read-only Manager API check
+    (health + the in-scope agents). Protected networks are counted, never listed (public repo / least disclosure)."""
+    now = datetime.now(timezone.utc)
+    rows = []
+    for r in _executions(store):
+        ex = r["analyst_review"][KEY]
+        sent = _parse(ex.get("submitted_at"))
+        rows.append({"recommendation_id": r.get("recommendation_id"), "alert_id": r.get("alert_id"),
+                     "state": ex.get("state"), "agent_id": ex.get("agent_id"), "agent_name": ex.get("agent_name"),
+                     "ip": ex.get("ip"), "rule_id": ex.get("rule_id"), "decided_by": ex.get("decided_by"),
+                     "submitted_at": ex.get("submitted_at"), "at": ex.get("at"),
+                     "reason": ex.get("reason") or ex.get("error"),
+                     "in_force": bool(ex.get("state") in IN_FORCE and sent
+                                      and (now - sent).total_seconds() < ttl_seconds())})
+    rows.sort(key=lambda x: str(x.get("at") or x.get("submitted_at") or ""), reverse=True)
+    out: Dict[str, Any] = {
+        "live": live_enabled(), "api_enabled": _truthy("WAZUH_API_ENABLED"),
+        "response_enabled": _truthy("SOAR_EDR_LIVE_RESPONSE_ENABLED"),
+        "ca_pinned": bool(os.getenv("WAZUH_API_CA_PIN_SHA256", "").strip()),
+        "agents_in_scope": _csv("SOAR_EDR_AGENTS"), "rule_ids": _csv("SOAR_EDR_RULE_IDS"),
+        "protected_networks": len(_networks("SOAR_EDR_NEVER_BLOCK")), "ttl_s": ttl_seconds(),
+        "in_force": sum(1 for x in rows if x["in_force"]), "executions": rows[:limit], "executed": False,
+    }
+    if probe:
+        if not out["api_enabled"]:
+            out["probe"] = {"status": "DISABLED"}
+        else:
+            try:
+                api = api or default_api()
+                health = api.health() or {}
+                if health.get("status") != "UP":  # the detail may carry the Manager address: not returned
+                    out["probe"] = {"status": str(health.get("status") or "DOWN")}
+                    return out
+                scope = set(out["agents_in_scope"])
+                agents = [{"id": a.get("id"), "name": a.get("name"), "status": a.get("status"),
+                           "platform": (a.get("os") or {}).get("platform"), "version": a.get("version")}
+                          for a in api.list_agents(limit=500) if str(a.get("id")) in scope]
+                out["probe"] = {"status": "OK", "api_version": health.get("api_version"), "agents": agents,
+                                "missing": sorted(scope - {str(a["id"]) for a in agents})}
+            except (WazuhApiError, ValueError, OSError) as exc:
+                out["probe"] = {"status": "UNREACHABLE", "error": type(exc).__name__}
+    return out

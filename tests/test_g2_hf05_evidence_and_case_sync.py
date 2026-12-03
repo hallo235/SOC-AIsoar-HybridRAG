@@ -105,12 +105,16 @@ def test_insufficient_evidence_and_conflicts_become_gaps():
 
 def test_agent_runtime_passes_alert_to_knowledge_search_and_cites_real_evidence_ids():
     aid = _ingest(src="198.51.100.71", level=12)
-    out = _runtime().handle(_ident("SOC_ANALYST_L1"), "triage", context={"alert_id": aid})
+    rt, ident = _runtime(), _ident("SOC_ANALYST_L1")
+    out = rt.handle(ident, "triage", context={"alert_id": aid})
     call = next(c for c in out["tool_calls"] if c["tool"] == "knowledge.search")
     assert call["arguments"]["alert_id"] == aid
     rec = service.orchestrator.recommendation_store.get_by_alert_id(aid)
     pipeline_ids = {e["evidence_id"] for e in (rec.get("hybrid_rag") or {}).get("evidence") or []}
-    for c in out["analysis"]["knowledge_context"]:
+    # CITE-01: the knowledge context is kept server-side (stored message) and never returned to the browser
+    assert "knowledge_context" not in out["analysis"]
+    stored = rt.store.get_session(out["session_id"], ident.user_id)["messages"][-1]["result"]["analysis"]
+    for c in stored.get("knowledge_context") or []:
         assert c["evidence_id"] in pipeline_ids
 
 

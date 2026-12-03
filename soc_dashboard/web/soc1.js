@@ -1117,8 +1117,11 @@
       return `<div class="action-bar" data-no-i18n>${decide}${take}${note}</div>${expiredNote}${investigateBarHtml(rec)}
         <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(aprStatus || '—')}</b> · ${proposal}${apr.requested_by ? ` · ${vi ? 'yêu cầu bởi' : 'requested by'} <b>${esc(apr.requested_by)}</b>` : ''}.
         ${self ? (vi ? 'Bạn là người yêu cầu: người khác phải quyết định (Four-Eyes).' : 'You requested it: another person must decide (Four-Eyes).') : ''}
-        ${pending ? (live ? `<b>${vi ? 'EDR thực thi thật:' : 'EDR live:'}</b> ${vi ? 'duyệt sẽ gửi lệnh Wazuh active response tới agent (qua cổng kiểm soát).' : 'approving sends the Wazuh active response to the agent (governed gateway).'}`
-          : `${vi ? 'EDR đang TẮT: duyệt chỉ ghi quyết định (executed: false).' : 'EDR is OFF: approving records the decision only (executed: false).'}`) : ''}</div>`;
+        ${pending && !rec.edr_preflight ? (live ? `<b>${vi ? 'EDR thực thi thật:' : 'EDR live:'}</b> ${vi ? 'duyệt sẽ gửi lệnh Wazuh active response tới agent (qua cổng kiểm soát).' : 'approving sends the Wazuh active response to the agent (governed gateway).'}`
+          : `${vi ? 'EDR đang TẮT: duyệt chỉ ghi quyết định (executed: false).' : 'EDR is OFF: approving records the decision only (executed: false).'}`) : ''}</div>
+        ${pending ? edrPreflightHtml(rec.edr_preflight) : ''}
+        <div class="edr-tools" data-no-i18n><button class="btn btn-sm" data-edr-status-btn onclick="toggleEdrStatus(this)">${vi ? 'Trạng thái EDR' : 'EDR status'}</button></div>
+        <div class="edr-status" data-edr-status data-no-i18n hidden></div>`;
     }
     // SOC L1 (and any other workspace): send the request, never decide
     const esc2 = escalated
@@ -1132,12 +1135,76 @@
         ? (vi ? 'Chuyển L2 sẽ gửi đề xuất này cho L2 quyết định (bạn là người yêu cầu, không tự duyệt được).' : 'Escalating sends this proposal to L2 for a decision (you become the requester and cannot approve it).')
         : (vi ? 'L2 là người quyết định và thao tác ứng phó.' : 'L2 decides and operates the response.')} <span class="adv-line">Advisory Response Containment Proposal — executed: false</span></div>`;
   }
+  /* EDR-L2-01: before deciding, L2 sees exactly what approving THIS case does — computed by the server with the same
+     rules as the execution (scope agent/rule, protected target, block already in force, live switch). */
+  const EDR_REASON_VI = [
+    [/^EDR live response is OFF/, 'EDR đang TẮT trên máy chủ'],
+    [/^alert is not a live record/, 'alert không phải dữ liệu live'],
+    [/^no human requester/, 'chưa có người yêu cầu (L1 phải chuyển L2 trước — Four-Eyes cần hai người)'],
+    [/^agent '(.*)' is not in SOAR_EDR_AGENTS/, "agent '$1' không nằm trong phạm vi EDR"],
+    [/^rule '(.*)' is not an executable scenario/, "rule '$1' không thuộc kịch bản được phép thực thi (S4/S7)"],
+    [/^target (\S+) is protected: listed in SOAR_EDR_NEVER_BLOCK.*/, 'IP $1 là hạ tầng được bảo vệ (không bao giờ chặn)'],
+    [/^target (\S+) is protected: internal source.*/, 'IP $1 là địa chỉ nội bộ'],
+    [/^target (\S+) is protected: (.*)/, 'IP $1 không hợp lệ để chặn ($2)'],
+    [/^already blocked on this agent by (\S+) within (\d+) s/, 'IP này đang bị chặn trên agent bởi ca $1 (trong $2 giây)'],
+  ];
+  function edrReason(r) {
+    if (!isVi()) return r || '';
+    for (const [re, vi] of EDR_REASON_VI) if (re.test(r || '')) return String(r).replace(re, vi);
+    return r || '';
+  }
+  function edrPreflightHtml(pf) {
+    if (!pf) return '';
+    const vi = isVi(), mins = Math.round((pf.ttl_s || 0) / 60);
+    const where = `<span class="ip">${esc(pf.ip || '–')}</span>` + (pf.agent_id || pf.agent_name
+      ? ` ${vi ? 'trên agent' : 'on agent'} <b>${esc(pf.agent_name || pf.agent_id)}</b> (id ${esc(pf.agent_id || '–')}${pf.rule_id ? `, rule ${esc(pf.rule_id)}` : ''})` : '');
+    if (pf.would_execute) {
+      return `<div class="edr-preflight" data-edr-preflight="execute" data-no-i18n><span class="chip chip-approval">${vi ? 'Duyệt = CHẶN THẬT' : 'Approve = REAL BLOCK'}</span>
+        ${vi ? 'Duyệt sẽ gửi Wazuh active response chặn' : 'Approving sends a Wazuh active response blocking'} ${where}; ${vi ? `tự gỡ sau ${mins} phút. Kết quả agent báo về sẽ hiện ở mục Thực thi EDR.` : `removed automatically after ${mins} min. The agent's result appears under EDR execution.`}</div>`;
+    }
+    return `<div class="edr-preflight" data-edr-preflight="advisory" data-no-i18n><span class="chip chip-wf plain">${vi ? 'Duyệt = chỉ ghi quyết định' : 'Approve = decision only'}</span>
+      ${vi ? 'Không gửi lệnh chặn' : 'No block is sent'}${pf.ip ? ` (${where})` : ''}: ${esc(edrReason(pf.reason))}.</div>`;
+  }
+  const PROBE_LABEL = { DISABLED: ['chưa bật (WAZUH_API_ENABLED=false)', 'not enabled (WAZUH_API_ENABLED=false)'],
+    DOWN: ['không kết nối được', 'unreachable'], UNREACHABLE: ['không kết nối được', 'unreachable'] };
+  window.toggleEdrStatus = async function(btn, probe) {
+    const box = btn.closest('.edr-tools').nextElementSibling;
+    if (!box) return;
+    if (!probe && !box.hidden) { box.hidden = true; return; }
+    box.hidden = false;
+    const vi = isVi();
+    box.innerHTML = `<span class="action-note">${vi ? 'Đang tải…' : 'Loading…'}</span>`;
+    const res = await apiFetch('/api/v1/edr/status' + (probe ? '?probe=1' : ''));
+    const d = res && res.ok ? await res.json().catch(() => null) : null;
+    if (!d) { box.innerHTML = `<span class="action-note">${vi ? 'Không đọc được trạng thái EDR' : 'Could not read the EDR status'} (HTTP ${res ? res.status : '—'}).</span>`; return; }
+    const onoff = (b) => b ? `<span class="chip chip-live">${vi ? 'BẬT' : 'ON'}</span>` : `<span class="chip chip-wf plain">${vi ? 'TẮT' : 'OFF'}</span>`;
+    const pr = d.probe;
+    const probeHtml = !pr ? '' : pr.status === 'OK'
+      ? `<div>${vi ? 'Kết nối Wazuh Manager API' : 'Wazuh Manager API'}: <span class="chip chip-live">OK</span> ${pr.api_version ? 'v' + esc(pr.api_version) : ''} · ${(pr.agents || []).map(a => `<b>${esc(a.name)}</b> (${esc(a.id)}) <span class="chip ${a.status === 'active' ? 'chip-live' : 'chip-approval'}">${esc(a.status)}</span>`).join(' ') || (vi ? 'không thấy agent trong phạm vi' : 'no in-scope agent visible')}${(pr.missing || []).length ? ` · ${vi ? 'thiếu' : 'missing'}: ${esc(pr.missing.join(', '))}` : ''}</div>`
+      : `<div>${vi ? 'Kết nối Wazuh Manager API' : 'Wazuh Manager API'}: <span class="chip chip-approval">${esc((PROBE_LABEL[pr.status] || [pr.status, pr.status])[vi ? 0 : 1])}</span> ${esc(pr.error || '')}</div>`;
+    const rows = (d.executions || []).slice(0, 10).map(x => {
+      const st = String(x.state || '').toUpperCase(), lab = (EXEC_LABEL[st] || [st, st])[vi ? 0 : 1];
+      return `<li><span class="chip ${st === 'APPLIED_REPORTED' || st === 'UNBLOCKED' ? 'chip-live' : (st === 'FAILED' || st === 'NOT_EXECUTED' ? 'chip-approval' : 'chip-wf plain')}">${esc(lab)}</span>
+        <span class="ip">${esc(x.ip || '–')}</span> · agent ${esc(x.agent_name || x.agent_id || '?')} · ${esc(x.decided_by || '?')} · ${esc(relTime(Date.parse(x.at || x.submitted_at)))}${x.in_force ? ` · <b>${vi ? 'đang chặn' : 'in force'}</b>` : ''}${x.reason ? `<div class="edr-why">${esc(edrReason(x.reason))}</div>` : ''}</li>`;
+    }).join('');
+    box.innerHTML = `<div data-no-i18n><b>${vi ? 'Trạng thái EDR' : 'EDR status'}</b> · ${vi ? 'thực thi thật' : 'live execution'} ${onoff(d.live)}
+      · Manager API ${onoff(d.api_enabled)} · ${vi ? 'CA ghim' : 'pinned CA'} ${onoff(d.ca_pinned)}</div>
+      <div class="action-note">${vi ? 'Phạm vi' : 'Scope'}: agent ${esc((d.agents_in_scope || []).join(', ') || '—')} · rule ${esc((d.rule_ids || []).join(', ') || '—')} · ${vi ? `${esc(d.protected_networks)} dải hạ tầng không bao giờ chặn · tự gỡ sau ${Math.round(d.ttl_s / 60)} phút · đang chặn: ${esc(d.in_force)}` : `${esc(d.protected_networks)} never-block ranges · auto-removed after ${Math.round(d.ttl_s / 60)} min · in force: ${esc(d.in_force)}`}</div>
+      ${probeHtml}
+      <div><button class="btn btn-sm" data-edr-probe onclick="toggleEdrStatus(this.closest('.edr-status').previousElementSibling.querySelector('[data-edr-status-btn]'), true)">${vi ? 'Kiểm tra kết nối Wazuh' : 'Check Wazuh connection'}</button>
+        <span class="action-note">${vi ? 'chỉ đọc, không gửi lệnh' : 'read-only, sends nothing'}</span></div>
+      ${rows ? `<ul class="agent-list">${rows}</ul>` : `<div class="action-note">${vi ? 'Chưa có lần thực thi EDR nào.' : 'No EDR execution yet.'}</div>`}`;
+  };
   window.decideFromInvestigation = async function(recId, decision) {
     let rec = (appState.recommendations || []).find(r => r.recommendation_id === recId) || {};
     try {  // the requester shown in the dialog must be the current one (the escalating L1), not a stale copy
       const res = await apiFetch(`/api/v1/recommendations/${encodeURIComponent(recId)}`);
       if (res && res.ok) rec = await res.json();
     } catch (_) {}
+    const pf = rec.edr_preflight;  // EDR-L2-01: a real block is confirmed explicitly, with its exact target
+    if (decision === 'APPROVED' && pf && pf.would_execute && !confirm(isVi()
+      ? `Duyệt sẽ CHẶN THẬT IP ${pf.ip} trên agent ${pf.agent_name || pf.agent_id} (rule ${pf.rule_id}) qua Wazuh active response, tự gỡ sau ${Math.round(pf.ttl_s / 60)} phút.\n\nTiếp tục?`
+      : `Approving REALLY BLOCKS ${pf.ip} on agent ${pf.agent_name || pf.agent_id} (rule ${pf.rule_id}) via Wazuh active response, removed after ${Math.round(pf.ttl_s / 60)} min.\n\nContinue?`)) return;
     const apr = ((rec.analyst_review || {}).approval || {}).approval_id ? rec.analyst_review.approval : (rec.approval || {});  // the persisted approval carries the current requester
     if (!apr.approval_id) { alert('No approval proposal for this case.'); return; }
     appState.approvals = (appState.approvals || []).filter(a => a.approval_id !== apr.approval_id);
@@ -2598,6 +2665,8 @@
         <td class="abs-time">${u.last_login_at ? esc(String(u.last_login_at).slice(0, 16).replace('T', ' ')) : '–'}</td>
         <td><div class="iam-actions">
           ${st === 'LOCKED' && canUnlock ? `<button onclick="iamUnlock(${jsArg(u.id)})">Unlock</button>` : ''}
+          ${st === 'ACTIVE' && canEdit && !self ? `<button onclick="iamSetStatus(${jsArg(u.id)}, 'LOCKED')">Lock</button>` : ''}
+          ${st === 'DISABLED' && canEdit && !self && roles.length ? `<button onclick="iamSetStatus(${jsArg(u.id)}, 'ACTIVE')">Enable</button>` : ''}
           ${canEdit ? `<button onclick="iamOpenEdit(${jsArg(u.id)})">Edit</button>` : ''}
           ${canDelete ? `<button class="danger" ${self ? 'disabled title="You cannot delete your own account"' : ''} onclick="iamDelete(${jsArg(u.id)})">Delete</button>` : ''}
         </div></td>
@@ -2660,7 +2729,8 @@
     iamFillRoles(roles[0]);
     const self = user && user.id === myUserId();
     $('iam-f-role').disabled = !!self;            // the server forbids changing your own role
-    $('iam-f-status').value = user ? String(user.status || 'ACTIVE').toUpperCase() === 'DISABLED' ? 'DISABLED' : 'ACTIVE' : 'ACTIVE';
+    const ust = String((user || {}).status || 'ACTIVE').toUpperCase();  // ADM-01: saving must keep a LOCKED account locked
+    $('iam-f-status').value = ['ACTIVE', 'DISABLED', 'LOCKED'].includes(ust) ? ust : 'ACTIVE';
     $('iam-f-status').disabled = !!self;
     $('iam-f-status').style.display = $('iam-l-status').style.display = user ? '' : 'none';
     $('iam-f-password').value = '';
@@ -2719,6 +2789,22 @@
       iamFlash(data.result === 'DELETED' ? `Deleted ${u.username}.` : `Retired ${u.username}: disabled, roles and sessions removed; audit history kept.`, true);
       await loadAdminData();
     } catch (ex) { iamFlash(`Delete failed: ${ex.message}`, false); }
+  };
+  /* ADM-01: one-click lock (takes effect at once: the server revokes the account's sessions; only another person can
+     unlock) and re-enable of a disabled account. The server refuses it for your own account and the last admin. */
+  window.iamSetStatus = async function(id, status) {
+    const u = iamState.users.find(x => x.id === id); if (!u) return;
+    const what = status === 'LOCKED' ? 'Lock' : 'Enable';
+    if (status === 'LOCKED' && !confirm(`Lock account "${u.username}"?
+
+Its open sessions end now and it cannot sign in until an administrator unlocks it.`)) return;
+    try {
+      const res = await apiFetch(`/api/v1/iam/users/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
+      const data = res ? await res.json().catch(() => ({})) : {};
+      if (!res || !res.ok) throw new Error(data.detail || (res ? `HTTP ${res.status}` : 'no response'));
+      iamFlash(status === 'LOCKED' ? `Locked ${u.username}: sessions revoked.` : `Enabled ${u.username}.`, true);
+      await loadAdminData();
+    } catch (ex) { iamFlash(`${what} failed: ${ex.message}`, false); }
   };
   window.iamUnlock = async function(id) {
     const u = iamState.users.find(x => x.id === id); if (!u) return;

@@ -637,3 +637,25 @@ source, class and verified/unverified; Gemini phrasing is told to use only those
 off-topic in the lead's scratch set): all routed correctly; off-topic ≤ 0.135 vs weakest genuine 0.15 — thin, which is
 why every non-HIGH question also goes to Gemini. Known limit: a single shared word can still mislead the model
 ("kể chuyện" ~ "chuyển L2"). Response field `task.route` shows how the question was understood.
+
+## ADR-62 — No exposed citations; L2 EDR preflight/status; admin manages every role (2026-12-03)
+**Context:** owner rules after ADR-61: (1) the assistant must not expose citations; (2) L2 operations on EDR must be
+improved; (3) the administrator adds, locks and deletes accounts of every other role; (4) this is the final update for
+connection and handover.
+**Decision:**
+- CITE-01: answers carry no `[F#]/[K#]/[E#]` markers, no document titles/ids or source names and no verbatim chunks.
+  The deterministic knowledge answer is prose built from the explanatory sections of the governed passages (procedural
+  playbook sections are skipped); Gemini is told not to cite and any marker it still writes is stripped
+  (`strip_citations`). The API returns `analysis.knowledge_summary` (counts) instead of `knowledge`/`knowledge_context`,
+  also when a session is re-opened; full provenance stays server-side (stored message, tool-call log, audit). The
+  investigation view's "Evidence provenance" panel (alert evidence, not assistant citations) is unchanged.
+- EDR-L2-01: `GET /api/v1/recommendations/{id}` adds `edr_preflight` for roles holding `approval.approve` — what
+  approving this BLOCK does, computed by `live_bridge.preflight` with the execution's own rules (scope, protected
+  target, block in force, live switch); no Wazuh call. A real block asks an explicit confirmation naming IP/agent/rule.
+  `GET /api/v1/edr/status[?probe=1]` (`response.approve`, as the approval decision): switches, scope, count (never the list) of never-block
+  ranges, recent executions; `probe` = read-only Manager API health + in-scope agents, no error detail returned.
+- ADM-01: a lock set by the administrator (`status=LOCKED`, `locked_until` NULL) is permanent until an unlock by
+  another person; locking revokes the account's sessions at once; the console has Lock / Unlock / Enable per row and
+  the edit dialog keeps LOCKED. Previously a manual LOCKED was auto-cleared at the next login (security defect).
+**Consequences:** no schema, env or dependency change (code-only patch). Early manual unblock is still not offered:
+the Wazuh `firewall-drop` removes the block itself after `SOAR_EDR_BLOCK_TTL_S`.

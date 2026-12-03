@@ -1405,6 +1405,12 @@ button.notif-pill.has-unread #notif-count { color: var(--sev-high, #f97316); fon
 /* EDR-UI-01: governed response execution line in the analyst actions card */
 .edr-exec { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); font-size: 12.5px; color: var(--text-secondary); }
 .edr-exec .edr-why { margin-top: 4px; font-size: 11.5px; color: var(--text-tertiary); }
+/* EDR-L2-01: what approving does (preflight) and the EDR status panel of the L2 decider */
+.edr-preflight { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; }
+.edr-preflight[data-edr-preflight="execute"] { border-left: 3px solid var(--status-err, #d9534f); }
+.edr-status { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--bg-elevated); font-size: 12.5px; color: var(--text-secondary); display: grid; gap: 6px; overflow-wrap: anywhere; }
+.edr-status .agent-list { margin: 0; padding-left: 16px; }
+.edr-status .edr-why { font-size: 11.5px; color: var(--text-tertiary); }
 /* WF-02: investigation status = current state + next steps (no longer filter-looking pills) */
 #inv-status-pills { flex-wrap: wrap; justify-content: flex-end; align-items: center; }
 .wf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: flex-end; }
@@ -1542,3 +1548,4 @@ body.topbar-compact #role-workspace-select { max-width: 150px; text-overflow: el
 
 /* INV-01: L2 "investigate further" row in the Actions panel */
 .inv-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:8px; padding-top:8px; border-top:1px dashed var(--border-subtle); }
+.edr-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:8px; }

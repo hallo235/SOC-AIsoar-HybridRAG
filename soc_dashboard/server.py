@@ -1116,7 +1116,7 @@ class DashboardService:
 
     async def get_recommendation_detail(self, request: Request) -> JSONResponse:
         _require_local(request)
-        require_permission(request, "alert.view")
+        auth = require_permission(request, "alert.view")
         rec_id = request.path_params["recommendation_id"]
         rec = self.orchestrator.recommendation_store.get_recommendation(rec_id)
         if not rec:
@@ -1128,7 +1128,29 @@ class DashboardService:
             edr_live = bool(live_enabled())
         except Exception:
             edr_live = False
-        return JSONResponse({**rec, "edr_live_response": edr_live})
+        out = {**rec, "edr_live_response": edr_live}
+        # EDR-L2-01: what approving THIS case would do (same rules as the execution; read-only, no Wazuh call). Only for
+        # a role that decides responses; the analyst view (L1) keeps the plain advisory note.
+        perms = set(auth[2]) if auth else set()
+        if perms & {"approval.approve", "response.approve"}:
+            try:
+                from soar.edr.live_bridge import preflight
+                pf = await run_in_threadpool(lambda: preflight(rec, self.orchestrator.recommendation_store))
+                if pf is not None:
+                    out["edr_preflight"] = pf
+            except Exception as exc:  # advisory information only; never breaks the detail view
+                logger.warning("edr preflight failed: %s", type(exc).__name__)
+        return JSONResponse(out)
+
+    async def edr_status(self, request: Request) -> JSONResponse:
+        """EDR-L2-01: GET /api/v1/edr/status[?probe=1] — EDR switches, scope, recent governed executions and (probe) a
+        read-only Wazuh Manager API check. For the roles that decide responses (response.approve)."""
+        _require_local(request)
+        require_permission(request, "response.approve")  # the decider's permission (same as the approval decision)
+        from soar.edr.live_bridge import status_summary
+        probe = request.query_params.get("probe") in ("1", "true", "yes")
+        body = await run_in_threadpool(lambda: status_summary(self.orchestrator.recommendation_store, probe=probe))
+        return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
     async def update_recommendation_status(self, request: Request) -> JSONResponse:
         _require_local(request)
@@ -1914,6 +1936,7 @@ routes = [
     Route("/api/v1/recommendations/{recommendation_id:str}/case-task", service.update_case_task, methods=["POST"]),
     Route("/api/recommendations/{recommendation_id:str}/case-task", service.update_case_task, methods=["POST"]),
     Route("/api/v1/approvals", service.list_approvals, methods=["GET"]),
+    Route("/api/v1/edr/status", service.edr_status, methods=["GET"]),
     Route("/api/v1/approvals/{approval_id:str}/decision", service.record_approval, methods=["POST"]),
     Route("/api/approvals/{approval_id:str}/decision", service.record_approval, methods=["POST"]),
     Route("/api/v1/alerts/simulate", service.simulate_web_alert, methods=["POST"]),

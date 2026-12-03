@@ -7,6 +7,8 @@ Hermetic: the knowledge corpus is passed explicitly or read from the isolated te
 """
 from __future__ import annotations
 
+import re
+
 from types import SimpleNamespace
 
 import pytest
@@ -206,7 +208,7 @@ def test_knowledge_task_searches_the_question_and_resolves_the_technique():
     assert _args_for("mitre.lookup", plan, {}, "source code review") is None  # 'rce' only as a whole word
 
 
-def test_knowledge_answer_cites_sources_and_labels_unverified():
+def test_knowledge_answer_keeps_provenance_server_side_and_labels_unverified():
     from soar.agents.analytics import analyze_l1
     results = {"knowledge.search": {"status": "SUCCESS", "ref": "T1", "output": {
         "query": "sqli", "retrievers": {"bm25_governed": {"status": "SUCCESS"}, "chroma_chunks": {"status": "SUCCESS"}},
@@ -225,10 +227,14 @@ def test_knowledge_answer_cites_sources_and_labels_unverified():
     assert out["task"] == "knowledge" and len(out["knowledge"]) == 2
     k1, k2 = out["knowledge"]
     assert k1["verified"] and k1["source"] == "WAF Playbook Library" and not k2["verified"]
-    kinds = [(i["kind"], i["text"][:40]) for i in out["findings"]]
-    assert any(k == "HYPOTHESIS" and "CHƯA xác minh" in i["text"] for i, (k, _) in zip(out["findings"], kinds))
-    assert any("T1190" in i["text"] for i in out["findings"]) and any("Neo4j" in i["text"] for i in out["findings"])
+    assert any(i["kind"] == "HYPOTHESIS" and "chưa kiểm duyệt" in i["text"] for i in out["findings"])
+    assert any("T1190" in i["text"] for i in out["findings"])
+    assert any("Empire web shell" in i["text"] for i in out["findings"])
     assert all("evil" not in i["text"] for i in out["findings"])
+    # CITE-01: findings carry content, never passage ids / document titles / source names
+    text = " ".join(i["text"] for i in out["findings"])
+    for leak in ("[K", "WAF-001", "WAF Playbook Library", "notes.pdf", "ChromaDB", "curated_mitre_skg", "Neo4j"):
+        assert leak not in text, leak
 
 
 def test_knowledge_answer_without_hits_says_so():
@@ -272,9 +278,16 @@ def test_knowledge_question_through_the_api(client, monkeypatch):  # noqa: F811
     assert body["task"]["id"] == "knowledge" and body["executed"] is False
     assert body["task"]["route"]["method"] == "intent_model" and body["task"]["route"]["confidence"] in ("HIGH", "LOW")
     assert [c["tool"] for c in body["tool_calls"]][0] == "knowledge.search"
-    assert body["analysis"]["knowledge"], "governed corpus returned nothing"
-    assert all(k["source"] or k["origin"] for k in body["analysis"]["knowledge"])
-    assert "Theo kho tri thức" in body["answer"]
+    # CITE-01: the governed corpus answered, but neither the passages nor their sources leave the server
+    assert body["analysis"]["knowledge_summary"]["passages"] >= 1, "governed corpus returned nothing"
+    assert "knowledge" not in body["analysis"] and "knowledge_context" not in body["analysis"]
+    assert all(f["kind"] == "GAP" for f in body["analysis"]["findings"])
+    assert not re.search(r"\[[FKE]\d+\]", body["answer"]) and len(body["answer"]) > 60
+    for leak in ("WAF-0", "Playbook", "ChromaDB", "curated_", "bm25", "Incident Triage", "trigger_conditions", "rule_ids"):
+        assert leak not in body["answer"], leak
+    sess = client.get(f"/api/v1/agent/sessions/{body['session_id']}", headers=h).json()
+    stored = [m["result"]["analysis"] for m in sess["messages"] if m["role"] == "assistant"]
+    assert stored and all("knowledge" not in a for a in stored), "session history must not return the passages"
 
 
 def test_thresholds_are_ordered():
@@ -282,3 +295,44 @@ def test_thresholds_are_ordered():
 
 
 from tests.test_agent_core import client  # noqa: E402,F401  (fixture)
+
+
+# ── CITE-01 (owner rule 2026-12-03): no citation is ever exposed ──────────────────────────────────────────────────
+def test_strip_citations_removes_every_marker_form():
+    from soar.agents.runtime import strip_citations
+    raw = "Theo [F1], alert HIGH [F2, F3]; SQLi (K2) là chèn truy vấn [K1][E4]. Cần kiểm chứng [F5;F6]."
+    out = strip_citations(raw)
+    assert not re.search(r"[\[(]\s*[FKE]\d", out), out
+    assert out.startswith("Alert HIGH") and "SQLi" in out and "Cần kiểm chứng." in out
+
+
+def test_gemini_answer_markers_are_removed_and_prompt_forbids_citations(monkeypatch):
+    monkeypatch.setenv("SOAR_AGENT_LLM_ENABLED", "true")
+    seen = {}
+
+    class R:
+        def execute_task(self, **kw):
+            seen["prompt"] = kw["prompt"]
+            return SimpleNamespace(status="SUCCESS", provider="gemini", model="m", usage=None, error_message="",
+                                   structured_data={"answer": "SQL injection [K1] là chèn câu lệnh SQL (F2) vào truy vấn."})
+
+    from soar.agents.runtime import Plan
+    rt = AgentRuntime.__new__(AgentRuntime)
+    rt._router = R()
+    rt._record_usage = lambda *a, **k: None
+    plan = Plan(task="knowledge", title="Hỏi đáp chuyên môn", tools=["knowledge.search"], alert_id=None, reason="")
+    analysis = {"headline": "Trả lời chuyên môn", "findings": [{"id": "F1", "kind": "FACT", "text": "SQL injection"}],
+                "knowledge": [{"id": "K1", "title": "WAF-001 secret title", "source": "WAF Playbook Library",
+                               "excerpt": "SQL injection chèn câu lệnh SQL.", "verified": True}]}
+    answer, ai = rt._phrase(PROFILES["soc_l1"], plan, analysis, [], "sql injection la gi", False)
+    assert ai["mode"] == "gemini" and "[K1]" not in answer and "(F2)" not in answer and "SQL injection" in answer
+    assert "WAF-001 secret title" not in seen["prompt"] and "WAF Playbook Library" not in seen["prompt"]
+    assert "KHÔNG ghi mã trích dẫn" in seen["prompt"]
+
+
+def test_console_shows_no_citation_ids_or_source_lists():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "soc_dashboard" / "web" / "soc1-agent.js").read_text(encoding="utf-8")
+    for gone in ("data-knowledge-sources", "Nguồn tri thức (", "knowledgeHtml(", 'class="agent-ref"', 'class="agent-ev"'):
+        assert gone not in js, gone
+    assert "data-knowledge-used" in js

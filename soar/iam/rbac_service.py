@@ -190,13 +190,20 @@ class RBACService:
                 if other_super_admins == 0:
                     return False, "Không thể vô hiệu hóa tài khoản SUPER_ADMIN duy nhất còn hoạt động.", None
 
+            if status != "ACTIVE" and actor_user_id and actor_user_id == user.id:
+                return False, "Không thể tự khóa hoặc vô hiệu hóa tài khoản của chính mình.", None
             changes["status"] = {"old": user.status, "new": status}
             user.status = status
-            if status == "DISABLED":
-                # Thu hồi toàn bộ session khi tài khoản bị tắt
+            if status in ("DISABLED", "LOCKED"):
+                # Thu hồi toàn bộ session khi tài khoản bị tắt hoặc bị khóa (ADM-01: khóa có hiệu lực ngay)
                 db.query(Session).filter(Session.user_id == user.id, Session.revoked_at.is_(None)).update(
                     {"revoked_at": utc_now()}, synchronize_session=False
                 )
+            # ADM-01: an administrator's lock has no expiry (locked_until None) — only an unlock lifts it;
+            # re-activating clears any lockout counters.
+            if status in ("LOCKED", "ACTIVE"):
+                user.locked_until = None
+                user.failed_login_attempts = 0
 
         if must_change_password is not None and must_change_password != user.must_change_password:
             changes["must_change_password"] = {"old": user.must_change_password, "new": must_change_password}

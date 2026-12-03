@@ -98,6 +98,19 @@ class AuthService:
         # Kiểm tra khóa tài khoản (Lockout)
         locked_until = ensure_utc(user.locked_until)
         if user.status == "LOCKED" or (locked_until and now < locked_until):
+            if user.status == "LOCKED" and locked_until is None:
+                # ADM-01: a lock set by the administrator has no expiry; only an unlock by another person lifts it.
+                IAMAuditLogger.log(
+                    db,
+                    action="USER_LOGIN_DENIED",
+                    resource_type="iam_user",
+                    result="DENIED",
+                    actor_user_id=user.id,
+                    actor_username=user.username,
+                    target_user_id=user.id,
+                    metadata={"reason": "Account is locked by an administrator", "client_ip": client_ip},
+                )
+                return False, "Tài khoản đã bị Quản trị viên khóa. Vui lòng liên hệ Quản trị viên.", None, None
             if locked_until and now < locked_until:
                 remaining_mins = int((locked_until - now).total_seconds() / 60) + 1
                 return False, f"Tài khoản đang bị tạm khóa. Vui lòng thử lại sau {remaining_mins} phút.", None, None

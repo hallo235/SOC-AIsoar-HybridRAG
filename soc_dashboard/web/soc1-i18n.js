@@ -25,7 +25,7 @@
       'Chưa có alert mới từ lúc mở console. Alert mới sẽ hiện ở đây theo thời gian thực.',
     'Cancel': 'Huỷ', 'Confirm': 'Xác nhận', 'Create': 'Tạo', 'Retry': 'Thử lại', 'Refresh': 'Làm mới', 'Open': 'Mở',
     'View': 'Xem', 'Filter': 'Lọc', 'Investigate': 'Điều tra', 'Review': 'Xem xét', 'Open queue': 'Mở hàng đợi',
-    'Copy': 'Sao chép', 'Edit': 'Sửa', 'Delete': 'Xoá', 'Unlock': 'Mở khoá', 'Disable': 'Tắt', 'Activate': 'Kích hoạt',
+    'Copy': 'Sao chép', 'Edit': 'Sửa', 'Delete': 'Xoá', 'Unlock': 'Mở khoá', 'Lock': 'Khoá', 'Enable': 'Kích hoạt', 'Disable': 'Tắt', 'Activate': 'Kích hoạt',
     'Rollback': 'Quay lui', 'Decision': 'Quyết định', 'Reason': 'Lý do', '(required, recorded in the audit trail)': '(bắt buộc, được ghi vào nhật ký kiểm toán)',
     'Esc': 'Esc', 'navigate': 'di chuyển', 'open': 'mở', 'toggle': 'bật/tắt', 'or': 'hoặc',
     'NO WORKSPACE': 'KHÔNG CÓ KHU LÀM VIỆC',

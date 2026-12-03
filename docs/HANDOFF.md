@@ -1,8 +1,24 @@
 # HANDOFF — cross-session / cross-agent continuity
 
-**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-01 by the lead agent (reliability/release gate)
+**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-03 by the lead agent (ADR-62 final update)
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
+
+## 0---. Final update 2026-12-03 (lead) — ADR-62 — read first
+- Owner rules: no exposed citations (CITE-01), better L2 EDR operation (EDR-L2-01), admin adds/locks/deletes accounts of
+  every role (ADM-01). Security defect found and fixed: an admin-set LOCKED account could sign in again (F-079).
+- Code: `soar/agents/runtime.py` (`strip_citations`, `public_analysis`, prose knowledge answer), `soar/agents/analytics.py`,
+  `soc_dashboard/routes/agent_routes.py` (session history sanitised), `soar/edr/live_bridge.py` (`preflight`,
+  `status_summary`), `soc_dashboard/server.py` (`edr_preflight` in the case detail, `GET /api/v1/edr/status`),
+  `soar/iam/auth_service.py` + `rbac_service.py` (admin lock), console `soc1.js`/`soc1-agent.js`/`soc1.css`/`soc1.html`/i18n.
+- Evidence: tests `test_adm01_admin_manages_every_role.py`, `test_edr_l2_01_preflight_and_status.py`, CITE-01 tests in
+  `test_adr61_agent_intent_model.py`; browser (isolated :8766 demo copies) ADR-62 86/86, ADR-61 64/64, ASK 10/10,
+  INV-01 19/19. Pre-existing order-dependent test: `test_iam_api_guards.py::test_audit_log_view_guard` fails when run
+  right after `test_iam_del01…` (key name `must_change_password` in audit metadata), also on the unchanged code.
+- Release: code-only patch built from the ADR-62 commit (same alembic head, same requirements) — includes ADR-60/61 and
+  INV-01; then `vm_connect_edr.sh`. No .env/TLS/nginx/Tailscale/webhook change.
+- Next: owner pushes, installs the patch on the VM, runs `vm_connect_edr.sh`, opens a case as L2 → "Trạng thái EDR" →
+  "Kiểm tra kết nối Wazuh" (read-only) and sends the output; S4 rehearsal with the lab when the partner is ready.
 
 ## 0--. Agent intent from data 2026-12-03 (lead) — read first
 - ADR-61: `soar/agents/intent.py` (learned intent model), runtime Gemini template choice when unsure, L1/L2 `knowledge`

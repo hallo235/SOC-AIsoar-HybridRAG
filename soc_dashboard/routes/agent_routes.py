@@ -354,6 +354,12 @@ def get_agent_routes(service: Any) -> List[Route]:
                 review = (rec.get("analyst_review") or {}).get("ai_triage_review")
                 if _review_matches_message(review, message["message_id"]):
                     message["triage_review"] = review
+        from soar.agents.runtime import public_analysis  # CITE-01: stored provenance never goes back to the browser
+        for message in s["messages"]:
+            result = message.get("result")
+            if isinstance(result, dict) and isinstance(result.get("analysis"), dict):
+                message["result"] = {**result, "analysis": public_analysis(result["analysis"],
+                                                                           (result.get("task") or {}).get("id") or "")}
         s["tool_calls"] = store.tool_calls(sid, ident.user_id)
         return JSONResponse(s, headers=_NO_STORE)
 

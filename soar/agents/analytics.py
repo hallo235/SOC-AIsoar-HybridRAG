@@ -327,21 +327,24 @@ def _knowledge_answer(results: Dict[str, Dict[str, Any]], f: Findings, gaps: int
             verified = h.get("knowledge_class") in ("curated_knowledge", "curated_static_mapping")
             passages.append({"id": f"K{len(passages) + 1}", "title": h.get("title"), "origin": h.get("origin"),
                              "knowledge_class": h.get("knowledge_class"), "verified": verified,
-                             "score": h.get("score"), "excerpt": (h.get("text") or "")[:280],
+                             "score": h.get("score"), "excerpt": (h.get("text") or "")[:700],
                              "source": ((h.get("provenance") or {}).get("source_name")), "evidence": [kref]})
             if len(passages) >= 5:
                 break
+    # CITE-01: findings carry the knowledge content, never the passage id, document title or source name (those stay
+    # in ``knowledge``, which the API does not return).
     for p in passages:
         f.add(FACT if p["verified"] else HYPOTHESIS,
-              f"[{p['id']}] {p['title']} ({p['source'] or p['origin']}, "
-              f"{'tri thức đã kiểm duyệt' if p['verified'] else 'tri thức CHƯA xác minh'}): {p['excerpt']}", kref)
+              ("" if p["verified"] else "Thông tin tham khảo, chưa kiểm duyệt: ") + p["excerpt"], kref)
+    mitre_summary = None
     if mitre and mitre.get("technique_id") and mitre.get("status") != "NOT_FOUND_IN_LOCAL_MAPPING":
+        mitre_summary = {"technique_id": mitre["technique_id"], "title": mitre.get("title"), "tactic": mitre.get("tactic"),
+                         "description": mitre.get("description")}
         f.add(FACT, f"MITRE {mitre['technique_id']} {mitre.get('title') or ''} — tactic {mitre.get('tactic') or '?'}"
                     + (f"; {mitre['description']}" if mitre.get("description") else "")
-                    + (f"; công cụ thường gặp: {', '.join(mitre['tools'][:5])}" if mitre.get("tools") else "")
-                    + f" (nguồn: {mitre.get('source') or 'SKG'}).", mref)
+                    + (f"; công cụ thường gặp: {', '.join(mitre['tools'][:5])}" if mitre.get("tools") else "") + ".", mref)
         for sc in (mitre.get("graph") or {}).get("scenarios", [])[:3]:
-            f.add(FACT, f"Kịch bản trong đồ thị tri thức Neo4j: {sc.get('title')} — {str(sc.get('description') or '')[:200]}",
+            f.add(FACT, f"Kịch bản tấn công liên quan: {sc.get('title')} — {str(sc.get('description') or '')[:200]}",
                   mref)
     elif mitre and mitre.get("status") == "NOT_FOUND_IN_LOCAL_MAPPING":
         f.add(GAP, f"Kỹ thuật {mitre.get('technique_id')} không có trong SKG cục bộ"
@@ -352,12 +355,11 @@ def _knowledge_answer(results: Dict[str, Dict[str, Any]], f: Findings, gaps: int
         f.add(GAP, "Kho tri thức được quản trị không có tài liệu khớp câu hỏi — không trả lời ngoài tri thức.", kref)
         gaps += 1
     verified = sum(1 for p in passages if p["verified"]) + (1 if mitre and mitre.get("title") else 0)
-    uncertainty = ["Câu trả lời chỉ dựa trên kho tri thức Hybrid RAG/MITRE của hệ thống; xếp hạng là lexical (BM25), "
-                   "cần đối chiếu nguồn trích dẫn."]
+    uncertainty = ["Câu trả lời chỉ dựa trên kho tri thức đã quản trị của hệ thống, không dùng hiểu biết bên ngoài."]
     if passages and not verified:
-        uncertainty.append("Mọi đoạn tìm được đều là tri thức CHƯA xác minh (chỉ tham khảo).")
-    return {"task": "knowledge", "headline": "Hỏi đáp chuyên môn (Hybrid RAG)", "findings": f.items,
-            "knowledge": passages,
+        uncertainty.append("Mọi nội dung tìm được đều CHƯA được kiểm duyệt (chỉ tham khảo).")
+    return {"task": "knowledge", "headline": "Trả lời chuyên môn", "findings": f.items,
+            "knowledge": passages, "mitre": mitre_summary,
             "confidence": _confidence(0.4 if found else 0.2, min(verified, 3), gaps,
                                       [f"{len(passages)} đoạn tri thức, {verified} đã kiểm duyệt"]),
             "recommendations": [], "uncertainty": uncertainty}
