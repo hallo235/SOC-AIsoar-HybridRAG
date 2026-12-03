@@ -31,7 +31,11 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
   since 02/12 (partner investigating); partner removed the block via API, web01 clean. Owner: live blocking stays ON,
   async ingestion to be enabled (499s). `D:/soar-release/vm_connect_edr.sh` now keeps a previous ON state and an
   owner-widened rule scope.
-- Next: confirm 651/652 once the lab restores them; partner reconnects the dc01 Wazuh agent (S7); opens a case as L2 → "Trạng thái EDR" →
+- VM 2026-12-03 19:43Z: patch e54baff6990a applied (gates OK, READY, queue empty); `SOAR_ASYNC_INGESTION=true`
+  (backup `.env.bak.async`), `SOAR_EDR_LIVE_RESPONSE_ENABLED=true` kept. Lab correction: 651/652 did fire
+  (17:28:41Z/17:59:46Z) but were stuck in integratord behind the 616-alert burst (~12.5 s/alert with sync ingestion)
+  and lost on a manager restart — not a SOAR defect. Retries are deduplicated by the queue fingerprint (UNIQUE).
+- Next: lab sends alerts → nginx shows 202 (no 499); confirm 651/652 reach the case's EDR execution; partner reconnects the dc01 Wazuh agent (S7); opens a case as L2 → "Trạng thái EDR" →
   "Kiểm tra kết nối Wazuh" (read-only) and sends the output; S4 rehearsal with the lab when the partner is ready.
 
 ## 0--. Agent intent from data 2026-12-03 (lead) — read first
