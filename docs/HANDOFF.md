@@ -23,7 +23,10 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 - VM 2026-12-03 16:33Z: patch 896704209c85 applied (gates OK, READY); `vm_connect_edr.sh` → HEALTH UP (API 4.14.11,
   pinned CA), agents 001 web01 **active**, 002 dc01 **disconnected**; SOAR_EDR_AGENTS=001,002, rules 100120/100301;
   live blocking OFF (owner pressed Enter). EDR connection: VERIFIED (read path). Live block: NOT VERIFIED.
-- Next: partner reconnects the dc01 Wazuh agent (S7); opens a case as L2 → "Trạng thái EDR" →
+- 2026-12-03 17:28:40Z rehearsal D (owner + lab): live blocking ON, scope widened (ADR-63); soc_l1 escalated an S2
+  (100103) case, soc2 approved → Wazuh AR firewall-drop on web01: iptables DROP for kali, kali lost connectivity
+  (curl timeout 17:29:22Z, lab-verified). Live block: VERIFIED. Auto-unblock (652) expected ~17:43:40Z — pending.
+- Next: confirm 652/UNBLOCKED in the console; partner reconnects the dc01 Wazuh agent (S7); opens a case as L2 → "Trạng thái EDR" →
   "Kiểm tra kết nối Wazuh" (read-only) and sends the output; S4 rehearsal with the lab when the partner is ready.
 
 ## 0--. Agent intent from data 2026-12-03 (lead) — read first
