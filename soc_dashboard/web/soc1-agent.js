@@ -215,7 +215,7 @@
     if (a.escalation) chips.push(`<span class="chip ${a.escalation.recommended ? 'chip-approval' : 'chip-wf plain'}">${a.escalation.recommended ? 'Nên chuyển L2' : 'Chưa cần chuyển L2'}</span>`);
     chips.push(`<span class="chip chip-wf plain" title="${esc(out.ai && out.ai.guard || '')}">${out.ai && out.ai.mode === 'gemini' ? 'AI diễn giải' : 'Phân tích quy tắc'}${out.ai && out.ai.status !== 'OK' ? ' · ' + esc(out.ai.status) : ''}</span>`);
     const route = (out.task || {}).route || {};  // ADR-61: how the question was understood
-    if (route.method) chips.push(`<span class="chip chip-wf plain" data-route="${esc(route.method)}" title="${esc((out.task || {}).reason || '')}">${route.method === 'gemini' ? 'Gemini hiểu câu hỏi' : 'Mô hình ý định'}${route.confidence === 'LOW' ? ' (chưa chắc)' : ''}</span>`);
+    if (route.method) chips.push(`<span class="chip chip-wf plain" data-route="${esc(route.method)}" title="${esc((out.task || {}).reason || '')}">${route.confidence === 'NONE' ? 'Chưa nhận ra câu hỏi' : (route.method === 'gemini' ? 'Gemini hiểu câu hỏi' : 'Mô hình ý định') + (route.confidence === 'LOW' ? ' (chưa chắc)' : '')}</span>`);  // INV-02: never 'understood' when it was not
     const ks = a.knowledge_summary;  // CITE-01: how much governed knowledge was used — never which documents
     if (ks && ks.passages) chips.push(`<span class="chip chip-wf plain" data-knowledge-used>Dựa trên ${esc(ks.passages)} nội dung tri thức${ks.verified ? ` (${esc(ks.verified)} đã kiểm duyệt)` : ' (chưa kiểm duyệt)'}</span>`);
     const guards = (out.guards || []).map(g => `<div class="agent-guard">${esc(g)}</div>`).join('');
@@ -528,8 +528,10 @@
   /* INV-01 (owner 2026-12-02: "L2 only has Approve and Add note — how do I investigate further?"). The investigation
      tools live in the role agent (read-only, permission-checked by the server); the Actions panel starts them on the
      alert being investigated. A different alert starts a new conversation bound to it. */
-  window.socAgentAsk = function(question, alertId) {
+  window.socAgentAsk = function(question, alertId, needProfile) {
     if (!st.profile || !question || st.busy) return false;
+    // INV-02: an L2 investigation button never falls through to another role's agent (admin in the L2 workspace)
+    if (needProfile && st.profile.profile !== needProfile) return 'WRONG_PROFILE';
     if (alertId && st.sessionAlertId !== alertId) {
       st.sessionId = null; st.pendingHandoff = null;
       const chat = chatBox(); chat.innerHTML = ''; delete chat.dataset.session;

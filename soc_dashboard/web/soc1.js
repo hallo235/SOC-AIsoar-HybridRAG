@@ -1087,7 +1087,13 @@
       ${ask}<button class="btn btn-sm" onclick="switchView('incidents')">${vi ? 'Chuỗi tấn công' : 'Attack chain'}</button></div>`;
   }
   window.invAsk = function(question, alertId) {
-    if (!(window.socAgentAsk && window.socAgentAsk(question, alertId))) {
+    const r = window.socAgentAsk && window.socAgentAsk(question, alertId, 'soc_l2');
+    if (r === 'WRONG_PROFILE') {  // INV-02: e.g. the administrator viewing the L2 workspace has no L2 agent (ADR-38)
+      alert(isVi() ? 'Điều tra sâu / săn mối đe doạ / kế hoạch ứng phó là việc của trợ lý SOC L2. Tài khoản này không có trợ lý L2 (quyền tối thiểu) — hãy đăng nhập bằng tài khoản L2 (ví dụ soc2).'
+        : 'Deep investigation / hunting / response planning belong to the SOC L2 assistant. This account has no L2 assistant (least privilege) — sign in with an L2 account (e.g. soc2).');
+      return;
+    }
+    if (!r) {
       alert(isVi() ? 'Trợ lý AI chưa sẵn sàng cho vai trò này (hoặc đang trả lời câu trước).' : 'The assistant is not available for this role (or still answering).');
     }
   };

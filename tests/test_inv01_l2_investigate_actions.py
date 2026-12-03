@@ -14,7 +14,7 @@ def test_l2_actions_panel_has_investigation_entry_points():
 def test_agent_exposes_ask_bound_to_the_alert():
     from pathlib import Path
     agent = (Path(__file__).resolve().parents[1] / "soc_dashboard" / "web" / "soc1-agent.js").read_text(encoding="utf-8")
-    fn = agent.split("window.socAgentAsk = function(question, alertId)")[1].split("mount();")[0]
+    fn = agent.split("window.socAgentAsk = function(question, alertId, needProfile)")[1].split("mount();")[0]
     assert "st.sessionAlertId !== alertId" in fn and "st.sessionId = null" in fn  # new alert = new conversation
     assert "send();" in fn and ".slice(0, 2000)" in fn
 
@@ -34,3 +34,16 @@ def test_l2_answer_offers_the_next_investigative_step():
     agent = (Path(__file__).resolve().parents[1] / "soc_dashboard" / "web" / "soc1-agent.js").read_text(encoding="utf-8")
     assert "${followUpHtml(out)}" in agent and "wireFollowUps(wait);" in agent
     assert "investigate: ['hunt', 'response_plan']" in agent
+
+
+def test_inv02_investigation_buttons_never_reach_another_roles_agent():
+    """INV-02 (owner VM 2026-12-03): the administrator in the L2 workspace pressed 'Săn mối đe doạ' and the admin agent
+    answered its default overview, labelled 'Gemini hiểu câu hỏi'. The button now requires the L2 agent and says so."""
+    from pathlib import Path
+    js = console_script()
+    agent = (Path(__file__).resolve().parents[1] / "soc_dashboard" / "web" / "soc1-agent.js").read_text(encoding="utf-8")
+    fn = agent.split("window.socAgentAsk = function(question, alertId, needProfile)")[1].split("mount();")[0]
+    assert "if (needProfile && st.profile.profile !== needProfile) return 'WRONG_PROFILE';" in fn
+    inv = js.split("window.invAsk = function(question, alertId) {")[1].split("};")[0]
+    assert "window.socAgentAsk(question, alertId, 'soc_l2')" in inv and "r === 'WRONG_PROFILE'" in inv
+    assert "route.confidence === 'NONE' ? 'Chưa nhận ra câu hỏi'" in agent
