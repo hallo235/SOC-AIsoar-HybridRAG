@@ -45,7 +45,7 @@ Uvicorn and PostgreSQL listen only on loopback. TCP 8443 is not part of the desi
 | Playbook registry (repository import, ENABLED/DISABLED decides recommendations, real test step) | `soar/governance/playbook_registry.py`, `soar/governance/playbook_service.py` | TESTED (ADR-40) | NOT VERIFIED on Ubuntu |
 | Knowledge releases → BM25 corpus (unverified class) | `soar/governance/knowledge_service.py`, `soar/hybrid_rag.py` | TESTED (ADR-40) | — |
 | Operational Security Graph view (persisted extracted entities) | `soc_dashboard/osg_builder.py` | TESTED | — |
-| Hybrid RAG: BM25 + ChromaDB + Neo4j, trust-weighted fusion (not RRF) | `soar/hybrid_rag.py`, `soar/knowledge_retriever.py`, `graph_rag.py` | TESTED (offline/mocked stores) | Neo4j/Chroma contents NOT VERIFIED since 4N.35 |
+| Hybrid RAG: BM25 + ChromaDB + Neo4j, trust-weighted fusion (not RRF); BM25 corpus = WAF + lab playbooks, curated taxonomy, ATT&CK v20.1 reference (`soar/knowledge_data/`), governed releases, Chroma chunks; retrieved chunks only license anchored MITRE IDs (ADR-66) | `soar/hybrid_rag.py`, `soar/knowledge_retriever.py`, `graph_rag.py` | TESTED (offline; `scripts/evaluate_knowledge_context.py`) | Neo4j SKG VERIFIED 2026-12-04 (ADR-65); Chroma: 24 chunks read from a copy, semantic path needs Gemini (unavailable on the VM) |
 | AI analyst (Gemini, read-only tools, `AI_DEGRADED`) | `soar/ai_analyst.py`, `soar/model_router.py`, `soar/gemini_models.py` | TESTED with mocks; live path has gaps (TASKS AI-01) | PARTIALLY VERIFIED live call 2026-11-26 |
 | Approvals / Four-Eyes / cases / audit | `soar/approval_store.py`, `soar/persistence/models.py` | TESTED (DB CHECK + append-only triggers on PostgreSQL) | live DB migration NOT VERIFIED |
 | IAM / RBAC (least privilege, ADR-38) / account management (ADR-39) / break-glass | `soar/iam/`, `soc_dashboard/iam_guard.py`, `soc_dashboard/iam_routes.py` | TESTED | — |
@@ -59,7 +59,7 @@ Uvicorn and PostgreSQL listen only on loopback. TCP 8443 is not part of the desi
 | Store | Holds |
 |---|---|
 | PostgreSQL (27 tables) | IAM, sessions, alerts, cases, tasks, recommendations, approvals (CHECK four-eyes), workflow, `soar_ingest_queue`, `soar_ingest_checkpoints`, append-only `soar_audit_logs`/`iam_audit_logs`, settings |
-| Neo4j Aura | SKG (curated ATT&CK/Sigma/NVD, read-only) + OSG (operational graph from alerts) |
+| Neo4j Aura | SKG (MITRE ATT&CK Enterprise v20.1 from STIX + Security-Datasets scenarios, read-only; ADR-65) + OSG (operational graph from alerts) |
 | ChromaDB | knowledge chunks, 3072-dim Gemini embeddings; direct SQLite reader fallback |
 | SQLite | hermetic tests and local dev only |
 

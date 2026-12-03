@@ -239,6 +239,44 @@ def parse_attack_stix(bundle: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+REFERENCE_DESC_LIMIT = 700
+
+
+def build_reference_corpus(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Bản ATT&CK gọn cho BM25 offline (``soar/knowledge_data/``) — VM không tới được Aura/Internet (RAG-OPT-01)."""
+    tactic_name = {t["id"]: t["name"] for t in data["tactics"]}
+    tech_name = {t["id"]: t["title"] for t in data["techniques"]}
+    parent = {r["src"]: r["dst"] for r in data["subtechnique_of"]}
+    mit_name = {m["id"]: m["name"] for m in data["mitigations"]}
+    tactics: Dict[str, List[str]] = {}
+    for h in data["has_tactic"]:
+        tactics.setdefault(h["technique"], []).append(tactic_name.get(h["tactic"], h["tactic"]))
+    mitig: Dict[str, List[str]] = {}
+    for r in data["mitigates"]:
+        mitig.setdefault(r["dst"], []).append(f"{r['src']} {mit_name.get(r['src'], '')}".strip())
+    previous: Dict[str, List[str]] = {}
+    for d in data["dead_techniques"]:
+        if d.get("revoked_by"):
+            previous.setdefault(d["revoked_by"], []).append(d["id"])
+    out = []
+    for t in sorted(data["techniques"], key=lambda x: x["id"]):
+        tid = t["id"]
+        out.append({
+            "id": tid,
+            "name": t["title"],
+            "parent": parent.get(tid),
+            "parent_name": tech_name.get(parent.get(tid) or ""),
+            "tactics": sorted(set(tactics.get(tid, []))),
+            "platforms": t["platforms"],
+            "description": clean_description(t["description"], REFERENCE_DESC_LIMIT),
+            "mitigations": sorted(set(mitig.get(tid, [])))[:6],
+            "previous_ids": sorted(previous.get(tid, [])),
+            "url": t["url"],
+            "attack_version": data["version"],
+        })
+    return out
+
+
 def summarize(data: Dict[str, Any]) -> Dict[str, int]:
     keys = ("tactics", "techniques", "mitigations", "groups", "software", "has_tactic", "subtechnique_of",
             "mitigates", "group_uses_tech", "group_uses_sw", "sw_uses_tech", "dead_techniques")
@@ -400,6 +438,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--confirm-live-neo4j", action="store_true", help="xác nhận ghi vào Neo4j thật trong .env")
     ap.add_argument("--backup-dir", default="D:/soar-backups/neo4j")
     ap.add_argument("--batch-size", type=int, default=500)
+    ap.add_argument("--export-reference", help="ghi bản ATT&CK gọn (JSONL) cho BM25 offline rồi thoát; không chạm Neo4j")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -417,6 +456,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     for k, v in summarize(data).items():
         print(f"    {k:16s} {v}")
 
+    if args.export_reference:
+        rows = build_reference_corpus(data)
+        with open(args.export_reference, "w", encoding="utf-8", newline="\n") as fp:
+            fp.write(json.dumps({"_meta": {"source": data["source"], "bundle_sha256": digest,
+                                           "records": len(rows)}}, ensure_ascii=False) + "\n")
+            for row in rows:
+                fp.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+        print(f"[*] Đã ghi {len(rows)} kỹ thuật -> {args.export_reference}")
+        return 0
     if not args.apply:
         print("[*] DRY-RUN: không ghi gì vào Neo4j. Thêm --apply --confirm-live-neo4j để nạp.")
         return 0

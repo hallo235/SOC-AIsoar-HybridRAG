@@ -10,7 +10,10 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 - Code: `soar/knowledge_retriever.py` (exact + parent query, ATT&CK description/mitigations in evidence),
   `soar/neo4j_tls.py` (no `+ssc`; certifi retry, F-084), `soar/entity_extractor.py`, `soar/incident_correlation.py`
   (Stealth / Defense Impairment aliases). Tests: `tests/test_attack_stix_skg.py`; full suite 2050 passed / 63 skipped.
-- Next: SKG-02 — deploy this code to the VM (the VM shares Aura and still runs the old prefix query).
+- ADR-66 (same day): BM25 knowledge channel optimised and measured — `scripts/evaluate_knowledge_context.py`
+  (before/after in `data/evaluation/knowledge_context_eval_rag_opt01.json`); ATT&CK reference corpus in
+  `soar/knowledge_data/` (regenerate with `ingest_attack_stix.py --export-reference`); anchored licensing (F-086).
+- Next: SKG-02 — deploy this code to the VM (the VM shares Aura and still runs the old prefix query and old BM25).
 
 ## 0----. Graduation release 2026-12-04 (lead) — ADR-64
 - Package: `docs/FINAL_GRADUATION_REPORT.md` (13 chapters), `docs/DEFENSE_DEMO_SCRIPT.md`, `docs/DEFENSE_QA.md` (48 Q),

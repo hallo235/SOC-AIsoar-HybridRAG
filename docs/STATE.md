@@ -9,7 +9,7 @@
 | Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
 | Last pushed commit | see `docs/FINAL_RELEASE_REPORT.md` (graduation release 2026-12-04; code up to `9ab7d2e`) |
 | VM code (2026-12-03) | code-only patch `e54baff6990a` INSTALLED 19:43 UTC (VERIFIED from owner output: gates OK, READY, queue empty); `SOAR_ASYNC_INGESTION=true`; EDR live response ON, scope agents 001/002, rule ids = every lab rule (ADR-63) |
-| Uncommitted work | none (ADR-65 SKG/TLS work committed locally on 2026-12-04, not deployed to the VM — SKG-02) |
+| Uncommitted work | none (ADR-65 and ADR-66 committed locally on 2026-12-04, not pushed, not deployed to the VM — SKG-02) |
 | Staging/production host | full release `3ada072` installed 2026-12-01 13:11 UTC by the owner with the phase scripts (VERIFIED from phase 3/4 output: migration `d3f5a7b9c1e2 → f6b2c8d4e0a1`, liveness/readiness OK, `soar-api`/`soar-worker`/`nginx` active, Four-Eyes constraint valid, 4 audit triggers, 4 agent tables, queue PROCESSED 493 / DEAD_LETTER 0, no errors); pre-deploy DB backup `soar_db_backup_20261201_131018Z` + code snapshot kept on the VM; AI NOT_CONFIGURED (VM has no outbound DNS); EDR live response OFF; Wazuh push VERIFIED after the install: 4 live alerts 2026-12-01 20:16 (+07) → HTTP 202, queue PROCESSED 4, 4 recommendations, no dead-letter |
 | Alembic head | `f6b2c8d4e0a1` in code AND on the VM (since 2026-12-01 13:11 UTC) |
 | Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |
@@ -86,7 +86,8 @@ Skips: live tests (need `SOAR_LIVE_TESTS`), POSIX file modes, `SOAR_POSTGRES_INT
 | Code-only patch path (`apply_patch.sh`) | VERIFIED 2026-11-30 (`9bf095ce48bf` applied after PATCH-01; automatic backup) |
 | Wazuh active response (`soar_response`, :55000) | contract matched to the lab's real curl samples; live call NOT run (gateway off, owner decision) |
 | Neo4j Aura SKG | VERIFIED 2026-12-04 (ADR-65): MITRE ATT&CK Enterprise v20.1 from STIX loaded, 1,939 nodes / 20,670 relationships, 0 non-ATT&CK tactic edges; read back through `Neo4jKnowledgeRetriever` (T1059.001, T1110, T1190, T1047) |
-| ChromaDB contents | NOT VERIFIED since 4N.35 |
+| ChromaDB contents | VERIFIED 2026-12-04 from a read-only copy: 1 collection (3072-dim), 24 chunks, 5 sources, 0 duplicates (ADR-66); semantic retrieval needs Gemini and does not run on the VM |
+| Knowledge channel (BM25) | TESTED 2026-12-04 offline (ADR-66): test-split hit@5 1.00 (independent and real lab), 0 % retrieval-induced unsupported licensing; `data/evaluation/knowledge_context_eval_rag_opt01.json` |
 | Live Gemini | PARTIALLY VERIFIED 2026-11-26 (Free Tier; 3.5/3.1-flash-lite respond) |
 
 ## 5. Open defects and risks (full list in [TASKS.md](TASKS.md))

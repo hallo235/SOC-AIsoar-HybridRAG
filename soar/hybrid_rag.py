@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import enum
 import hashlib
+import json
 import math
 import re
 import sqlite3
@@ -45,7 +46,10 @@ ORIGIN_WEIGHTS = {
 # và không được "cấp phép" MITRE/Playbook ID cho AI Analyst.
 UNVERIFIED_CLASS = "unverified_knowledge"
 TRUST_RANK = {"operational_log": 3, "curated_knowledge": 2, "curated_static_mapping": 2, UNVERIFIED_CLASS: 0}
-LEXICAL_MIN_SCORE = 1.5  # BM25 tối thiểu để coi là liên quan (ngưỡng heuristic, xem docs/architecture/ARCHITECTURE.md)
+# Ngưỡng BM25 tối thiểu (RAG-OPT-01: chỉnh trên partition dev/development, báo cáo trên holdout —
+# scripts/evaluate_knowledge_context.py). Alert chưa phân loại dùng ngưỡng cao hơn.
+LEXICAL_MIN_SCORE = 1.5
+LEXICAL_MIN_SCORE_UNCLASSIFIED = 12.0
 
 PROMPT_INJECTION_PATTERNS = [
     r"ignore (all |any )?(previous|prior|above) (instructions|prompts?)",
@@ -85,8 +89,26 @@ def detect_prompt_injection(text: str) -> Optional[str]:
     return m.group(0) if m else None
 
 
+# RAG-OPT-01: từ chức năng tiếng Anh/Việt không mang nghĩa bảo mật — bỏ khỏi chỉ mục và truy vấn BM25.
+_STOPWORDS = frozenset("""
+a an and are as at be been but by can could do does for from has have if in into is it its may might more most no
+not of on or such than that the their them then there these they this those through to use used uses using via was
+were what when where which while who will with within would also other any both each how only same so some very
+về và của là có cho các được trong khi này một những với để không đã sẽ từ theo như thì nếu tại hoặc nên cần bị
+""".split())
+_TECH_TOKEN_RE = re.compile(r"^t\d{4}\.\d{3}$")
+
+
 def _tokenize(text: str) -> List[str]:
-    return [t for t in re.findall(r"[\w./%-]+", (text or "").lower()) if len(t) >= 2]
+    out: List[str] = []
+    for t in re.findall(r"[\w./%-]+", (text or "").lower()):
+        t = t.strip(".-/")
+        if len(t) < 2 or t in _STOPWORDS:
+            continue
+        out.append(t)
+        if _TECH_TOKEN_RE.match(t):
+            out.append(t.split(".")[0])  # T1059.003 cũng khớp họ T1059
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -316,33 +338,33 @@ def load_chroma_chunks(sqlite_path: Path = CHROMA_SQLITE) -> List[CorpusChunk]:
 
 
 class BM25Index:
-    def __init__(self, chunks: Sequence[CorpusChunk], k1: float = 1.5, b: float = 0.75):
+    """Okapi BM25 với chỉ mục ngược (chỉ chấm các tài liệu chứa từ truy vấn) — RAG-OPT-01."""
+
+    def __init__(self, chunks: Sequence[CorpusChunk], k1: float = 1.2, b: float = 0.75):
         self.chunks = list(chunks)
         self.k1, self.b = k1, b
         self.docs = [Counter(_tokenize(c.text)) for c in self.chunks]
         self.lengths = [sum(d.values()) for d in self.docs]
         self.avgdl = (sum(self.lengths) / len(self.lengths)) if self.lengths else 0.0
-        df: Counter = Counter()
-        for d in self.docs:
-            df.update(d.keys())
+        self.postings: Dict[str, List[Tuple[int, int]]] = {}
+        for i, d in enumerate(self.docs):
+            for t, tf in d.items():
+                self.postings.setdefault(t, []).append((i, tf))
         n = len(self.docs)
-        self.idf = {t: math.log(1 + (n - f + 0.5) / (f + 0.5)) for t, f in df.items()}
+        self.idf = {t: math.log(1 + (n - len(p) + 0.5) / (len(p) + 0.5)) for t, p in self.postings.items()}
 
     def search(self, query: str, k: int = 5) -> List[Tuple[CorpusChunk, float]]:
-        q_terms = set(_tokenize(query))
-        scored = []
-        for i, d in enumerate(self.docs):
-            s = 0.0
-            for t in q_terms:
-                tf = d.get(t)
-                if not tf:
-                    continue
-                denom = tf + self.k1 * (1 - self.b + self.b * self.lengths[i] / (self.avgdl or 1))
-                s += self.idf.get(t, 0.0) * tf * (self.k1 + 1) / denom
-            if s > 0:
-                scored.append((self.chunks[i], s))
-        scored.sort(key=lambda x: x[1], reverse=True)
-        return scored[:k]
+        scores: Dict[int, float] = {}
+        avgdl = self.avgdl or 1.0
+        for t in set(_tokenize(query)):
+            idf = self.idf.get(t)
+            if not idf:
+                continue
+            for i, tf in self.postings[t]:
+                denom = tf + self.k1 * (1 - self.b + self.b * self.lengths[i] / avgdl)
+                scores[i] = scores.get(i, 0.0) + idf * tf * (self.k1 + 1) / denom
+        ranked = sorted(scores.items(), key=lambda x: (-x[1], x[0]))[:k]
+        return [(self.chunks[i], s) for i, s in ranked if s > 0]
 
 
 _default_index: Optional[BM25Index] = None
@@ -401,6 +423,141 @@ def load_governed_knowledge_chunks(releases: Optional[list] = None) -> List[Corp
     return chunks
 
 
+LAB_PLAYBOOK_DIR = BASE_DIR / "playbooks" / "lab"
+ATTACK_REFERENCE_PATH = BASE_DIR / "soar" / "knowledge_data" / "attack_enterprise_v20.1.jsonl"
+ATTACK_DOC_PREFIX = "attack:"
+
+
+def load_lab_playbook_chunks(directory: Path = LAB_PLAYBOOK_DIR) -> List[CorpusChunk]:
+    """Playbook của lab SOC (đối tác) — mỗi playbook một chunk, kèm MITRE/tóm tắt rule từ detection_catalog.yaml."""
+    import yaml
+    if not directory.exists():
+        return []
+    catalog: Dict[str, Any] = {}
+    cat_path = directory / "detection_catalog.yaml"
+    if cat_path.exists():
+        try:
+            catalog = (yaml.safe_load(cat_path.read_text(encoding="utf-8")) or {}).get("rules") or {}
+        except Exception:
+            catalog = {}
+    by_playbook: Dict[str, List[Tuple[str, Dict[str, Any]]]] = {}
+    for rid, spec in catalog.items():
+        if isinstance(spec, dict) and spec.get("playbook"):
+            by_playbook.setdefault(str(spec["playbook"]), []).append((str(rid), spec))
+    chunks: List[CorpusChunk] = []
+    for path in sorted(directory.glob("*.yaml")):
+        if path.name in {"manifest.yaml", "detection_catalog.yaml"}:
+            continue
+        raw = path.read_text(encoding="utf-8")
+        try:
+            data = yaml.safe_load(raw) or {}
+        except Exception:
+            continue
+        doc_id = str(data.get("playbook_id") or path.stem)
+        name = str(data.get("name") or doc_id)
+        rules = by_playbook.get(doc_id, [])
+        mitre = sorted({str(t) for _rid, spec in rules for t in (spec.get("mitre") or [])})
+        rule_lines = [f"rule {rid} {spec.get('scenario', '')} {spec.get('attack_type', '')}: {spec.get('summary', '')} "
+                      f"MITRE {' '.join(spec.get('mitre') or [])}" for rid, spec in rules]
+        body = yaml.safe_dump({k: v for k, v in data.items() if k not in {"playbook_id", "name"}},
+                              allow_unicode=True, sort_keys=False)
+        text = f"{doc_id} {name}\n" + "\n".join(rule_lines) + "\n" + body
+        chunks.append(CorpusChunk(
+            chunk_id=f"{doc_id}#playbook", doc_id=doc_id, title=f"{doc_id} · {name}", text=text,
+            knowledge_class="curated_knowledge",
+            provenance={"source_name": "SOC Lab Playbook Library",
+                        "source_path": str(path.relative_to(BASE_DIR)).replace("\\", "/"),
+                        "license": "project-internal", "sha256": sha256_text(raw), "doc_id": doc_id,
+                        "chunk_id": f"{doc_id}#playbook", "mitre": mitre},
+        ))
+    return chunks
+
+
+def load_attack_reference_chunks(path: Path = ATTACK_REFERENCE_PATH) -> List[CorpusChunk]:
+    """MITRE ATT&CK Enterprise (bản gọn từ STIX, scripts/ingest_attack_stix.py --export-reference) — offline."""
+    if not path.exists():
+        return []
+    chunks: List[CorpusChunk] = []
+    meta: Dict[str, Any] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if "_meta" in row:
+            meta = row["_meta"]
+            continue
+        tid = row["id"]
+        name = row["name"]
+        head = f"{tid} {name}"
+        if row.get("parent"):
+            head += f" (sub-technique of {row['parent']} {row.get('parent_name') or ''})"
+        parts = [head, f"Tactics: {', '.join(row.get('tactics') or [])}.",
+                 f"Platforms: {', '.join(row.get('platforms') or [])}.", row.get("description") or ""]
+        if row.get("mitigations"):
+            parts.append("Mitigations: " + "; ".join(row["mitigations"]) + ".")
+        if row.get("previous_ids"):  # ID cũ đã bị ATT&CK thu hồi — Wazuh 4.x vẫn gắn các ID này
+            parts.append("Previously: " + " ".join(row["previous_ids"]) + ".")
+        chunks.append(CorpusChunk(
+            chunk_id=f"{ATTACK_DOC_PREFIX}{tid}", doc_id=f"{ATTACK_DOC_PREFIX}{tid}", title=f"MITRE ATT&CK {tid} · {name}",
+            text="\n".join(p for p in parts if p), knowledge_class="curated_knowledge",
+            provenance={"source_name": meta.get("source") or f"MITRE ATT&CK Enterprise v{row.get('attack_version')}",
+                        "source_url": row.get("url"), "version": row.get("attack_version"),
+                        "license": "MITRE ATT&CK Terms of Use", "sha256": meta.get("bundle_sha256"),
+                        "doc_id": f"attack:{tid}", "chunk_id": f"attack:{tid}",
+                        "mitre": [tid] + list(row.get("previous_ids") or [])},
+        ))
+    return chunks
+
+
+def _curated_taxonomy_chunks() -> List[CorpusChunk]:
+    from .knowledge_taxonomy import CURATED_KNOWLEDGE_BASE
+    out: List[CorpusChunk] = []
+    for kchunk in CURATED_KNOWLEDGE_BASE:
+        out.append(CorpusChunk(
+            chunk_id=kchunk.chunk_id,
+            doc_id=kchunk.document_id,
+            title=f"{kchunk.knowledge_domain.value} · {kchunk.title}",
+            text=f"{kchunk.title}\n{kchunk.content}",
+            knowledge_class="curated_knowledge",
+            provenance={
+                "source_name": kchunk.source_name,
+                "source_url": kchunk.source_url,
+                "version": kchunk.source_version,
+                "license": kchunk.license,
+                "sha256": kchunk.content_hash,
+                "doc_id": kchunk.document_id,
+                "chunk_id": kchunk.chunk_id,
+                "domain": kchunk.knowledge_domain.value,
+            },
+        ))
+    return out
+
+
+def build_knowledge_index(include_governed: bool = True, governed: Optional[list] = None) -> BM25Index:
+    """Corpus BM25 = playbook WAF + playbook lab + tri thức tuyển chọn + ATT&CK (STIX) + governed releases + chunk
+    Chroma. Mỗi nguồn lỗi thì bỏ qua nguồn đó; chunk trùng nội dung (chuẩn hoá) chỉ giữ bản đầu (nguồn tin cậy hơn)."""
+    chunks: List[CorpusChunk] = []
+    loaders: List[Callable[[], List[CorpusChunk]]] = [
+        load_waf_playbook_chunks, load_lab_playbook_chunks, _curated_taxonomy_chunks, load_attack_reference_chunks]
+    if include_governed:
+        loaders.append(lambda: load_governed_knowledge_chunks(governed))
+    loaders.append(load_chroma_chunks)
+    for loader in loaders:
+        try:
+            chunks += loader()
+        except Exception:
+            continue
+    seen: set = set()
+    unique: List[CorpusChunk] = []
+    for c in chunks:
+        key = sha256_text(re.sub(r"\s+", " ", c.text.strip().lower()))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(c)
+    return BM25Index(unique)
+
+
 def get_default_index(refresh: bool = False) -> BM25Index:
     global _default_index, _governed_fp, _governed_checked_at
     # Rebuild when a knowledge release was imported or rolled back (checked at most every 30 s, all processes).
@@ -412,35 +569,7 @@ def get_default_index(refresh: bool = False) -> BM25Index:
     if _default_index is None or refresh:
         governed = governed or _governed_releases()
         _governed_fp, _governed_checked_at = governed[0], time.monotonic()
-        chunks = load_waf_playbook_chunks()
-        chunks += load_governed_knowledge_chunks(governed[1])
-        try:
-            from .knowledge_taxonomy import CURATED_KNOWLEDGE_BASE
-            for kchunk in CURATED_KNOWLEDGE_BASE:
-                chunks.append(CorpusChunk(
-                    chunk_id=kchunk.chunk_id,
-                    doc_id=kchunk.document_id,
-                    title=f"{kchunk.knowledge_domain.value} · {kchunk.title}",
-                    text=f"{kchunk.title}\n{kchunk.content}",
-                    knowledge_class="curated_knowledge",
-                    provenance={
-                        "source_name": kchunk.source_name,
-                        "source_url": kchunk.source_url,
-                        "version": kchunk.source_version,
-                        "license": kchunk.license,
-                        "sha256": kchunk.content_hash,
-                        "doc_id": kchunk.document_id,
-                        "chunk_id": kchunk.chunk_id,
-                        "domain": kchunk.knowledge_domain.value,
-                    },
-                ))
-        except Exception:
-            pass
-        try:
-            chunks += load_chroma_chunks()
-        except Exception:
-            pass
-        _default_index = BM25Index(chunks)
+        _default_index = build_knowledge_index(include_governed=True, governed=governed[1])
     return _default_index
 
 
@@ -448,44 +577,81 @@ def get_default_index(refresh: bool = False) -> BM25Index:
 # Retrievers
 # ---------------------------------------------------------------------------
 
+def _alert_view(alert: Any) -> Tuple[Callable[[str], Any], Dict[str, Any]]:
+    """(getter, rule) đọc thống nhất NormalizedAlert, alert dict đã chuẩn hoá (raw_event) và alert Wazuh thô (rule)."""
+    get = (lambda k: alert.get(k)) if isinstance(alert, dict) else (lambda k: getattr(alert, k, None))
+    rule: Dict[str, Any] = {}
+    for raw in (get("raw_event"), alert if isinstance(alert, dict) else None):
+        if isinstance(raw, dict) and isinstance(raw.get("rule"), dict):
+            rule = raw["rule"]
+            break
+    return get, rule
+
+
+def _alert_signal_terms(alert: Any) -> str:
+    """Tín hiệu mô tả của chính alert (mô tả rule, rule.groups, tiến trình, command line rút gọn) — không chứa nhãn."""
+    get, rule = _alert_view(alert)
+    desc = str(get("description") or get("rule_description") or rule.get("description") or "").strip()
+    groups = rule.get("groups") if isinstance(rule.get("groups"), list) else []
+    proc = str(get("process") or "").replace("\\", "/").rsplit("/", 1)[-1]
+    cmd = str(get("command_line") or "")[:160]
+    return " ".join(x for x in (desc, " ".join(str(g).replace("_", " ") for g in groups), proc, cmd) if x)
+
+
 def classify_retrieval_query(alert: Any, cls: AttackClassification) -> Tuple[QueryClass, str]:
     """
     Classifies the alert into a specialized QueryClass and generates a targeted query.
-    Prevents noisy raw tokens from polluting the search space.
+    RAG-OPT-01: mọi lớp đều kèm tín hiệu mô tả của alert (mô tả rule, groups, tiến trình) — trước đây PROCESS/NETWORK/
+    brute-force chỉ dùng cụm từ cố định nên mọi alert cùng lớp nhận cùng một ngữ cảnh; alert dạng dict bị đọc rỗng
+    (getattr trên dict) nên alert level 10 có MITRE rơi vào nhánh "routine background telemetry".
     """
-    raw = alert if isinstance(alert, dict) else (getattr(alert, "raw_event", None) or {})
-    rule = raw.get("rule", {}) if isinstance(raw, dict) and isinstance(raw.get("rule"), dict) else {}
-    rule_id = str(getattr(alert, "rule_id", None) or rule.get("id", "")).strip()
-    desc = str(getattr(alert, "description", None) or rule.get("description", "")).strip()
-    cmd = str(getattr(alert, "command_line", None) or "").strip()
-    proc = str(getattr(alert, "process", None) or "").strip()
+    get, rule = _alert_view(alert)
+    rule_id = str(get("rule_id") or rule.get("id") or "").strip()
+    desc = str(get("description") or get("rule_description") or rule.get("description") or "").strip()
+    cmd = str(get("command_line") or "").strip()
+    proc = str(get("process") or "").strip()
+    try:
+        level = int(get("rule_level") or rule.get("level") or 0)
+    except (TypeError, ValueError):
+        level = 0
+    mitre = " ".join(cls.alert_mitre_ids)
+    signal = _alert_signal_terms(alert)
+    attack = cls.attack_type.replace("_", " ") if cls.attack_type and cls.attack_type != "unknown" else ""
 
-    # Determine QueryClass
     if cls.attack_type in ("sql_injection", "xss", "rce") or cls.waf_playbook_id:
         qclass = QueryClass.VULNERABILITY_CONTEXT
-        query = f"{cls.attack_type.replace('_', ' ')} {cls.waf_playbook_id or ''} {' '.join(cls.alert_mitre_ids)}"
+        query = f"{attack} {cls.waf_playbook_id or ''} {mitre} {desc}"
     elif "powershell" in desc.lower() or "powershell" in proc.lower() or "-enc" in cmd.lower() or "cmd.exe" in proc.lower():
         qclass = QueryClass.PROCESS_BEHAVIOR
-        query = f"powershell script execution {' '.join(cls.alert_mitre_ids)} {cls.attack_type.replace('_', ' ')}"
+        query = f"script execution {mitre} {attack} {signal}"
     elif "failed logon" in desc.lower() or "brute" in desc.lower() or "4625" in desc:
         qclass = QueryClass.ATTACK_SCENARIO_LOOKUP
-        query = f"credential brute force failed logon {' '.join(cls.alert_mitre_ids)}"
-    elif getattr(alert, "destination_port", None) or getattr(alert, "source_port", None):
+        query = f"credential brute force failed logon {mitre} {signal}"
+    elif get("destination_port") or get("source_port"):
         qclass = QueryClass.NETWORK_BEHAVIOR
-        query = f"network anomaly beaconing {' '.join(cls.alert_mitre_ids)}"
-    elif int(getattr(alert, "rule_level", 0) or rule.get("level", 0) or 0) <= 4 and not cls.is_known:
+        query = f"network {mitre} {attack} {signal}"
+    elif level <= 4 and not cls.is_known and not cls.alert_mitre_ids:
         qclass = QueryClass.BENIGN_DISPOSITION
-        query = f"routine background telemetry {rule_id}"
+        query = f"routine background telemetry {rule_id} {desc}"
     else:
         qclass = QueryClass.MITRE_TECHNIQUE_LOOKUP
-        query = f"{cls.attack_type.replace('_', ' ')} {' '.join(cls.alert_mitre_ids)} {rule_id} {desc}"
+        query = f"{attack} {mitre} {rule_id} {signal}"
 
-    return qclass, query.strip()
+    return qclass, re.sub(r"\s+", " ", query).strip()
 
 
 def build_retrieval_query(alert: Any, cls: AttackClassification) -> str:
     _qclass, query = classify_retrieval_query(alert, cls)
     return query
+
+
+def _chunk_entities(chunk: "CorpusChunk") -> Dict[str, List[str]]:
+    """Thực thể của chunk. Chunk ATT&CK chỉ mang MÃ CỦA CHÍNH NÓ (mã cha / mã cũ chỉ để tìm kiếm, không là bằng chứng)."""
+    ents = _entities_from_text(chunk.text)
+    if chunk.doc_id.startswith(ATTACK_DOC_PREFIX):
+        own = (chunk.provenance.get("mitre") or [chunk.doc_id[len(ATTACK_DOC_PREFIX):]])[0]
+        ents["mitre"] = [own]
+    return ents
 
 
 def _entities_from_text(text: str) -> Dict[str, List[str]]:
@@ -571,9 +737,12 @@ def retrieve_vector_evidence(
     k: int = 4,
     semantic_fn: Optional[Callable[[str, int], Tuple[List[Dict[str, Any]], Optional[str]]]] = None,
     index: Optional[BM25Index] = None,
+    min_score: Optional[float] = None,
+    reference_families: Optional[Iterable[str]] = None,  # mã MITRE neo của alert
 ) -> Tuple[RetrieverReport, List[EvidenceItem]]:
     t0 = time.time()
     report = RetrieverReport("vector_rag", "NOT_RUN", query=query)
+    threshold = LEXICAL_MIN_SCORE if min_score is None else min_score
     items: List[EvidenceItem] = []
     if not query:
         report.status = "SKIPPED"
@@ -616,7 +785,23 @@ def retrieve_vector_evidence(
     if not report.method:
         try:
             idx = index or get_default_index()
-            hits = [(c, s) for c, s in idx.search(query, k=k) if s >= LEXICAL_MIN_SCORE]
+            # RAG-OPT-01: chunk kỹ thuật ATT&CK chỉ được trả về khi nó khớp NEO của alert (MITRE của alert, mapping/graph):
+            # đúng mã neo, kỹ thuật cha của neo, hoặc sub-technique của một neo là kỹ thuật cha — không sub-technique
+            # "anh em". Không có neo -> không đưa kỹ thuật ATT&CK suy đoán ("Docker" ~ T1609) cho LLM.
+            anchor_ids = {str(t).upper() for t in (reference_families or [])}
+            anchor_parents = {_technique_family(t) for t in anchor_ids}
+
+            def _matches_anchor(tid: str) -> bool:
+                t = str(tid).upper()
+                return (t in anchor_ids or t in anchor_parents
+                        or ("." in t and _technique_family(t) in anchor_ids))
+
+            def _reference_ok(c: CorpusChunk) -> bool:
+                if not c.doc_id.startswith(ATTACK_DOC_PREFIX):
+                    return True
+                return any(_matches_anchor(t) for t in (c.provenance.get("mitre") or []))
+
+            hits = [(c, s) for c, s in idx.search(query, k=k * 6) if s >= threshold and _reference_ok(c)][:k]
             report.method = "lexical_bm25"
             top = hits[0][1] if hits else 1.0
             for chunk, score in hits:
@@ -631,7 +816,7 @@ def retrieve_vector_evidence(
                     relevance=score / top,
                     provenance={**chunk.provenance, "bm25_score": round(score, 3), "is_poisoned": is_pi},
                     flags=pi_flags,
-                    entities=_entities_from_text(chunk.text),
+                    entities=_chunk_entities(chunk),
                 ))
         except Exception as exc:
             report.errors.append(f"Lexical retrieval thất bại: {type(exc).__name__}: {exc}")
@@ -801,7 +986,22 @@ def fuse_evidence(
     def _authorizes(e: EvidenceItem) -> bool:
         return "prompt_injection_suspected" not in e.flags and e.knowledge_class != UNVERIFIED_CLASS
 
-    supported_mitre = sorted({t for e in ranked if _authorizes(e) for t in e.entities.get("mitre", [])})
+    # RAG-OPT-01 (F-086): một chunk tìm được bằng từ khoá/embedding chỉ là NGỮ CẢNH. Nó chỉ xác nhận được một mã MITRE
+    # đã có "neo" từ nguồn không phải truy xuất (log alert, mapping của bộ phân loại, graph) — đúng mã đó hoặc họ cha
+    # của nó; không bao giờ mở rộng sang kỹ thuật/sub-technique khác mà alert không chỉ ra.
+    anchors = {str(t).upper() for t in cls.alert_mitre_ids}
+    anchors |= {str(t).upper() for e in ranked if _authorizes(e) and not e.origin.startswith("vector")
+                for t in e.entities.get("mitre", [])}
+    anchor_parents = {_technique_family(t) for t in anchors}
+
+    def _licensed(e: EvidenceItem, tid: str) -> bool:
+        if not e.origin.startswith("vector"):
+            return True
+        t = str(tid).upper()
+        return t in anchors or ("." not in t and t in anchor_parents)
+
+    supported_mitre = sorted({t for e in ranked if _authorizes(e) for t in e.entities.get("mitre", [])
+                              if _licensed(e, t)})
     supported_waf = sorted({w for e in ranked if _authorizes(e) for w in e.entities.get("waf_playbook", [])}
                            | ({cls.waf_playbook_id} if cls.waf_playbook_id else set()))
 
@@ -864,16 +1064,28 @@ class HybridRAGRetriever:
         self.semantic_fn = semantic_fn
         self.index = index
 
-    def retrieve(self, alert: Any, *, allow_live_graph: bool = False, allow_semantic: bool = False) -> HybridRAGResult:
+    def gather(self, alert: Any, *, allow_live_graph: bool = False, allow_semantic: bool = False
+               ) -> Tuple[AttackClassification, List[Tuple[RetrieverReport, List[EvidenceItem]]]]:
+        """Phân loại + ba kênh truy xuất (log, tri thức, graph) trước khi hợp nhất — dùng chung cho đánh giá."""
         cls = classify_alert(alert)
         query = build_retrieval_query(alert, cls)
-        groups = [retrieve_log_evidence(alert, cls)]
+        log_group = retrieve_log_evidence(alert, cls)
+        graph_group = retrieve_graph_evidence(alert, allow_live=allow_live_graph, retriever=self.graph_retriever)
         # Mission 4N.33: alert chưa phân loại được nhưng CÓ MITRE ID do Wazuh gắn (vd. Windows account management)
         # vẫn được truy xuất tri thức; trước đây truy vấn bị bỏ trống -> RAG không hỗ trợ alert endpoint.
         has_query_basis = cls.is_known or bool(cls.alert_mitre_ids)
-        groups.append(retrieve_vector_evidence(query if has_query_basis else "", allow_semantic=allow_semantic,
-                                               semantic_fn=self.semantic_fn, index=self.index))
-        groups.append(retrieve_graph_evidence(alert, allow_live=allow_live_graph, retriever=self.graph_retriever))
+        anchors = list(cls.alert_mitre_ids) + [t for e in log_group[1] + graph_group[1] for t in e.entities.get("mitre", [])]
+        # RAG-OPT-01: alert chưa phân loại vẫn được tra ngữ cảnh từ mô tả của chính nó, nhưng với ngưỡng BM25 cao hơn
+        # (ít nhiễu cho alert lành tính); ngữ cảnh này không cấp phép mã MITRE nào (quy tắc neo, F-086).
+        vector_group = retrieve_vector_evidence(
+            query, allow_semantic=allow_semantic, semantic_fn=self.semantic_fn, index=self.index,
+            min_score=LEXICAL_MIN_SCORE if has_query_basis else LEXICAL_MIN_SCORE_UNCLASSIFIED,
+            reference_families=anchors)
+        groups = [log_group, vector_group, graph_group]
+        return cls, groups
+
+    def retrieve(self, alert: Any, *, allow_live_graph: bool = False, allow_semantic: bool = False) -> HybridRAGResult:
+        cls, groups = self.gather(alert, allow_live_graph=allow_live_graph, allow_semantic=allow_semantic)
         result = fuse_evidence(cls, groups)
         # Trường văn bản của chính alert (do attacker kiểm soát) cũng được quét prompt injection.
         # Alert vẫn là bằng chứng (không bị loại), nhưng analyst/LLM được cảnh báo rõ ràng.
