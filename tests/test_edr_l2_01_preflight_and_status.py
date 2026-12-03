@@ -124,3 +124,26 @@ def test_console_shows_preflight_confirms_real_block_and_offers_status():
     assert "edrPreflightHtml(rec.edr_preflight)" in js and "window.toggleEdrStatus" in js
     assert "pf && pf.would_execute && !confirm(" in js, "a real block is confirmed with its target"
     assert "/api/v1/edr/status" in js and "data-edr-probe" in js
+
+
+# ── VM 2026-12-03 (Wazuh 4.14.11): GET /agents with the former `select=` list returned HTTP 400 ───────────────────
+def test_list_agents_sends_no_field_selection_and_errors_carry_wazuh_reason():
+    from soar.edr.wazuh_client import WazuhApiError, WazuhHttpClient
+    seen = []
+
+    def transport(method, url, headers=None, json=None, timeout=None, verify=True, auth=None):
+        seen.append((method, url))
+        if url.endswith("/security/user/authenticate"):
+            return {"status": 200, "json": {"data": {"token": "t"}}}
+        if "select=" in url:  # what the real 4.14.11 manager did
+            return {"status": 400, "json": {"title": "Bad Request", "detail": "Invalid field found {'os'}"}}
+        if "/agents?" in url and "agents_list" not in url:
+            return {"status": 200, "json": {"data": {"affected_items": [AGENT, DC01]}}}
+        return {"status": 400, "json": {"title": "Bad Request", "detail": "unexpected path"}}
+
+    api = WazuhHttpClient(base_url="https://manager.example.test:55000", username="u", password="p",
+                          transport=transport, enabled=True)
+    assert [a["name"] for a in api.list_agents(limit=100)] == ["web01", "dc01"]
+    assert all("select=" not in u for _, u in seen)
+    with pytest.raises(WazuhApiError, match=r"400: Bad Request unexpected path"):
+        api._call("GET", "/nope")

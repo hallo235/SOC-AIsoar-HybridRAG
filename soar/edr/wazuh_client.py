@@ -172,7 +172,9 @@ class WazuhHttpClient:
                 continue
             if status >= 400:
                 self.breaker.success()
-                raise WazuhApiError(f"Wazuh API {method} {path} trả {status}")
+                body = resp.get("json") if isinstance(resp.get("json"), dict) else {}
+                why = " ".join(str(body.get(k) or "") for k in ("title", "detail")).strip()[:200]  # Wazuh's own reason
+                raise WazuhApiError(f"Wazuh API {method} {path} trả {status}" + (f": {why}" if why else ""))
             self.breaker.success()
             return resp.get("json") or {}
         raise last or WazuhUnavailableError(f"Wazuh API {method} {path} thất bại")
@@ -200,7 +202,9 @@ class WazuhHttpClient:
             return {"status": "DOWN", "circuit": self.breaker.state, "detail": str(exc)}
 
     def list_agents(self, *, limit: int = 500) -> List[Dict[str, Any]]:
-        data = self._call("GET", f"/agents?limit={int(limit)}&select=id,name,ip,status,os,version,lastKeepAlive,group")
+        # VM 2026-12-03 (Wazuh 4.14.11): the former `select=…,os,…` list was refused with HTTP 400; the full agent
+        # record is small and is what get_agent() already reads, so no field selection is sent.
+        data = self._call("GET", f"/agents?limit={int(limit)}")
         return list(((data.get("data") or {}).get("affected_items")) or [])
 
     def get_agent(self, agent_id: str) -> Optional[Dict[str, Any]]:

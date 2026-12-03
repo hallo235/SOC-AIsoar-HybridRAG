@@ -17,7 +17,10 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
   right after `test_iam_del01…` (key name `must_change_password` in audit metadata), also on the unchanged code.
 - Release: code-only patch built from the ADR-62 commit (same alembic head, same requirements) — includes ADR-60/61 and
   INV-01; then `vm_connect_edr.sh`. No .env/TLS/nginx/Tailscale/webhook change.
-- Next: owner pushes, installs the patch on the VM, runs `vm_connect_edr.sh`, opens a case as L2 → "Trạng thái EDR" →
+- VM 2026-12-03: patch dd3df72 installed; `vm_connect_edr.sh` reached the manager (TLS pin + login OK, API 4.14.11) but
+  `GET /agents?select=…` → 400 (F-081, fixed in the follow-up commit; .env restored by the script). First attempt timed
+  out once (Tailscale path idle), second was fine.
+- Next: owner installs the follow-up patch, re-runs `vm_connect_edr.sh`, opens a case as L2 → "Trạng thái EDR" →
   "Kiểm tra kết nối Wazuh" (read-only) and sends the output; S4 rehearsal with the lab when the partner is ready.
 
 ## 0--. Agent intent from data 2026-12-03 (lead) — read first
