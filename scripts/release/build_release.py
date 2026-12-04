@@ -67,6 +67,18 @@ def extract(sha: str, dest: Path) -> None:
         tar.extractall(dest, filter="data")  # no links/devices/absolute paths (PEP 706)
 
 
+def normalized_member(ti: tarfile.TarInfo) -> tarfile.TarInfo:
+    """PERM-01 (2026-12-04): a tree extracted on Windows reports 0666/0777, and `cp -a` on the host kept those modes, so
+    code under /opt/soc-aisoar became group/world-writable. Archive members get fixed modes and root ownership instead."""
+    ti.uid = ti.gid = 0
+    ti.uname = ti.gname = "root"
+    if ti.isdir():
+        ti.mode = 0o755
+    elif ti.isfile():
+        ti.mode = 0o755 if ti.name.endswith(".sh") else 0o644
+    return ti
+
+
 def crlf_files(tree: Path) -> List[str]:
     """Files executed or parsed on Linux must not contain CR (bash fails with `$'\\r': command not found`)."""
     candidates = [f for sub in ("deploy", "migrations", "soar", "soc_dashboard", "scripts") if (tree / sub).is_dir()
@@ -132,7 +144,7 @@ def build(ref: str, out: Path, skip_import_check: bool = False) -> int:
         out.mkdir(parents=True, exist_ok=True)
         archive = out / f"soc-aisoar-{sha[:12]}.tar.gz"
         with tarfile.open(archive, "w:gz") as tar:
-            tar.add(tree, arcname=f"soc-aisoar-{sha[:12]}")
+            tar.add(tree, arcname=f"soc-aisoar-{sha[:12]}", filter=normalized_member)
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         # bytes, not text mode: on Windows write_text turned "\n" into CRLF and `sha256sum -c` failed on Ubuntu
         (out / f"{archive.name}.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))

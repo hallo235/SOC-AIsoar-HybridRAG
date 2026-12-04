@@ -76,7 +76,7 @@ def build_patch(ref: str, out: Path) -> int:
         out.mkdir(parents=True, exist_ok=True)
         archive = out / f"soar-patch-{sha[:12]}.tar.gz"
         with tarfile.open(archive, "w:gz") as tar:
-            tar.add(stage, arcname=stage.name)
+            tar.add(stage, arcname=stage.name, filter=br.normalized_member)  # PERM-01
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         (out / f"{archive.name}.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
         print(json.dumps(manifest, indent=2))

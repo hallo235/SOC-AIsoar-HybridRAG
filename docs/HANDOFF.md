@@ -4,6 +4,15 @@
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
+## 0------. SKG-02 install + PERM-01 2026-12-04 (lead) — read first
+- Owner installed patch `88dfd22` on the VM (services restarted 18:55:54 +07, BM25 `chunks 894 attack 706`, no `+ssc`
+  fallback, `neo4j_tls.py` present). Still needed from the owner: the `APPLIED` line, PATCH.json `short`, readiness,
+  a Wazuh webhook 202 after the install (SKG-02 stays REVIEW until then).
+- The owner output showed `soar/neo4j_tls.py` as `-rw-rw-rw-` → F-088 / PERM-01: builders now normalise archive modes,
+  `apply_patch.sh` runs `strip_write` (go-w) after install and rollback. VM remediation is one command for the owner:
+  `sudo chmod -R go-w /opt/soc-aisoar/soar /opt/soc-aisoar/soc_dashboard /opt/soc-aisoar/playbooks /opt/soc-aisoar/PATCH.json`.
+- Next: get the missing SKG-02 evidence and the PERM-01 check (`find /opt/soc-aisoar/soar /opt/soc-aisoar/soc_dashboard -perm -o+w | wc -l` → 0).
+
 ## 0-----. Sanitized VM EDR guide 2026-12-04
 - Added `docs/operations/VM_AI_EDR_UPDATE_GUIDE.md` as a historical snapshot; removed private addressing/local paths, removed secret-transfer examples, and added explicit deployment approval warnings. Referenced from `docs/operations/DEPLOYMENT.md`.
 - Verification: `python scripts/documentation/run_all_checks.py` PASS (4 checks); `gitleaks git --staged --redact` PASS (0 leaks); `git diff --cached --check` PASS.

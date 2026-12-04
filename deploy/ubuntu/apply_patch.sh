@@ -69,11 +69,20 @@ BACKUP="/opt/soc-aisoar-code-prepatch-${TS}.tgz"
 tar czf "${BACKUP}" -C "${APP_DIR}" soar soc_dashboard $( [ -d "${APP_DIR}/playbooks" ] && echo playbooks ) $( [ -f "${APP_DIR}/PATCH.json" ] && echo PATCH.json )
 echo "backup: ${BACKUP}"
 
+# PERM-01: code is never group/world-writable, whatever modes the archive or an older backup carried.
+strip_write() {
+    chmod -R go-w "${APP_DIR}/soar" "${APP_DIR}/soc_dashboard"
+    [ -d "${APP_DIR}/playbooks" ] && chmod -R go-w "${APP_DIR}/playbooks"
+    [ -f "${APP_DIR}/PATCH.json" ] && chmod go-w "${APP_DIR}/PATCH.json"
+    return 0
+}
+
 rollback() {
     echo "ROLLING BACK to ${BACKUP}"
     tar xzf "${BACKUP}" -C "${APP_DIR}"
     chown -R "${SOC_USER}:${SOC_GROUP}" "${APP_DIR}/soar" "${APP_DIR}/soc_dashboard"
     [ -d "${APP_DIR}/playbooks" ] && chown -R "${SOC_USER}:${SOC_GROUP}" "${APP_DIR}/playbooks"
+    strip_write
     systemctl restart soar-api soar-worker
 }
 
@@ -83,6 +92,7 @@ cp -a "${STAGE}/soc_dashboard/." "${APP_DIR}/soc_dashboard/"
 if [ -d "${STAGE}/playbooks" ]; then mkdir -p "${APP_DIR}/playbooks"; cp -a "${STAGE}/playbooks/." "${APP_DIR}/playbooks/"; chown -R "${SOC_USER}:${SOC_GROUP}" "${APP_DIR}/playbooks"; fi
 cp "${STAGE}/PATCH.json" "${APP_DIR}/PATCH.json"
 chown -R "${SOC_USER}:${SOC_GROUP}" "${APP_DIR}/soar" "${APP_DIR}/soc_dashboard" "${APP_DIR}/PATCH.json"
+strip_write
 find "${APP_DIR}/soar" "${APP_DIR}/soc_dashboard" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
 systemctl restart soar-api soar-worker
 

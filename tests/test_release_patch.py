@@ -55,3 +55,21 @@ def test_patch01_import_check_is_isolated_from_the_service_environment():
     assert 'cd "${CHECK_DIR}"' in gate and "env -i" in gate
     assert 'IAM_DATABASE_URL="sqlite:///${CHECK_DIR}/' in gate and "_ephemeral.db" in gate
     assert "EnvironmentFile" not in gate and ".env" not in gate
+
+
+def test_perm01_archive_modes_are_fixed_and_install_strips_group_world_write(tmp_path):
+    """PERM-01 (VM 2026-12-04: soar/neo4j_tls.py installed as -rw-rw-rw-): no member is group/world-writable, and the
+    installer strips go-w after the copy and after a rollback."""
+    m = _mod()
+    if m.build_patch("HEAD", tmp_path) != 0:
+        pytest.skip("HEAD of this checkout is not a complete tree")
+    with tarfile.open(next(tmp_path.glob("soar-patch-*.tar.gz"))) as t:
+        bad = [(i.name, oct(i.mode)) for i in t.getmembers() if i.mode & 0o022]
+        assert not bad, bad[:5]
+        assert {i.mode for i in t.getmembers() if i.isdir()} == {0o755}
+        assert all(i.uid == 0 and i.gid == 0 for i in t.getmembers())
+    s = (ROOT / "deploy/ubuntu/apply_patch.sh").read_text(encoding="utf-8")
+    assert 'chmod -R go-w "${APP_DIR}/soar" "${APP_DIR}/soc_dashboard"' in s
+    install = s[s.index('echo "[6/7]'):s.index('echo "[7/7]')]
+    rollback = s[s.index("rollback() {"):s.index('echo "[6/7]')]
+    assert "strip_write" in install and "strip_write" in rollback
