@@ -1,0 +1,280 @@
+{
+  "executed_at": "2026-11-20T07:08:03.230900+00:00",
+  "mission": "4N.24A.2",
+  "action": "CORRECT_PROVENANCE_SOURCE_MODE",
+  "benchmark_alerts_corrected": 0,
+  "vm4_lab_alerts_corrected": 43,
+  "details": [
+    {
+      "alert_id": "ALT-WAF-XSS-001",
+      "source": "wazuh",
+      "previous_source_mode": "live",
+      "new_source_mode": "synthetic"
+    },
+    {
+      "alert_id": "perf-test-01",
+      "source": "wazuh",
+      "previous_source_mode": "live",
+      "new_source_mode": "synthetic"
+    },
+    {
+      "alert_id": "1794330640.13407",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330702.25084",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330703.42394",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330703.48565",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330703.54321",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330703.65128",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330703.70121",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330705.73126",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330707.76041",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330709.82233",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330709.88279",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330716.118938",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330716.121952",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330716.125127",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330766.155266",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330766.161324",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330767.167382",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330767.199597",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330768.214310",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330703.57487",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330711.100730",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330711.93810",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330768.205655",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330765.137092",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330765.143150",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330766.149208",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330769.232488",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330769.238548",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330769.244608",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330768.226428",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330768.220368",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330711.107908",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330717.128193",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330703.62383",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330711.110690",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330626.10626",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330640.19522",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330702.22303",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330768.211566",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330714.112623",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330765.131032",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330767.173440",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    },
+    {
+      "alert_id": "1794330626.4419",
+      "source": "wazuh",
+      "previous_source_mode": "synthetic_lab_replay",
+      "new_source_mode": "synthetic_lab_replay"
+    }
+  ],
+  "synthetic_test_fixtures_corrected": 2
+}

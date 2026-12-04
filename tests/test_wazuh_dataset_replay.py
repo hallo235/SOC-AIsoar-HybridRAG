@@ -39,6 +39,7 @@ from soar.recommendation.store import RecommendationStore
 from soar.rule_engine import RuleEngine
 from soar.schemas import NormalizedAlert
 from soc_dashboard.server import app, service
+from iam_test_support import login_client  # strict IAM (production mode) needs a session
 
 
 @pytest.fixture
@@ -170,6 +171,7 @@ def test_05_single_unified_pipeline(sample_zip_path: Path, isolated_rec_store: R
 # 6. Recommendation có thể truy vấn qua API và liên kết với alert nguồn
 def test_06_recommendation_api_and_traceability(sample_zip_path: Path):
     client = TestClient(app)
+    login_client(client, "soc_l2")
     records = [r.normalized_record for r in load_dataset(sample_zip_path)]
     alert = records[0]
 

@@ -1,0 +1,7 @@
+# Công cụ phát triển & kiểm thử (không cài vào image production)
+-r requirements.txt
+pytest>=9.1.1,<10
+httpx>=0.28.1,<1   # starlette.testclient
+
+# 4N.40: PKI tạm (CA/leaf) cho test MOCK TLS của Wazuh Indexer client
+cryptography>=43,<51

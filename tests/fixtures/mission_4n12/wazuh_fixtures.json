@@ -1,0 +1,154 @@
+[
+  {
+    "id": "wazuh-alert-001-mimikatz",
+    "timestamp": "2026-11-13T08:15:30.123+0000",
+    "rule": {
+      "id": "100201",
+      "level": 12,
+      "description": "Possible Mimikatz LSASS memory dumping detected",
+      "mitre": {
+        "id": ["T1003.001"],
+        "tactic": ["Credential Access"],
+        "technique": ["OS Credential Dumping: LSASS Memory"]
+      },
+      "groups": ["windows", "sysmon", "credential_access"]
+    },
+    "agent": {
+      "id": "004",
+      "name": "WS-FINANCE-01",
+      "ip": "10.0.1.45"
+    },
+    "manager": {
+      "name": "wazuh-master-01.corp.internal"
+    },
+    "data": {
+      "win": {
+        "eventdata": {
+          "sourceProcessName": "C:\\Windows\\Temp\\mimi.exe",
+          "targetProcessName": "C:\\Windows\\System32\\lsass.exe",
+          "grantedAccess": "0x1010",
+          "user": "CORP\\jdoe"
+        },
+        "system": {
+          "eventID": "10",
+          "computer": "WS-FINANCE-01.corp.internal"
+        }
+      },
+      "srcip": "10.0.1.45",
+      "srcuser": "CORP\\jdoe"
+    },
+    "location": "EventChannel"
+  },
+  {
+    "id": "wazuh-alert-002-kerberoast",
+    "timestamp": "2026-11-13T08:22:15.890+0000",
+    "rule": {
+      "id": "100202",
+      "level": 10,
+      "description": "Kerberos service ticket request with RC4 encryption (Potential Kerberoasting)",
+      "mitre": {
+        "id": ["T1558.003"],
+        "tactic": ["Credential Access"],
+        "technique": ["Steal or Forge Kerberos Tickets: Kerberoasting"]
+      },
+      "groups": ["active_directory", "kerberos"]
+    },
+    "agent": {
+      "id": "001",
+      "name": "DC-PRIMARY-01",
+      "ip": "10.0.0.5"
+    },
+    "manager": {
+      "name": "wazuh-master-01.corp.internal"
+    },
+    "data": {
+      "win": {
+        "eventdata": {
+          "serviceName": "MSSQLSvc/db01.corp.internal:1433",
+          "ticketEncryptionType": "0x17",
+          "targetUserName": "svc_sql",
+          "ipAddress": "::ffff:10.0.1.55"
+        },
+        "system": {
+          "eventID": "4769",
+          "computer": "DC-PRIMARY-01.corp.internal"
+        }
+      },
+      "srcip": "10.0.1.55",
+      "srcuser": "CORP\\attacker"
+    },
+    "location": "SecurityChannel"
+  },
+  {
+    "id": "wazuh-alert-003-ssh-brute",
+    "timestamp": "2026-11-13T08:30:00.000+0000",
+    "rule": {
+      "id": "5712",
+      "level": 10,
+      "description": "sshd: brute force trying to get access to the system.",
+      "mitre": {
+        "id": ["T1110.001"],
+        "tactic": ["Credential Access"],
+        "technique": ["Brute Force: Password Guessing"]
+      },
+      "groups": ["syslog", "sshd", "authentication_failures"]
+    },
+    "agent": {
+      "id": "002",
+      "name": "SRV-DMZ-PROXY01",
+      "ip": "192.168.10.15"
+    },
+    "manager": {
+      "name": "wazuh-master-01.corp.internal"
+    },
+    "data": {
+      "srcip": "203.0.113.88",
+      "srcport": 49214,
+      "dstip": "192.168.10.15",
+      "dstport": 22,
+      "srcuser": "root"
+    },
+    "full_log": "Nov 13 08:30:00 SRV-DMZ-PROXY01 sshd[14285]: Failed password for invalid user root from 203.0.113.88 port 49214 ssh2",
+    "location": "/var/log/auth.log"
+  },
+  {
+    "id": "wazuh-alert-004-vss-delete",
+    "timestamp": "2026-11-13T08:45:10.450+0000",
+    "rule": {
+      "id": "100204",
+      "level": 14,
+      "description": "Ransomware behavior: Volume Shadow Copies deletion command executed",
+      "mitre": {
+        "id": ["T1490"],
+        "tactic": ["Impact"],
+        "technique": ["Inhibit System Recovery"]
+      },
+      "groups": ["windows", "ransomware", "impact"]
+    },
+    "agent": {
+      "id": "005",
+      "name": "SRV-FILESHARE-02",
+      "ip": "10.0.2.110"
+    },
+    "manager": {
+      "name": "wazuh-master-01.corp.internal"
+    },
+    "data": {
+      "win": {
+        "eventdata": {
+          "image": "C:\\Windows\\System32\\vssadmin.exe",
+          "commandLine": "vssadmin.exe delete shadows /all /quiet",
+          "parentImage": "C:\\Windows\\System32\\cmd.exe",
+          "user": "NT AUTHORITY\\SYSTEM"
+        },
+        "system": {
+          "eventID": "1",
+          "computer": "SRV-FILESHARE-02.corp.internal"
+        }
+      },
+      "srcip": "10.0.2.110",
+      "srcuser": "SYSTEM"
+    },
+    "location": "EventChannel"
+  }
+]

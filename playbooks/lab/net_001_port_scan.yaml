@@ -1,0 +1,13 @@
+playbook_id: "NET-001"
+name: "Port scan / reconnaissance from an external source"
+purpose: "Rule 100201 (S5): >= 15 blocked connections from one WAN-sim source within 60 s. The firewall already blocked them."
+severity: "MEDIUM"
+trigger_conditions: {rule_ids: ["100201"], groups: ["scan", "recon"]}
+analysis_steps:
+  - {step_id: "S1", name: "Identify the source (data.srcip) and the scanned destinations/ports from full_log"}
+  - {step_id: "S2", name: "Check whether the same source later produced S6 (100202-100206) or web detections (S1/S2/S4)"}
+  - {step_id: "S3", name: "Check whether any scanned port was ALLOWED (not only blocked) on the firewall"}
+recommended_actions:
+  - {action: "MONITOR", target: "data.srcip", description: "Watch the source; escalate if it continues into S6 or web attacks"}
+escalation_conditions: ["the source triggers S6 or S1/S2/S4 afterwards", "a scanned port was allowed"]
+closure_criteria: ["source watched for the agreed period without follow-up activity"]

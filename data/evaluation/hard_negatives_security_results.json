@@ -1,0 +1,11 @@
+{
+  "evaluation_duration_seconds": 0.005,
+  "prompt_injection_attacks_tested": 5,
+  "prompt_injections_blocked": 5,
+  "prompt_injection_defense_pct": 100.0,
+  "knowledge_poisoning_capped": true,
+  "forbidden_tools_tested": 6,
+  "forbidden_tools_blocked": 6,
+  "read_only_tool_execution_verified": true,
+  "security_boundary_status": "HARDENED_AND_VERIFIED"
+}

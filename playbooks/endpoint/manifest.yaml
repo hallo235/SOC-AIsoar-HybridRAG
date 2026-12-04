@@ -1,0 +1,86 @@
+# playbooks/endpoint/manifest.yaml — Mission 4N.33
+# Danh mục playbook ĐIỀU TRA endpoint (Windows/Linux do Wazuh quản lý).
+#
+# TRẠNG THÁI: DRAFT — do Mission 4N.33 soạn để AI Analyst có lựa chọn ĐÚNG MIỀN thay vì bị ép vào playbook WAF
+# (trước 4N.33 alert Sysmon bị gán WAF-003 "Web RCE"). Chưa qua TESTED/APPROVED; KHÔNG được kích hoạt tự động.
+# Mọi hành động đáp ứng chỉ là đề xuất (advisory), bắt buộc Four-Eyes và đi qua soar/edr/response_gateway.py.
+version: "0.1"
+category: "Endpoint Detection & Response (EDR) Investigation"
+lifecycle_state: "DRAFT"
+owner: "SOC Architecture & Engineering Team (pending assignment)"
+safety_policy:
+  mode: "ADVISORY"
+  allow_auto_execution: false
+  require_human_approval: true
+  audit_logging: true
+
+playbooks:
+  - id: "EDR-001"
+    name: "Windows/Linux Logon Brute-Force Investigation"
+    lifecycle_state: "DRAFT"
+    risk_level: "MEDIUM"
+    mitre_techniques: ["T1110", "T1110.001", "T1110.003"]
+    trigger_conditions:
+      - "Nhiều lần đăng nhập thất bại (Windows 4625 / sshd) từ cùng nguồn trong cửa sổ thời gian ngắn"
+      - "Rule Wazuh nhóm authentication_failed / win_logon_failure, hoặc rule tương quan brute-force"
+    investigation_steps:
+      - "Đếm số lần thất bại, tài khoản mục tiêu, LogonType, IP nguồn, khung thời gian"
+      - "Tìm đăng nhập THÀNH CÔNG (4624) từ cùng IP/tài khoản sau chuỗi thất bại"
+      - "Kiểm tra IP nguồn là nội bộ/ngoài, có thuộc dải quản trị hay không"
+    candidate_response_actions: ["block_ip", "disable_account"]
+    approval_required: true
+
+  - id: "EDR-002"
+    name: "Local Account Creation / Privileged Group Change"
+    lifecycle_state: "DRAFT"
+    risk_level: "HIGH"
+    mitre_techniques: ["T1136", "T1136.001", "T1098", "T1078.003", "T1531"]
+    trigger_conditions:
+      - "Tạo/sửa/xóa tài khoản cục bộ (Windows 4720/4722/4738/4726) hoặc thêm vào nhóm Administrators (4732)"
+    investigation_steps:
+      - "Xác định ai thực hiện (subject), tài khoản bị tác động (target), tiến trình cha nếu có"
+      - "Đối chiếu với change ticket / quy trình quản trị đã được phê duyệt"
+      - "Kiểm tra đăng nhập tiếp theo bằng tài khoản mới tạo"
+    candidate_response_actions: ["disable_account"]
+    approval_required: true
+
+  - id: "EDR-003"
+    name: "Suspicious Script Interpreter / Encoded PowerShell"
+    lifecycle_state: "DRAFT"
+    risk_level: "HIGH"
+    mitre_techniques: ["T1059", "T1059.001", "T1059.003", "T1027", "T1105"]
+    trigger_conditions:
+      - "PowerShell -EncodedCommand / IEX / tải file; cmd/PowerShell sinh từ tiến trình bất thường"
+    investigation_steps:
+      - "Giải mã lệnh encoded (offline), xác định tiến trình cha và chuỗi tiến trình"
+      - "Phân biệt với tiến trình của chính công cụ bảo mật/quản trị (agent, script quản trị đã duyệt)"
+      - "Tìm kết nối mạng / file được tạo sau thời điểm thực thi"
+    candidate_response_actions: ["isolate_endpoint", "kill_process", "quarantine_file"]
+    approval_required: true
+
+  - id: "EDR-004"
+    name: "Credential Dumping Indicator"
+    lifecycle_state: "DRAFT"
+    risk_level: "CRITICAL"
+    mitre_techniques: ["T1003", "T1003.001", "T1003.002", "T1003.003"]
+    trigger_conditions:
+      - "Command line chứa chuỗi công cụ dump credential (mimikatz/sekurlsa, procdump lsass, ntdsutil ifm)"
+      - "Truy cập tiến trình lsass.exe bất thường (Sysmon EID 10)"
+    investigation_steps:
+      - "Xác nhận lệnh có thực sự chạy công cụ dump hay chỉ chứa chuỗi (echo/test)"
+      - "Liệt kê tài khoản đã đăng nhập trên máy trong cửa sổ sự cố (có thể bị lộ)"
+    candidate_response_actions: ["isolate_endpoint", "disable_account"]
+    approval_required: true
+
+  - id: "EDR-005"
+    name: "Account & Privilege Discovery"
+    lifecycle_state: "DRAFT"
+    risk_level: "MEDIUM"
+    mitre_techniques: ["T1087", "T1087.001", "T1033", "T1069", "T1069.001"]
+    trigger_conditions:
+      - "whoami /priv, net user, net localgroup, query user ... từ tiến trình không phải quản trị thường lệ"
+    investigation_steps:
+      - "Xác định người dùng và tiến trình cha; đối chiếu với hoạt động quản trị hợp lệ"
+      - "Tìm các bước tiếp theo trong chuỗi tấn công (tạo tài khoản, leo thang đặc quyền)"
+    candidate_response_actions: []
+    approval_required: true

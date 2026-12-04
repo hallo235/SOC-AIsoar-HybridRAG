@@ -24,13 +24,16 @@ DB_DIR = "./chroma_db"
 # LLM
 # ============================================================
 
+from soar.gemini_models import Workload, fallback_for, resolve as _resolve_model  # noqa: E402
+
+_MODEL = _resolve_model(Workload.INVESTIGATION)
 primary_llm = ChatGoogleGenerativeAI(
-    model="models/gemini-3.5-flash",
+    model=_MODEL,
     temperature=0.1
 )
 
 fallback_llm = ChatGoogleGenerativeAI(
-    model="models/gemini-3.1-flash-lite",
+    model=fallback_for(_MODEL) or _MODEL,
     temperature=0.1
 )
 

@@ -1,0 +1,77 @@
+// SOC-AIsoar-HybridRAG — PROPOSED Tailscale policy for the dedicated lab tailnet (Mission 4N.39).
+//
+// STATUS: PROPOSAL. NOT APPLIED. Applying it requires written approval from BOTH the SOAR owner and the
+// infrastructure partner (see FRIEND_INFRASTRUCTURE_ONBOARDING.md). Replace the two placeholder e-mail
+// addresses first; `python scripts/tailscale/validate_policy.py --strict` refuses placeholders.
+//
+// Design (NETWORK_ARCHITECTURE.md): Model A (device-level Tailscale), one dedicated lab tailnet,
+// only the SOAR VM and the Wazuh manager VM are tagged nodes. Default deny; grants only.
+// Syntax: Tailscale policy file (HuJSON) with `grants` — https://tailscale.com/docs/reference/syntax/policy-file
+// Network reachability is NOT authorization: SOAR still enforces webhook token + HMAC + timestamp, IAM/RBAC,
+// Four-Eyes and audit on every request.
+{
+	"groups": {
+		// SOAR owner (and their dev workstation login). PLACEHOLDER — replace before applying.
+		"group:soar-admins": ["soar-owner@example.com"],
+		// Infrastructure partner (owns Wazuh/WAF/Windows VMs). PLACEHOLDER — replace before applying.
+		"group:infra-partner": ["infra-partner@example.com"],
+	},
+
+	// Each side can only tag its own machines. tag:subnet-router has no owner on purpose:
+	// only tailnet admins could assign it, and Model B is not selected.
+	"tagOwners": {
+		"tag:soar":             ["group:soar-admins"],
+		"tag:wazuh":            ["group:infra-partner"],
+		"tag:waf":              ["group:infra-partner"],
+		"tag:windows-endpoint": ["group:infra-partner"],
+		"tag:linux-endpoint":   ["group:infra-partner"],
+		"tag:subnet-router":    [],
+	},
+
+	"grants": [
+		// F1 — Wazuh integratord -> SOAR webhook (Nginx TLS). The ONLY machine-to-machine flow.
+		{"src": ["tag:wazuh"], "dst": ["tag:soar"], "ip": ["tcp:443"]},
+
+		// F2/F3 — SOAR owner -> SOAR VM: OpenSSH (VS Code Remote) and the web console.
+		{"src": ["group:soar-admins"], "dst": ["tag:soar"], "ip": ["tcp:22", "tcp:443"]},
+
+		// O1 (DISABLED) — SOAR -> Wazuh REST API, read-only API user. Enable only with partner approval:
+		// {"src": ["tag:soar"], "dst": ["tag:wazuh"], "ip": ["tcp:55000"]},
+
+		// O2 (DISABLED) — partner views the SOC console (needs an IAM account too):
+		// {"src": ["group:infra-partner"], "dst": ["tag:soar"], "ip": ["tcp:443"]},
+	],
+
+	// No "ssh" section: Tailscale SSH is not used; OpenSSH keys on the SOAR VM stay the only SSH auth.
+	// No "autoApprovers": no subnet routes, no exit nodes.
+
+	// Evaluated by Tailscale when the policy is saved — the file is rejected if any test fails.
+	"tests": [
+		{
+			"src":    "tag:wazuh",
+			"proto":  "tcp",
+			"accept": ["tag:soar:443"],
+			"deny":   ["tag:soar:22", "tag:soar:5432", "tag:soar:8765", "tag:soar:7687", "tag:soar:8000"],
+		},
+		{
+			"src":   "tag:soar",
+			"proto": "tcp",
+			"deny":  ["tag:wazuh:22", "tag:wazuh:55000", "tag:wazuh:1514", "tag:windows-endpoint:3389",
+			          "tag:windows-endpoint:5985", "tag:waf:443"],
+		},
+		{"src": "tag:waf", "proto": "tcp", "deny": ["tag:soar:443"]},
+		{"src": "tag:windows-endpoint", "proto": "tcp", "deny": ["tag:soar:443"]},
+		{"src": "tag:linux-endpoint", "proto": "tcp", "deny": ["tag:soar:443"]},
+		{
+			"src":    "soar-owner@example.com",
+			"proto":  "tcp",
+			"accept": ["tag:soar:22", "tag:soar:443"],
+			"deny":   ["tag:wazuh:22"],
+		},
+		{
+			"src":   "infra-partner@example.com",
+			"proto": "tcp",
+			"deny":  ["tag:soar:22", "tag:soar:443"],
+		},
+	],
+}

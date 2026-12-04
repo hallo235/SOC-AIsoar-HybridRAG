@@ -1,0 +1,30 @@
+# LEGACY (Mission 4N.23). Bộ unit chuẩn được deploy/ubuntu/deploy.sh cài là deploy/ubuntu/soar-*.service (127.0.0.1:8765).
+# Mission 4N.32: đổi bind 0.0.0.0 -> 127.0.0.1 để uvicorn không lộ trực tiếp ra mạng, bỏ qua Nginx/TLS.
+[Unit]
+Description=SOC-AIsoar-HybridRAG ASGI Server
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=socuser
+Group=socgroup
+WorkingDirectory=/opt/soc-aisoar
+EnvironmentFile=/opt/soc-aisoar/.env
+ExecStart=/opt/soc-aisoar/.venv/bin/uvicorn soc_dashboard.server:app --host 127.0.0.1 --port 8000 --log-level info
+Restart=always
+RestartSec=5s
+LimitNOFILE=65535
+TimeoutStopSec=15s
+StandardOutput=journal
+StandardError=journal
+
+# Security Sandboxing
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/soc-aisoar/data /opt/soc-aisoar/reports /opt/soc-aisoar/logs /opt/soc-aisoar/chroma_db
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

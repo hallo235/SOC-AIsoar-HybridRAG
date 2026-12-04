@@ -92,7 +92,7 @@ def test_approval_store_lifecycle():
     # Approve
     decided = store.record_decision(req.approval_id, decision="APPROVED", approver="analyst-1", note="Confirmed malicious")
     assert decided.status == "APPROVED"
-    assert decided.executed is True
+    assert decided.executed is False
     assert decided.approver == "analyst-1"
 
     # Pending list now 0
@@ -129,7 +129,8 @@ def test_soar_orchestrator_end_to_end():
     assert result.thehive_result is not None
     assert result.thehive_result["status"] == "INTERNALIZED_IN_SOC1"
     assert len(result.pipeline_stages) >= 5
-    assert all(s["status"] in ("COMPLETED", "NO_CONTEXT", "PENDING_APPROVAL", "PARTIAL") for s in result.pipeline_stages)
+    # SKIPPED: stage AI bị tắt ở chế độ offline (trước đây bị báo nhầm là PARTIAL).
+    assert all(s["status"] in ("COMPLETED", "NO_CONTEXT", "PENDING_APPROVAL", "PARTIAL", "SKIPPED") for s in result.pipeline_stages)
 
 
 def test_mock_orchestration_never_calls_live_services_even_when_opted_in():

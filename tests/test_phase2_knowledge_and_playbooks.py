@@ -10,6 +10,7 @@ Kiểm thử toàn diện cho Phase 2 & Phase 3:
 from unittest.mock import MagicMock, patch
 import pytest
 from starlette.testclient import TestClient
+from iam_test_support import login_client
 
 from soar.schemas import NormalizedAlert
 from soar.knowledge_retriever import Neo4jKnowledgeRetriever, knowledge_retriever, WAF_ATTACK_MITRE_MAPPING
@@ -245,9 +246,13 @@ def test_rule_engine_detects_all_web_attack_signatures():
 @pytest.fixture
 def client():
     # Use in-memory SQLite store for clean test isolation
+    orig_store = service.orchestrator.recommendation_store
     test_store = RecommendationStore(db_path=":memory:")
     service.orchestrator.recommendation_store = test_store
-    return TestClient(app)
+    c = TestClient(app)
+    login_client(c, "admin")  # simulation needs telemetry.replay (RBAC-LP-01): administration, not analysts
+    yield c
+    service.orchestrator.recommendation_store = orig_store
 
 
 def test_api_recommendations_flattens_source_alert_fields(client):
@@ -275,7 +280,7 @@ def test_api_recommendations_flattens_source_alert_fields(client):
     assert matched["approval"]["status"] == "PENDING"
 
 
-def test_api_approval_decision_synchronizes_recommendation_status(client):
+def test_api_approval_decision_does_not_execute_or_resolve_incident(client):
     # 1. Ingest simulated alert that requires approval
     sim_res = client.post("/api/v1/alerts/simulate", json={"scenario": "sqli"})
     rec_data = sim_res.json()["recommendation"]
@@ -291,13 +296,21 @@ def test_api_approval_decision_synchronizes_recommendation_status(client):
     assert appr_res.status_code == 200
     assert appr_res.json()["status"] == "SUCCESS"
     assert appr_res.json()["approval"]["status"] == "APPROVED"
+    assert appr_res.json()["approval"]["executed"] is False
 
-    # 3. Verify recommendation status updated to RESOLVED in SQLite store
+    # Approval is recorded, but no response action is executed and the case remains open.
     rec_res = client.get(f"/api/v1/recommendations/{rec_id}")
     assert rec_res.status_code == 200
     updated_rec = rec_res.json()
-    assert updated_rec["status"] == "RESOLVED"
-    assert updated_rec["analyst_review"]["reviewed_by"] == "soc1_senior_analyst"
+    assert updated_rec["status"] == "IN_REVIEW"
+    assert updated_rec["analyst_review"]["reviewed_by"] == "admin"  # F-04: authenticated identity, not the body value
+    assert updated_rec["analyst_review"]["approval"]["executed"] is False
+    assert updated_rec["analyst_review"]["case_file"]["status"] == "IN_PROGRESS"
+    assert all(
+        task["status"] != "COMPLETED"
+        for task in updated_rec["analyst_review"]["case_file"]["tasks"]
+        if task["task_id"] in {"TSK-05", "TSK-06"}
+    )
 
 
 def test_api_simulate_supports_all_web_scenarios(client):

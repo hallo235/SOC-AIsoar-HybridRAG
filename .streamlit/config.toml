@@ -1,0 +1,16 @@
+# SOC console theme — dark, low-saturation, color reserved for severity/status.
+[theme]
+base = "dark"
+primaryColor = "#3b82f6"
+backgroundColor = "#0f1419"
+secondaryBackgroundColor = "#1a2129"
+textColor = "#e5e7eb"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# Console SOC không có xác thực -> chỉ phục vụ localhost (trước đây Streamlit bind 0.0.0.0 và [::]).
+# Muốn truy cập từ máy khác: đặt sau reverse proxy có xác thực, không mở trực tiếp.
+address = "127.0.0.1"

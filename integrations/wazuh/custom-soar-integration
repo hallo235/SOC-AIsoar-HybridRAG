@@ -1,0 +1,10 @@
+#!/bin/sh
+# /var/ossec/integrations/custom-soar-integration
+# Wazuh integration executable wrapper for custom-soar-integration.py
+PYTHON_BIN="/var/ossec/framework/python/bin/python3"
+if [ ! -x "$PYTHON_BIN" ]; then
+    PYTHON_BIN="python3"
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+exec "$PYTHON_BIN" "$SCRIPT_DIR/custom-soar-integration.py" "$@"
