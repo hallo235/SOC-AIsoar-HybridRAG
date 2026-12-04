@@ -87,6 +87,14 @@ def test_password_is_never_accepted_on_the_command_line(cli):
     assert code == 2 and "unrecognized arguments" in err
 
 
+def test_cli_login01_wrong_password_is_reported_as_rejected_sign_in(cli, tmp_path):
+    """VM 2026-12-04: a pasted block fed the next command line to the password prompt; the 401 was shown as
+    "session missing or expired", which hid the real cause."""
+    code, _, err = cli("login", "-u", "soc_l1", "--password-stdin", stdin="soar whoami\n")
+    assert code == 4 and "wrong username or password" in err and "expired" not in err
+    assert not (tmp_path / "cfg" / "session.json").exists()
+
+
 def test_not_logged_in_and_unreachable_have_distinct_exit_codes(cli, monkeypatch):
     code, _, err = cli("alerts", "list")
     assert code == 4 and "soar login" in err

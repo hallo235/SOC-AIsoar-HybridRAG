@@ -114,7 +114,16 @@ def cmd_login(args: argparse.Namespace) -> int:
         print("error: username and password are required", file=sys.stderr)
         return 2
     client = ApiClient(url, ca_file=args.ca_file or os.getenv("SOAR_CA_FILE"))
-    body = client.request("POST", "/api/v1/auth/login", body={"username": username, "password": password}, auth=False)
+    try:
+        body = client.request("POST", "/api/v1/auth/login", body={"username": username, "password": password},
+                              auth=False)
+    except ApiError as exc:
+        if exc.status != 401:
+            raise
+        # CLI-LOGIN-01: a 401 here is a rejected sign-in, not an expired session (the generic hint said "Run: soar login").
+        print("error: sign-in rejected (HTTP 401): wrong username or password. Type the password at the prompt; "
+              "do not paste further commands with it.", file=sys.stderr)
+        return 4
     token = (body or {}).get("token")
     if not token:
         print("error: the server did not return a session token", file=sys.stderr)
