@@ -11,6 +11,7 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
 - The owner output showed `soar/neo4j_tls.py` as `-rw-rw-rw-` → F-088 / PERM-01: builders now normalise archive modes,
   `apply_patch.sh` runs `strip_write` (go-w) after install and rollback. VM remediation is one command for the owner:
   `sudo chmod -R go-w /opt/soc-aisoar/soar /opt/soc-aisoar/soc_dashboard /opt/soc-aisoar/playbooks /opt/soc-aisoar/PATCH.json`.
+- UI-RT-01 (F-089): console now refreshes for worker-written alerts; CLI-LOGIN-01 (F-090). Needs a new code-only patch on the VM.
 - Next: get the missing SKG-02 evidence and the PERM-01 check (`find /opt/soc-aisoar/soar /opt/soc-aisoar/soc_dashboard -perm -o+w | wc -l` → 0).
 
 ## 0-----. Sanitized VM EDR guide 2026-12-04

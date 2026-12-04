@@ -2000,17 +2000,58 @@ async def _triage_review_audit_outbox_worker() -> None:
         await asyncio.sleep(TRIAGE_AUDIT_OUTBOX_POLL_SECONDS)
 
 
+# UI-RT-01 (2026-12-04, VM): with SOAR_ASYNC_INGESTION=true the soar-worker process writes the recommendation, but the
+# EventHub lives in this API process, so the console got no WebSocket event and needed F5 (the CLI polls and saw it).
+# While a console is connected, this task compares the newest persisted rows with the last pass and publishes one
+# "recommendations-changed" event for what changed (own type: the legacy app.js expects an alert in analysis-completed); the console then fetches the newest page as for a synchronous ingest.
+PERSISTED_SYNC_POLL_SECONDS = 2.0
+PERSISTED_SYNC_WINDOW = 20
+
+
+def _persisted_marks(limit: int = PERSISTED_SYNC_WINDOW) -> Dict[str, str]:
+    rows = service.orchestrator.recommendation_store.list_recommendations(limit=limit, summary=True)
+    return {str(r.get("recommendation_id")): str(r.get("updated_at") or r.get("created_at") or "") for r in rows
+            if r.get("recommendation_id")}
+
+
+async def persisted_sync_pass(previous: Optional[Dict[str, str]], hub: "EventHub") -> Dict[str, str]:
+    """One comparison pass; returns the new baseline. The first pass (previous is None) only sets the baseline."""
+    marks = await run_in_threadpool(_persisted_marks)
+    if previous is not None:
+        changed = [rid for rid, mark in marks.items() if previous.get(rid) != mark]
+        if changed:
+            await hub.publish("recommendations-changed", {"recommendation_ids": changed, "mode": "ASYNC_WORKER",
+                                                     "origin": "persisted-sync"})
+    return marks
+
+
+async def _persisted_recommendation_sync() -> None:
+    baseline: Optional[Dict[str, str]] = None
+    while True:
+        try:
+            if service.events.subscribers:
+                baseline = await persisted_sync_pass(baseline, service.events)
+            else:
+                baseline = None  # nobody listening: a console that connects later loads the full list itself
+        except Exception:
+            logger.warning("persisted recommendation sync pass failed; retrying", exc_info=True)
+        await asyncio.sleep(PERSISTED_SYNC_POLL_SECONDS)
+
+
 @asynccontextmanager
 async def _app_lifespan(_app: Any):
-    task = asyncio.create_task(_triage_review_audit_outbox_worker())
+    tasks = [asyncio.create_task(_triage_review_audit_outbox_worker()),
+             asyncio.create_task(_persisted_recommendation_sync())]
     try:
         yield
     finally:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 app = Starlette(

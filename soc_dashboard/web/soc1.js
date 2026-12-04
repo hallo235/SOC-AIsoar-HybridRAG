@@ -3164,7 +3164,8 @@ Its open sessions end now and it cannot sign in until an administrator unlocks i
 
         // OPT-02: every ingest publishes new-alert AND analysis-completed; both only need the newest page.
         // Status changes carry the new status in the event, so they are applied in place (no list download).
-        if (ev.type === 'new-alert' || ev.type === 'analysis-completed') {
+        // UI-RT-01: recommendations-changed = rows written by the soar-worker process (async ingestion).
+        if (ev.type === 'new-alert' || ev.type === 'analysis-completed' || ev.type === 'recommendations-changed') {
           scheduleWsReload('new');
         } else if (ev.type === 'recommendation-updated') {
           applyRecUpdate(ev);
