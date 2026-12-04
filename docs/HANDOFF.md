@@ -4,6 +4,11 @@
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
+## 0-----. Sanitized VM EDR guide 2026-12-04
+- Added `docs/operations/VM_AI_EDR_UPDATE_GUIDE.md` as a historical snapshot; removed private addressing/local paths, removed secret-transfer examples, and added explicit deployment approval warnings. Referenced from `docs/operations/DEPLOYMENT.md`.
+- Verification: `python scripts/documentation/run_all_checks.py` PASS (4 checks); `gitleaks git --staged --redact` PASS (0 leaks); `git diff --cached --check` PASS.
+- EDR-DOC-01 DONE. Next: commit and push these documentation changes to `release/2026-11-28-baseline`, then verify the remote branch.
+
 ## 0-----. ATT&CK SKG + Neo4j TLS 2026-12-04 (lead) — ADR-65 — read first
 - Aura now holds MITRE ATT&CK Enterprise v20.1 (STIX): 1,939 nodes / 20,670 rels. Loader `scripts/ingest_attack_stix.py`
   (bundle in `D:/soar-tools/attack-stix/`, backups in `D:/soar-backups/neo4j/`). Re-run is idempotent.

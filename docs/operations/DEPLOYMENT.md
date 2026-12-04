@@ -13,6 +13,7 @@ Python 3.10 (A-02, VERIFIED 2026-11-28). Diagnostics: [RUNBOOK.md](RUNBOOK.md).
 
 Both build from ONE commit (never the working tree) and refuse a tree with CRLF or missing runtime files.
 `deploy_to_vm.bat` (copies the working tree) must not be used.
+The [VM AI/EDR update guide](VM_AI_EDR_UPDATE_GUIDE.md) is a sanitized historical snapshot only; it is not an executable deployment procedure.
 
 ## 2. Before building (dev host)
 1. `git status -s` is empty; the commit is pushed to `origin` (public repository: check what you push).
