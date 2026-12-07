@@ -1319,7 +1319,22 @@
     return groups.map(g => g.items.length >= minSize ? { burst: true, ...g } : g.items.map(r => ({ burst: false, rec: r }))).flat()
       .sort((a, b) => (b.burst ? b.newest : tsOf(b.rec)) - (a.burst ? a.newest : tsOf(a.rec)));
   }
-  appState.openBursts = appState.openBursts || new Set();
+  /* UI-BURST-01 (2026-12-07, owner): the open state was keyed on key + newest timestamp, so every new alert joining a
+     burst changed the key and collapsed the group the analyst had opened. It is now remembered per member alert: a burst
+     stays open while it contains any alert that was in it when it was opened. */
+  appState.openBursts = appState.openBursts || new Set();   // entries: `${g.key}#${recommendation_id}`
+  appState.burstMembers = {};                                // data-burst id -> member keys (rebuilt each render)
+  function burstMemberKeys(g) { return g.items.map(r => `${g.key}#${r.recommendation_id}`); }
+  function burstIsOpen(g) { return burstMemberKeys(g).some(k => appState.openBursts.has(k)); }
+  function toggleBurst(id) {
+    const keys = appState.burstMembers[id] || [];
+    const isOpen = keys.some(k => appState.openBursts.has(k));
+    keys.forEach(k => isOpen ? appState.openBursts.delete(k) : appState.openBursts.add(k));
+    if (isOpen) {  // also forget members that left the group, so closing really closes it
+      const prefix = id.split('#')[0] + '#';
+      Array.from(appState.openBursts).forEach(k => { if (k.startsWith(prefix)) appState.openBursts.delete(k); });
+    }
+  }
   function rowHtml(r, inBurst) {
     const st = (r.status || r.processing_status || 'NEW').toUpperCase();
     const tech = (r.mitre_techniques && r.mitre_techniques.length) ? r.mitre_techniques[0] : '';
@@ -1340,7 +1355,9 @@
     </tr>`;
   }
   function burstHtml(g) {
-    const open = appState.openBursts.has(g.key + g.newest);
+    const open = burstIsOpen(g);
+    const burstId = `${g.key}#${g.items[g.items.length - 1].recommendation_id}`;  // oldest member: stable as new alerts join
+    appState.burstMembers[burstId] = burstMemberKeys(g);
     const mix = {}; let maxRisk = -1; let maxSev = 'LOW'; const order = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
     let fresh = 0;
     g.items.forEach(r => { const l = shortAttack(r.attack_type); mix[l] = (mix[l] || 0) + 1; maxRisk = Math.max(maxRisk, Number(r.risk_score) || 0);
@@ -1348,7 +1365,7 @@
       if (String(r.status || 'NEW').toUpperCase() === 'NEW') fresh++; });
     const span = Math.max(1, Math.round((g.newest - g.oldest) / 1000));
     const r0 = g.items[0];
-    const head = `<tr class="q-burst" tabindex="0" role="button" aria-expanded="${open}" data-burst="${esc(g.key + g.newest)}">
+    const head = `<tr class="q-burst" tabindex="0" role="button" aria-expanded="${open}" data-burst="${esc(burstId)}">
       <td>${sevChip(maxSev)}</td>
       <td colspan="10"><span class="burst-chev">▸</span> <span class="burst-title">Burst · ${g.items.length} alerts</span>
         <span class="burst-meta"><span class="ip">${esc(r0.source_ip || '–')}</span> → ${esc(r0.host || '?')} · ${esc(span)}s · ${esc(relTime(g.newest))} · ${esc(fresh)} ${isVi() ? 'mới · rủi ro cao nhất' : 'new · max risk'} ${esc(maxRisk)}</span>
@@ -1416,6 +1433,7 @@
     }
     // TIME-01: one heading row per local day (bursts are placed by their newest alert)
     const parts = buildBursts(list), perDay = new Map();
+    appState.burstMembers = {};
     parts.forEach(x => { const k = dayKey(x.burst ? x.newest : tsOf(x.rec)); perDay.set(k, (perDay.get(k) || 0) + (x.burst ? x.items.length : 1)); });
     let lastDay = null;
     tbody.innerHTML = parts.map(x => {
@@ -1430,7 +1448,7 @@
     if (!tb || tb._v2) return; tb._v2 = true;
     const act = (el) => {
       const b = el.closest('tr.q-burst');
-      if (b) { const k = b.dataset.burst; appState.openBursts.has(k) ? appState.openBursts.delete(k) : appState.openBursts.add(k); renderQueueTable(); return; }
+      if (b) { toggleBurst(b.dataset.burst); renderQueueTable(); return; }
       const r = el.closest('tr.q-row'); if (r) selectAndInvestigate(r.dataset.rec);
     };
     tb.addEventListener('click', (e) => act(e.target));
