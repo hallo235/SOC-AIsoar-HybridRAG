@@ -4,6 +4,14 @@
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
+## 0---------. VM install + EDR reconnect 2026-12-07 (lead) — read first
+- Owner installed `soar-patch-79a70f461569` (17:14 +07): services active, READY, queue ok, worker `max_processing=300s`.
+- `vm_connect_edr.sh` (10:16Z): Wazuh API UP 4.14.11, circuit CLOSED, web01 active, dc01 DISCONNECTED (S7 blocked on the
+  lab); `SOAR_EDR_AGENTS=001,002`, 13 rule ids kept; live blocking ON (restored). `.env` backup `.env.bak.20261207T101626Z`.
+- Not seen yet: post-restart `is-active` after the live-ON restart; an AR S4 retest end to end on the new code
+  (alert → PROCESSED → L2 approve → AR on web01 → 651/652 folded into the case).
+- Next: lab reconnects dc01; S4 retest with the lab while watching `journalctl -u soar-api -u soar-worker`.
+
 ## 0--------. Queue health + worker processes + investigate reads trace 2026-12-07 (lead) — ADR-69 — read first
 - Code: `soar/durable_queue.py` (`assess_queue_health`, `processed_last_window`), `soc_dashboard/routes/ai_routes.py`
   (uses it), `soar/worker.py` (`WorkerSupervisor`, `SOAR_WORKER_PROCESSES`), `soar/agents/tools.py` + `analytics.py`
