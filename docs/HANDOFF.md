@@ -1,8 +1,29 @@
 # HANDOFF — cross-session / cross-agent continuity
 
-**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-07 by the lead agent (HEALTH-01, WS-TOKEN-01)
+**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-07 by the lead agent (full release 3245204: ADR-70/71)
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
+
+## 0-----------. Full release `3245204` on the VM 2026-12-07 (lead) — ADR-70/71 — read first
+- Commits (local, branch `release/2026-11-28-baseline`): `51f481a` CLEAN-02 (unused imports, 158 files), `08668f8`
+  WARM-01/GEM-CD-01/KB-LAB-01/REPORT-01/SQLI-02, `3245204` AGENT-02 (parallel L2 session, accepted) + AGENT-03 + docs.
+  Not committed (not the lead's): `docs/FINAL_GRADUATION_REPORT.md`, `docs/final_submission/*.docx`.
+- Tests: full hermetic suite 2177 passed, 63 skipped, 0 failed; `tests/test_agent03_investigation_quality.py` 17 passed,
+  rubric 9.85/10 (L1 9.93, L2 9.77, min 9.5; baseline without procedures 5.96); docs checks pass; gitleaks clean ×3.
+  Browser (isolated demo 127.0.0.1:8766, soc1/soc2, scratch `ui_agent03.py`): plan section + copyable queries, 0 failures.
+- VM (lead over SSH, owner standing authorisation), phase scripts `D:/soar-release/r3245204_*.sh`: phase 1 backup
+  `soar_db_backup_20261207_134250Z` (restore check OK: alembic f6b2c8d4e0a1, 1030 recs, 6 users), code snapshot
+  `/opt/soc-aisoar-code-pre-20261207T134229Z.tgz`, `.env.bak.20261207T134229Z`; phase 3 `deploy.sh` OK (`langchain-chroma
+  1.1.0` installed, TLS path kept, nginx -t OK, HEALTHY); `SOAR_WORKER_PROCESSES=2`. Phase 4: VERSION 3245204, alembic
+  f6b2c8d4e0a1, Four-Eyes valid, 4 audit triggers, 2 worker processes, warm-up 5.9 s / 6.3 s (Neo4j OSG + knowledge ok),
+  RSS 249 MB per worker, 1.5 GB available, no errors. `soar report pipeline` works on the VM.
+- Read-only check on real VM alerts: rules 100101/100103/100120/100201/100301/100304/100305/31151/31152 map to the right
+  procedure class with the alert's real IP/host/actor in the queries; S8 alerts report "IP nguồn" as missing.
+- Not seen yet: a NEW live alert after the deploy (webhook 202 → PROCESSED on the new code, vector_rag no longer
+  DEGRADED, a Gemini 503 cooldown in the log). Rollback: `sudo bash /tmp/rollback_code.sh` on the VM (code/.env/systemd;
+  DB unchanged).
+- Next: ask the partner for one S1 (or S7/S8) test alert, then `soar report pipeline --since <time>` on the VM; push the
+  3 commits after the owner's go.
 
 ## 0----------. Code-health audit HEALTH-01 + WS-TOKEN-01 2026-12-07 (lead) — read first
 - WS-TOKEN-01 (F-093) committed alone as `de7d875` → patch `D:/soar-release/soar-patch-de7d875d1106.tar.gz`

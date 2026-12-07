@@ -1,6 +1,6 @@
 # STATE — SOC-AIsoar-HybridRAG
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-07 (VM patch 79a70f461569 + EDR reconnect)
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-07 (full release 3245204 on the VM, ADR-70/71)
 **Rule:** facts only, each with a label; older history lives in git. Update when status changes.
 
 ## 1. Snapshot
@@ -12,6 +12,7 @@
 | Uncommitted work | TRACE-01 / CLEAN-01 (ADR-67, 2026-12-07) — see HANDOFF. VM: code-only patch `88dfd227b34c` (ADR-65/66) installed by the owner 2026-12-04 18:55 (+07) — PARTIALLY VERIFIED (services active, BM25 attack 706, no `+ssc`; APPLIED line/readiness/webhook 202 not yet seen, SKG-02); installed files group/world-writable → PERM-01/F-088 fixed in the builders, VM `chmod go-w` pending |
 | Staging/production host | full release `3ada072` installed 2026-12-01 13:11 UTC by the owner with the phase scripts (VERIFIED from phase 3/4 output: migration `d3f5a7b9c1e2 → f6b2c8d4e0a1`, liveness/readiness OK, `soar-api`/`soar-worker`/`nginx` active, Four-Eyes constraint valid, 4 audit triggers, 4 agent tables, queue PROCESSED 493 / DEAD_LETTER 0, no errors); pre-deploy DB backup `soar_db_backup_20261201_131018Z` + code snapshot kept on the VM; AI NOT_CONFIGURED (VM has no outbound DNS); EDR live response OFF; Wazuh push VERIFIED after the install: 4 live alerts 2026-12-01 20:16 (+07) → HTTP 202, queue PROCESSED 4, 4 recommendations, no dead-letter |
 | VM code (2026-12-07) | code-only patch `79a70f461569` (ADR-67/68/69, UI-BURST-01) INSTALLED 17:14 (+07) — VERIFIED from owner output: soar-api/soar-worker/nginx active, readiness READY, queue ok (0 pending, DLQ 0, postgresql), worker log `max_processing=300s`; `SOAR_WORKER_PROCESSES` not set (1). EDR reconnect 10:16Z (`vm_connect_edr.sh`): API UP 4.14.11 pinned CA, web01 (001) active, dc01 (002) disconnected; scope 001,002 + 13 lab rules kept; live blocking restored ON |
+| VM code (2026-12-07 evening) | FULL release `3245204` installed 13:43 UTC by the lead (phase scripts, owner standing authorisation) — VERIFIED from phase 3/4 output: deploy.sh HEALTHY, `langchain-chroma` installed, `SOAR_WORKER_PROCESSES=2`, warm-up logged, Four-Eyes valid, no errors; first live alert on the new code NOT VERIFIED yet |
 | Alembic head | `f6b2c8d4e0a1` in code AND on the VM (since 2026-12-01 13:11 UTC) |
 | Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |
 | Demo environment | fixed accounts `admin` / `soc1` / `soc2`, isolated DBs outside the repo, `bash scripts/demo/run_demo.sh` (DEMO-01) |
