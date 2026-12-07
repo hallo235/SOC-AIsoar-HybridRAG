@@ -10,6 +10,9 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
   (`queue_health` in system.health/pipeline.status, `_trace_scope`), `soar/agents/profiles.py` (investigate + trace tool).
 - Tests: `tests/test_qh01_queue_health_and_workers.py`; 2 new in `tests/test_trace01_deep_investigation.py`.
 - Not verified: VM; real multi-process run on PostgreSQL (supervisor tested with a fake Popen).
+- Pushed `ee575f4..79a70f4` (owner approved). Code-only patch `D:/soar-release/soar-patch-79a70f461569.tar.gz` (sha256
+  `f0109bc8…26c6`) supersedes `soar-patch-5245e1ec47d8` (contains it). Next (owner): install it, then re-run
+  `D:/soar-release/vm_connect_edr.sh` (keeps the previous live-blocking state and rule scope), then EDR status check.
 
 ## 0-------. Deep investigation trace + cleanup 2026-12-07 (lead) — ADR-67 — read first
 - Committed and pushed `fa1833a..5245e1e` (owner approved 2026-12-07). Code-only patch
