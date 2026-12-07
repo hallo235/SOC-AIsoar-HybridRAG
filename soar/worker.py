@@ -33,6 +33,26 @@ from soar.orchestrator import OrchestrationResult, SOAROrchestrator
 
 logger = logging.getLogger("soar.worker")
 
+# WQ-01 (2026-12-07, ADR-68): the heartbeat renews the lease for as long as the handler runs, so one hung outbound call
+# (Neo4j, Gemini, Wazuh API...) held the queue head forever and every later alert waited (VM: 11+ min behind one item).
+# A handler that runs longer than this is abandoned: the item is marked FAILED (retried later, DEAD_LETTER after
+# max_attempts) and the worker moves on. The abandoned thread is a daemon; its late result is discarded (fenced).
+DEFAULT_MAX_PROCESSING_SECONDS = 300
+MIN_MAX_PROCESSING_SECONDS = 10
+
+
+class ProcessingTimeout(RuntimeError):
+    """The orchestrator did not return within the worker's processing deadline."""
+
+
+def max_processing_seconds() -> float:
+    raw = os.getenv("SOAR_WORKER_MAX_PROCESSING_SECONDS", "")
+    try:
+        value = float(raw) if raw.strip() else DEFAULT_MAX_PROCESSING_SECONDS
+    except ValueError:
+        value = DEFAULT_MAX_PROCESSING_SECONDS
+    return max(MIN_MAX_PROCESSING_SECONDS, value)
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -52,6 +72,7 @@ class SoarEventWorker:
         orchestrator: Optional[SOAROrchestrator] = None,
         require_db: bool = False,
         force_process: bool = False,
+        max_processing_s: Optional[float] = None,
     ) -> None:
         self.worker_id = worker_id or f"worker-{uuid.uuid4().hex[:8]}"
         self.poll_interval = max(0.05, poll_interval)
@@ -59,6 +80,10 @@ class SoarEventWorker:
         self.orchestrator = orchestrator or SOAROrchestrator()
         self.require_db = require_db or is_production_mode()
         self.force_process = force_process
+        # explicit value (tests, embedding code) is taken as given; the env setting is floored at 10 s
+        self.max_processing_s = (max(0.05, float(max_processing_s)) if max_processing_s is not None
+                                 else max_processing_seconds())
+        self._abandoned: List[threading.Thread] = []
 
         self.is_running = False
         self.current_item: Optional[QueueItem] = None
@@ -78,6 +103,8 @@ class SoarEventWorker:
             "last_heartbeat_at": None,
             "last_processed_at": None,
             "total_processing_ms": 0.0,
+            "timeout_count": 0,
+            "abandoned_threads_alive": 0,
         }
 
     def validate_connection(self) -> bool:
@@ -127,6 +154,28 @@ class SoarEventWorker:
             self._heartbeat_thread.join(timeout=1.0)
         self._heartbeat_thread = None
 
+    def _run_with_deadline(self, item: QueueItem) -> OrchestrationResult:
+        """Run the orchestrator in a daemon thread and wait at most `max_processing_s` (WQ-01)."""
+        box: Dict[str, Any] = {}
+
+        def _target() -> None:
+            try:
+                box["result"] = self.orchestrator.process_raw_alert(
+                    item.payload, source=item.source, is_mock=item.source_mode != "live", force=self.force_process)
+            except BaseException as exc:  # handed to the caller; a late exception of an abandoned run is dropped
+                box["error"] = exc
+
+        t = threading.Thread(target=_target, daemon=True, name=f"proc-{item.ingress_id}")
+        t.start()
+        t.join(self.max_processing_s)
+        if t.is_alive():
+            self._abandoned = [x for x in self._abandoned if x.is_alive()] + [t]
+            self.stats["abandoned_threads_alive"] = len(self._abandoned)
+            raise ProcessingTimeout(f"processing exceeded {self.max_processing_s:.0f}s")
+        if "error" in box:
+            raise box["error"]
+        return box["result"]
+
     def process_claimed_item(self, item: QueueItem) -> Tuple[bool, Optional[OrchestrationResult], Optional[str]]:
         """
         Thực thi quy trình điều tra an ninh cho sự kiện đã claim được:
@@ -150,13 +199,7 @@ class SoarEventWorker:
         fence_tok = getattr(item, "fencing_token", None)
         self._start_heartbeat(item.ingress_id, fencing_token=fence_tok)
         try:
-            is_mock_flag = item.source_mode != "live"
-            res: OrchestrationResult = self.orchestrator.process_raw_alert(
-                item.payload,
-                source=item.source,
-                is_mock=is_mock_flag,
-                force=self.force_process,
-            )
+            res: OrchestrationResult = self._run_with_deadline(item)
 
             res_summary = {
                 "status": res.status,
@@ -218,6 +261,27 @@ class SoarEventWorker:
             )
             return True, res, None
 
+        except ProcessingTimeout as exc:
+            # Stop renewing first so the lease cannot outlive the abandoned run; retry only after another full
+            # deadline, so a late-finishing abandoned run is not racing a retry of the same alert.
+            self._stop_heartbeat()
+            err_text = f"PROCESSING_TIMEOUT: {exc}"
+            self.stats["timeout_count"] += 1
+            logger.error("Worker %s: ingress_id=%s abandoned after %.0fs (attempt %d/%d); queue continues",
+                         self.worker_id, item.ingress_id, self.max_processing_s, item.attempts, item.max_attempts)
+            ok_failed, final_st = durable_queue.mark_failed(
+                item.ingress_id, err_text, worker_id=self.worker_id, fencing_token=fence_tok,
+                backoff_seconds=max(1, int(self.max_processing_s)))
+            if not ok_failed:
+                self.stats["stale_fence_count"] = self.stats.get("stale_fence_count", 0) + 1
+                return False, None, "LEASE_LOST_STALE_WORKER"
+            self.stats["failed_count"] += 1
+            if final_st == "DEAD_LETTER":
+                self.stats["dead_letter_count"] += 1
+            else:
+                self.stats["retried_count"] += 1
+            return False, None, err_text
+
         except Exception as exc:
             duration_ms = (time.perf_counter() - t_start) * 1000.0
             err_text = f"{type(exc).__name__}: {str(exc)}"
@@ -270,10 +334,11 @@ class SoarEventWorker:
         self.validate_connection()
         self.is_running = True
         logger.info(
-            "Worker %s started (poll_interval=%.2fs, lease=%ds)",
+            "Worker %s started (poll_interval=%.2fs, lease=%ds, max_processing=%.0fs)",
             self.worker_id,
             self.poll_interval,
             self.lease_seconds,
+            self.max_processing_s,
         )
 
         events_processed = 0
