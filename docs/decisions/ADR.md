@@ -857,3 +857,21 @@ also checks the structural rules directly (read-only steps, Four-Eyes containmen
 entities); a free-text checklist per playbook YAML (rejected: no entity pre-filling, not testable per scenario).
 **Consequences:** code-only; no schema, env or contract change. The quality suite is a regression guard: a procedure
 change that drops below 9.0 overall or 8.0 for one answer fails CI.
+
+## ADR-72 — Block first, investigate after, from HIGH severity up (2026-12-07, owner, live S4 run)
+**Context:** live S4 run (2026-12-07 21:06–21:30 +07): of ~100 alerts from the attacker only rule 100120 proposed BLOCK;
+the Hydra rule 31151 (HIGH) and the WAF companions proposed INVESTIGATE/MONITOR, so the owner approved INVESTIGATE
+proposals three times expecting a block, and the console said "EDR thực thi thật: duyệt sẽ gửi lệnh…" on those too.
+Owner: "tất cả mức độ high trở lên đều được chặn hết kể cả khuyến nghị của ai là giám sát hay điều tra đều có thể chặn
+trước rồi điều tra sau".
+**Decision:** `SOAR_BLOCK_MIN_SEVERITY=HIGH|CRITICAL` (unset = off, previous behaviour). From that severity up, an alert
+whose source IP is blockable (`protected_reason` is None: valid, not `SOAR_EDR_NEVER_BLOCK`, not `SOAR_INTERNAL_CIDRS`)
+gets a BLOCK proposal of that IP even when the contract/AI said MONITOR or INVESTIGATE; the reason starts with "Chặn
+trước, điều tra sau". The EDR gateway accepts such a case although its rule is outside `SOAR_EDR_RULE_IDS`. Unchanged:
+the agent scope (`SOAR_EDR_AGENTS`), Four-Eyes (a human requester — L1 escalation — and a different approver), the
+900 s AR timeout, `executed: false` until the gateway runs it. The console now states on a non-BLOCK proposal that
+approving sends no block.
+**Alternatives:** let an approved INVESTIGATE execute a block (rejected: the approver would not know they block);
+widen `SOAR_EDR_RULE_IDS` by hand per rule (rejected: does not change the proposal, misses new rules).
+**Consequences:** more BLOCK proposals during an attack (one per HIGH alert of the source); the investigation plan of
+AGENT-03 still follows the block. Tests: `tests/test_block_first01_policy.py` (8).

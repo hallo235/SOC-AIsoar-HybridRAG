@@ -574,7 +574,16 @@ class SOAROrchestrator:
             if playbook_res is not None:
                 playbook_res.mitre_techniques = list(lab_det.mitre)  # techniques of the contract, not the heuristic
 
-        if rule_dec.verdict != "MONITOR" and not (rule_dec.verdict == "INVESTIGATE" and rule_dec.risk_score < 50) and (rule_dec.requires_approval or effective_action in ("BLOCK", "KILL", "INVESTIGATE")):
+        # BLOCK-FIRST-01 (owner 2026-12-07): from SOAR_BLOCK_MIN_SEVERITY up, contain first and investigate after —
+        # the proposal becomes BLOCK of the source IP even when the contract/AI said MONITOR or INVESTIGATE. Still
+        # advisory: it waits for a human requester and a different approver (Four-Eyes); protected IPs never qualify.
+        from .edr.live_bridge import block_first_applies, block_first_min_severity
+        block_first = effective_action not in ("BLOCK", "KILL", "ISOLATE") and block_first_applies(rule_dec.severity, alert_obj.ip)
+        if block_first:
+            effective_action, effective_target = "BLOCK", alert_obj.ip
+            effective_reason = (f"Chặn trước, điều tra sau (mức {rule_dec.severity} ≥ {block_first_min_severity()}): "
+                                f"{effective_reason}")[:1000]
+        if block_first or (rule_dec.verdict != "MONITOR" and not (rule_dec.verdict == "INVESTIGATE" and rule_dec.risk_score < 50) and (rule_dec.requires_approval or effective_action in ("BLOCK", "KILL", "INVESTIGATE"))):
             approval_rec = self.approval_store.create_request(
                 event_id=event_id,
                 trace_id=trace_id,

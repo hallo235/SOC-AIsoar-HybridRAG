@@ -1123,7 +1123,8 @@
       return `<div class="action-bar" data-no-i18n>${decide}${take}${note}</div>${expiredNote}${investigateBarHtml(rec)}
         <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(aprStatus || '—')}</b> · ${proposal}${apr.requested_by ? ` · ${vi ? 'yêu cầu bởi' : 'requested by'} <b>${esc(apr.requested_by)}</b>` : ''}.
         ${self ? (vi ? 'Bạn là người yêu cầu: người khác phải quyết định (Four-Eyes).' : 'You requested it: another person must decide (Four-Eyes).') : ''}
-        ${pending && !rec.edr_preflight ? (live ? `<b>${vi ? 'EDR thực thi thật:' : 'EDR live:'}</b> ${vi ? 'duyệt sẽ gửi lệnh Wazuh active response tới agent (qua cổng kiểm soát).' : 'approving sends the Wazuh active response to the agent (governed gateway).'}`
+        ${pending && String(apr.action || '').toUpperCase() !== 'BLOCK' ? `<b data-not-block>${vi ? 'Đề xuất điều tra, không phải CHẶN:' : 'Investigation proposal, not a BLOCK:'}</b> ${vi ? 'duyệt chỉ ghi quyết định, KHÔNG gửi lệnh chặn.' : 'approving records the decision only and sends NO block.'}`
+          : pending && !rec.edr_preflight ? (live ? `<b>${vi ? 'EDR thực thi thật:' : 'EDR live:'}</b> ${vi ? 'duyệt sẽ gửi lệnh Wazuh active response tới agent (qua cổng kiểm soát).' : 'approving sends the Wazuh active response to the agent (governed gateway).'}`
           : `${vi ? 'EDR đang TẮT: duyệt chỉ ghi quyết định (executed: false).' : 'EDR is OFF: approving records the decision only (executed: false).'}`) : ''}</div>
         ${pending ? edrPreflightHtml(rec.edr_preflight) : ''}
         <div class="edr-tools" data-no-i18n><button class="btn btn-sm" data-edr-status-btn onclick="toggleEdrStatus(this)">${vi ? 'Trạng thái EDR' : 'EDR status'}</button></div>

@@ -78,6 +78,27 @@ def protected_reason(ip: str) -> Optional[str]:
     return None
 
 
+_SEV_RANK = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+
+
+def block_first_min_severity() -> Optional[str]:
+    """BLOCK-FIRST-01 (owner 2026-12-07): "chặn trước, điều tra sau" from this severity up (HIGH or CRITICAL);
+    unset/empty/invalid = off (the detection contract and the rule engine decide the action, as before)."""
+    v = os.getenv("SOAR_BLOCK_MIN_SEVERITY", "").strip().upper()
+    return v if v in ("HIGH", "CRITICAL") else None
+
+
+def block_first_applies(severity: Any, ip: Any) -> bool:
+    """True when the alert's severity reaches SOAR_BLOCK_MIN_SEVERITY and its source IP may be blocked at all
+    (valid, not infrastructure, not internal). The proposal still needs a human requester and a different approver."""
+    floor = block_first_min_severity()
+    if not floor or not ip:
+        return False
+    if _SEV_RANK.get(str(severity or "").upper(), -1) < _SEV_RANK[floor]:
+        return False
+    return protected_reason(str(ip)) is None
+
+
 def ttl_seconds() -> int:
     try:
         return max(60, int(os.getenv("SOAR_EDR_BLOCK_TTL_S", "900")))
@@ -214,7 +235,8 @@ def eligibility(record: Any, rec: Dict[str, Any]) -> tuple:
     ctx = {"agent_id": agent_id, "agent_name": agent.get("name"), "rule_id": rule_id, "ip": ip}
     if not agent_id.isdigit() or agent_id not in _csv("SOAR_EDR_AGENTS"):
         return False, f"agent '{agent_id or '?'}' is not in SOAR_EDR_AGENTS", ctx
-    if rule_id not in _csv("SOAR_EDR_RULE_IDS"):
+    # BLOCK-FIRST-01: a rule outside the scenario list is executable when the case reaches SOAR_BLOCK_MIN_SEVERITY
+    if rule_id not in _csv("SOAR_EDR_RULE_IDS") and not block_first_applies(rec.get("severity"), ip):
         return False, f"rule '{rule_id or '?'}' is not an executable scenario (SOAR_EDR_RULE_IDS)", ctx
     why = protected_reason(ip)
     if why:
