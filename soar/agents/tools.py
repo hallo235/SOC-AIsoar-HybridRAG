@@ -674,7 +674,9 @@ def _queue(ports: Ports) -> Any:
 def t_system_health(ports: Ports) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     try:
+        from soar.durable_queue import assess_queue_health
         out["queue"] = _queue(ports).get_metrics()
+        out["queue_health"] = assess_queue_health(out["queue"])  # QH-01: backlog / head_blocked / stalled
     except Exception as exc:
         out["queue"] = {"status": "UNAVAILABLE", "error": type(exc).__name__}
     try:
@@ -777,6 +779,7 @@ def t_playbooks_registry(ports: Ports) -> Dict[str, Any]:
 
 
 def t_pipeline_status(ports: Ports) -> Dict[str, Any]:
+    from soar.durable_queue import assess_queue_health
     q = _queue(ports)
     metrics = q.get_metrics()
     dlq: List[Dict[str, Any]] = []
@@ -790,7 +793,8 @@ def t_pipeline_status(ports: Ports) -> Dict[str, Any]:
     except Exception as exc:  # a failed listing is not a DLQ item (QA-SOAR-2)
         status, err = "UNAVAILABLE", type(exc).__name__
     reasons = Counter(str(d["reason"])[:80] for d in dlq if d.get("reason"))
-    return {"queue": metrics, "dead_letters": dlq, "dead_letter_reasons": dict(reasons),
+    return {"queue": metrics, "queue_health": assess_queue_health(metrics), "dead_letters": dlq,
+            "dead_letter_reasons": dict(reasons),
             "dead_letters_status": status, "dead_letters_error": err}
 
 

@@ -447,6 +447,9 @@ def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
     if rel and rel.get("same_src_ip_count"):
         f.add(FACT, f"{rel['same_src_ip_count']} alert khác cùng IP nguồn {rel.get('src_ip')}.", rref)
         plus += 1
+    trace_summary = _trace_scope(results, alert, entities, f) if task == "investigate" else None
+    if trace_summary:
+        plus += 1
     not_observed = [f"{label}: không có bằng chứng trong dữ liệu (không detection nào báo tactic này)."
                     for key, label in UNVERIFIED_TACTICS.items() if key not in observed_tactics]
     gaps += _knowledge(results, f)
@@ -484,6 +487,8 @@ def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
                               "knowledge_context": f.context,
                               "timeline": timeline[:25], "risk": risk, "not_observed": not_observed,
                               "entities": entities}
+    if trace_summary:
+        result["trace"] = trace_summary
     approval = (appr or {}).get("approval") or alert.get("approval") or {}
     if task == "hunt":
         hunt, href = _ok(results, "hunt.hypotheses")
@@ -515,6 +520,34 @@ def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
 
 
 _ENTITY_LABEL = {"src_ip": "IP", "host": "host", "user": "tài khoản"}
+
+
+def _trace_scope(results: Dict[str, Dict[str, Any]], alert: Dict[str, Any], entities: Dict[str, List[str]],
+                 f: Findings) -> Optional[Dict[str, Any]]:
+    """TRACE-02: the investigate task also reads the multi-hop trace, but only reports what the one-hop incident does
+    not already say: hosts reached beyond the incident and the earliest linked alert. Nothing when the trace adds
+    nothing, so a simple alert keeps its short answer."""
+    tr, tref = _ok(results, "investigation.trace")
+    if not tr or not tr.get("found") or (tr.get("alerts_traced") or 0) <= 1:
+        return None
+    known = {h.lower() for h in (entities.get("host") or [])} | ({str(alert["host"]).lower()} if alert.get("host") else set())
+    beyond = [h for h in tr.get("hosts") or [] if str(h.get("host", "")).lower() not in known]
+    added = False
+    if beyond:
+        f.add(FACT, "Truy vết nhiều bước thấy thêm host ngoài sự cố: " + "; ".join(
+            f"{h['host']} ({h['alerts']} alert, từ bước {h['first_hop']})" for h in beyond[:4])
+            + ". Hỏi \"truy vết sâu\" để xem đường liên kết.", tref)
+        added = True
+    earliest = tr.get("earliest") or {}
+    if earliest.get("alert_id") and earliest["alert_id"] != alert.get("alert_id"):
+        f.add(FACT, f"Alert sớm nhất trong chuỗi liên kết: {earliest['alert_id']} lúc {earliest.get('timestamp') or '?'}"
+                    f" (trước alert đang xem); chuỗi kéo dài {_duration(tr.get('span_seconds'))}.", tref)
+        added = True
+    if not added:
+        return None
+    return {k: tr.get(k) for k in ("hops", "window_hours", "alerts_traced", "max_hop_reached", "weak_links", "earliest",
+                                   "span_seconds", "chain_in_attack_order")} | {
+        "pivots": (tr.get("pivots") or [])[:10], "kill_chain": tr.get("kill_chain") or [], "hosts": (tr.get("hosts") or [])[:10]}
 
 
 def _duration(seconds: int) -> str:
@@ -659,6 +692,38 @@ def _response_plan(alert: Dict[str, Any], approval: Dict[str, Any], execution: O
     }
 
 
+_QUEUE_HEALTH_TEXT = {
+    "head_blocked": "Hàng đợi bị CHẶN ĐẦU: có item đang xử lý nhưng {window}s qua không item nào hoàn tất; {pending} alert "
+                    "đang chờ, lâu nhất {age:.0f}s",
+    "stalled_suspected": "Hàng đợi ĐÌNH TRỆ: {pending} alert chờ (lâu nhất {age:.0f}s) và không có item nào đang xử lý — "
+                         "worker có thể không chạy",
+    "backlog": "Hàng đợi TỒN ĐỌNG: {pending} alert chờ, lâu nhất {age:.0f}s",
+    "ok": "Hàng đợi bình thường: {pending} alert chờ, {done} item hoàn tất trong {window}s qua",
+}
+_QUEUE_HEALTH_ACTION = {
+    "head_blocked": "Xem log soar-worker quanh thời điểm item bắt đầu xử lý để tìm lời gọi bị treo; item quá hạn xử lý "
+                    "sẽ tự bị bỏ và thử lại (SOAR_WORKER_MAX_PROCESSING_SECONDS)",
+    "stalled_suspected": "Kiểm tra dịch vụ soar-worker (systemctl status soar-worker) và log của nó",
+    "backlog": "Theo dõi tốc độ xử lý; nếu tồn đọng kéo dài, cân nhắc tăng SOAR_WORKER_PROCESSES",
+}
+
+
+def _queue_health_finding(qh: Optional[Dict[str, Any]], ref: str, f: Findings, recs: List[Dict[str, Any]]) -> int:
+    """QH-01: the shared queue-health verdict as a FACT (counts read from the queue) plus the operator action.
+    Returns 1 when health could not be assessed (a data gap)."""
+    if not isinstance(qh, dict) or not qh.get("status"):
+        f.add(GAP, "Không đánh giá được sức khoẻ hàng đợi.", ref)
+        return 1
+    st = qh["status"]
+    done = qh.get("processed_last_window")
+    f.add(FACT, _QUEUE_HEALTH_TEXT.get(st, "Hàng đợi: {pending} alert chờ").format(
+        pending=qh.get("pending", 0), age=float(qh.get("oldest_pending_age_seconds") or 0),
+        window=qh.get("window_seconds", 300), done="?" if done is None else done) + ".", ref)
+    if st in _QUEUE_HEALTH_ACTION:
+        recs.append({"action": _QUEUE_HEALTH_ACTION[st], "requires_approval": False})
+    return 0
+
+
 # ── Admin ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def analyze_admin(task: str, results: Dict[str, Dict[str, Any]], message: str) -> Dict[str, Any]:
@@ -675,6 +740,9 @@ def analyze_admin(task: str, results: Dict[str, Dict[str, Any]], message: str) -
         dlq = int(q.get("dead_letter_count") or (counts or {}).get("DEAD_LETTER") or 0)
         metrics["queue"] = q
         f.add(FACT, f"Hàng đợi ingest: DLQ {dlq}, đang chờ {int((counts or {}).get('QUEUED') or 0)}, lỗi chờ retry {int((counts or {}).get('RETRY_PENDING') or 0)}.", href)
+        if "queue_health" in health:
+            metrics["queue_health"] = health["queue_health"]
+            gaps += _queue_health_finding(health["queue_health"], href, f, recs)
         if dlq:
             recs.append({"action": f"Xem {dlq} sự kiện DLQ và phát lại sau khi sửa nguyên nhân (quyền ingest.dlq.replay)",
                          "requires_approval": False})
@@ -754,6 +822,9 @@ def analyze_dev(task: str, results: Dict[str, Dict[str, Any]], message: str) -> 
     pipe, qref = _ok(results, "pipeline.status")
     if pipe:
         metrics["pipeline"] = pipe.get("queue")
+        if "queue_health" in pipe:
+            metrics["queue_health"] = pipe["queue_health"]
+            gaps += _queue_health_finding(pipe["queue_health"], qref, f, recs)
         n = len(pipe.get("dead_letters") or [])
         if pipe.get("dead_letters_status") == "UNAVAILABLE":
             f.add(GAP, f"Không đọc được danh sách DLQ ({pipe.get('dead_letters_error')}).", qref)

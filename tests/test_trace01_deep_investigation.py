@@ -161,3 +161,31 @@ def test_l2_agent_trace_answer_is_grounded_and_advisory():
     assert "lateral" not in facts.lower()
     assert all(r["executed"] is False for r in a["recommendations"])
     assert any(t["tool"] == "investigation.trace" and t["status"] == "SUCCESS" for t in out["tool_calls"])
+
+
+def test_investigate_reports_scope_the_one_hop_incident_misses():
+    """TRACE-02: 'điều tra' also reads the trace. The second host acts 3 h later (a slow attacker): beyond the 30-min
+    incident correlation window, reached by the trace through the user, and reported as scope."""
+    base, src, web, app, user = "2026-11-24T03:00:00Z", "198.51.100.77", _u("tr-web"), _u("tr-app"), _u("tr-user")
+    seed = _ingest(src=src, host=web, ts=_ts(base, 0), mitre=RECON, rule_id="100206", desc="WAF scanner")
+    _ingest(src=src, host=web, ts=_ts(base, 5), mitre=INITIAL, rule_id="100201", desc="WAF SQL injection", user=user)
+    _ingest(src=None, host=app, ts=_ts(base, 180), mitre=EXEC, rule_id="92052", desc="suspicious shell", user=user)
+    c = {"app": app, "ids": (seed,)}
+    ident = Identity(user_id="u-trace2", username="trace2-l2", roles=["SENIOR_SOC_ANALYST"],
+                     permissions=_perms("SENIOR_SOC_ANALYST"))
+    out = AgentRuntime(_ports()).handle(ident, "Điều tra sự cố của alert này", context={"alert_id": c["ids"][0]})
+    assert out["task"]["id"] == "investigate"
+    a = out["analysis"]
+    assert any(t["tool"] == "investigation.trace" for t in out["tool_calls"])
+    facts = [f["text"] for f in a["findings"] if f["kind"] == "FACT"]
+    assert any(c["app"] in t and "ngoài sự cố" in t for t in facts)
+    assert a["trace"]["alerts_traced"] >= 3
+
+
+def test_investigate_of_isolated_alert_adds_no_trace_noise():
+    aid = _ingest(src="198.51.100.76", host=_u("tr-solo"), ts="2026-11-24T09:00:00Z", user=_u("tr-solo-user"))
+    ident = Identity(user_id="u-trace3", username="trace3-l2", roles=["SENIOR_SOC_ANALYST"],
+                     permissions=_perms("SENIOR_SOC_ANALYST"))
+    out = AgentRuntime(_ports()).handle(ident, "Điều tra sự cố của alert này", context={"alert_id": aid})
+    assert "trace" not in out["analysis"]
+    assert not any("Truy vết nhiều bước" in f["text"] for f in out["analysis"]["findings"])
