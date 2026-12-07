@@ -236,30 +236,18 @@ async def system_readiness(request: Request) -> JSONResponse:
                         status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
-QUEUE_BACKLOG_SECONDS = 120     # oldest pending item older than this: backlog
-QUEUE_STALLED_SECONDS = 600     # ... and nothing in flight: the worker is probably not consuming
-
-
 def _queue_health() -> Dict[str, Any]:
-    """Ingest queue state for /health (not readiness: a backlog must not make a deploy roll back)."""
+    """Ingest queue state for /health (not readiness: a backlog must not make a deploy roll back). The classification
+    is shared with the CLI and the agents (`soar.durable_queue.assess_queue_health`, QH-01)."""
     try:
-        from soar.durable_queue import durable_queue
+        from soar.durable_queue import assess_queue_health, durable_queue
         m = durable_queue.get_metrics()
     except Exception as exc:  # noqa: BLE001
         logger.warning("health: queue metrics failed: %s", type(exc).__name__)
         return {"status": "unknown"}
-    pending = int(m.get("queued_count") or 0)
-    age = float(m.get("oldest_pending_age_seconds") or 0.0)
-    in_flight = int(m.get("in_flight_count") or 0)
-    if pending and age >= QUEUE_STALLED_SECONDS and not in_flight:
-        status = "stalled_suspected"
-    elif pending and age >= QUEUE_BACKLOG_SECONDS:
-        status = "backlog"
-    else:
-        status = "ok"
-    return {"status": status, "pending": pending, "in_flight": in_flight,
-            "oldest_pending_age_seconds": round(age, 1), "dead_letter": int(m.get("dead_letter_count") or 0),
-            "backend": m.get("backend")}
+    out = assess_queue_health(m)
+    out.update({"dead_letter": int(m.get("dead_letter_count") or 0), "backend": m.get("backend")})
+    return out
 
 
 async def system_health(request: Request) -> JSONResponse:

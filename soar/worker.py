@@ -381,6 +381,79 @@ class SoarEventWorker:
         }
 
 
+MAX_WORKER_PROCESSES = 8
+
+
+def worker_processes() -> int:
+    """QW-02 (ADR-69): number of worker processes the CLI runs (SOAR_WORKER_PROCESSES, 1..8, default 1).
+    Processes, not threads: the orchestrator keeps per-process state, and N independent workers are the model the
+    queue was built for (SELECT ... FOR UPDATE SKIP LOCKED + fencing tokens)."""
+    try:
+        n = int(os.getenv("SOAR_WORKER_PROCESSES", "1") or 1)
+    except ValueError:
+        n = 1
+    return max(1, min(MAX_WORKER_PROCESSES, n))
+
+
+class WorkerSupervisor:
+    """Runs `count` child workers (`python -m soar.worker ... --worker-id <base>-<i>`), restarts a child that exits
+    while the supervisor runs (5 s pause, so a crash loop does not spin), and stops them all on SIGTERM/SIGINT."""
+
+    RESTART_DELAY_S = 5.0
+
+    def __init__(self, argv: List[str], count: int, base_id: str, popen: Any = None) -> None:
+        import subprocess
+        self.argv, self.count, self.base_id = list(argv), count, base_id
+        self._popen = popen or subprocess.Popen
+        self.children: Dict[int, Any] = {}
+        self.restarts = 0
+        self._stop = threading.Event()
+
+    def _child_cmd(self, i: int) -> List[str]:
+        args = [a for a in self.argv]
+        if "--worker-id" in args:  # replaced by the per-child id
+            k = args.index("--worker-id")
+            del args[k:k + 2]
+        return [sys.executable, "-m", "soar.worker", *args, "--worker-id", f"{self.base_id}-{i}"]
+
+    def _spawn(self, i: int) -> None:
+        env = dict(os.environ, SOAR_WORKER_PROCESSES="1")  # a child never supervises
+        self.children[i] = self._popen(self._child_cmd(i), env=env)
+        logger.info("Supervisor: started worker %s-%d (pid %s)", self.base_id, i, getattr(self.children[i], "pid", "?"))
+
+    def start(self) -> None:
+        for i in range(1, self.count + 1):
+            self._spawn(i)
+
+    def check_once(self) -> int:
+        """Restart children that exited; returns how many were restarted."""
+        restarted = 0
+        for i, proc in list(self.children.items()):
+            code = proc.poll()
+            if code is not None and not self._stop.is_set():
+                logger.error("Supervisor: worker %s-%d exited with %s; restarting", self.base_id, i, code)
+                self._spawn(i)
+                self.restarts += 1
+                restarted += 1
+        return restarted
+
+    def run(self) -> None:
+        self.start()
+        while not self._stop.wait(self.RESTART_DELAY_S):
+            self.check_once()
+
+    def stop(self) -> None:
+        self._stop.set()
+        for proc in self.children.values():
+            if proc.poll() is None:
+                proc.terminate()
+        for proc in self.children.values():
+            try:
+                proc.wait(timeout=30)
+            except Exception:
+                proc.kill()
+
+
 def run_worker_cli():
     """Hàm khởi chạy qua giao diện dòng lệnh: python -m soar.worker"""
     parser = argparse.ArgumentParser(description="SOAR Dedicated Background Event Worker")
@@ -399,6 +472,24 @@ def run_worker_cli():
         format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
+
+    processes = worker_processes()
+    if processes > 1 and not args.once and args.max_events is None:
+        base = args.worker_id or f"worker-{uuid.uuid4().hex[:6]}"
+        sup = WorkerSupervisor(sys.argv[1:], processes, base)
+
+        def _sup_sig(signum, frame):
+            logger.info("Signal %d received, stopping %d worker processes...", signum, processes)
+            sup.stop()
+
+        signal.signal(signal.SIGINT, _sup_sig)
+        signal.signal(signal.SIGTERM, _sup_sig)
+        logger.info("Supervisor %s: running %d worker processes (SOAR_WORKER_PROCESSES)", base, processes)
+        try:
+            sup.run()
+        finally:
+            sup.stop()
+        return
 
     worker = SoarEventWorker(
         worker_id=args.worker_id,

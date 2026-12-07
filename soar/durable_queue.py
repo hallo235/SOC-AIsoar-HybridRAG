@@ -58,6 +58,38 @@ OWNERSHIP_PROOF_REQUIRED = "OWNERSHIP_PROOF_REQUIRED"
 STALE_WORKER = "STALE_WORKER"
 NOT_FOUND = "NOT_FOUND"
 QUEUE_DB_ERROR = "QUEUE_DB_ERROR"
+
+# QH-01 (2026-12-07, ADR-69): one queue-health definition for /api/v1/system/health, the CLI and the agents.
+QUEUE_BACKLOG_SECONDS = 120        # oldest pending item older than this: backlog
+QUEUE_STALLED_SECONDS = 600        # ... and nothing in flight: the worker is probably not consuming
+QUEUE_HEAD_BLOCKED_SECONDS = 300   # ... items in flight but nothing finished in the last window: one item holds the head
+THROUGHPUT_WINDOW_SECONDS = 300
+_DONE_STATUSES = ("PROCESSED", "DUPLICATE")
+
+
+def assess_queue_health(m: Dict[str, Any]) -> Dict[str, Any]:
+    """Classify queue metrics. `head_blocked` (VM 2026-12-07, F-091) needs the throughput figure; metrics without it
+    (older callers, tests) are classified exactly as before."""
+    pending = int(m.get("queued_count") or 0)
+    age = float(m.get("oldest_pending_age_seconds") or 0.0)
+    in_flight = int(m.get("in_flight_count") or 0)
+    done = m.get("processed_last_window")
+    reasons: List[str] = []
+    if pending and age >= QUEUE_STALLED_SECONDS and not in_flight:
+        status = "stalled_suspected"
+        reasons.append(f"{pending} pending, oldest {age:.0f}s, nothing in flight: the worker is not consuming")
+    elif pending and in_flight and done is not None and int(done) == 0 and age >= QUEUE_HEAD_BLOCKED_SECONDS:
+        status = "head_blocked"
+        reasons.append(f"{pending} pending behind {in_flight} in-flight item(s); nothing finished in "
+                       f"{THROUGHPUT_WINDOW_SECONDS}s, oldest pending {age:.0f}s")
+    elif pending and age >= QUEUE_BACKLOG_SECONDS:
+        status = "backlog"
+        reasons.append(f"{pending} pending, oldest {age:.0f}s")
+    else:
+        status = "ok"
+    return {"status": status, "reasons": reasons, "pending": pending, "in_flight": in_flight,
+            "oldest_pending_age_seconds": round(age, 1), "processed_last_window": done,
+            "window_seconds": THROUGHPUT_WINDOW_SECONDS}
 LEASE_HELD = "LEASE_HELD_BY_OTHER_WORKER"
 
 
@@ -909,6 +941,10 @@ class DurableEventQueue:
                             if oldest_pending.tzinfo is None:
                                 oldest_pending = oldest_pending.replace(tzinfo=timezone.utc)
                             oldest_age_s = (now - oldest_pending).total_seconds()
+                    done_recent = int(session.scalar(
+                        select(func.count(SoarIngestQueue.ingress_id)).where(
+                            SoarIngestQueue.status.in_(_DONE_STATUSES),
+                            SoarIngestQueue.updated_at >= now - timedelta(seconds=THROUGHPUT_WINDOW_SECONDS))) or 0)
 
                     return {
                         "backend": "postgresql" if engine.dialect.name == "postgresql" else engine.dialect.name,
@@ -919,6 +955,7 @@ class DurableEventQueue:
                         "in_flight_count": counts.get("PROCESSING", 0),
                         "queued_count": counts.get("QUEUED", 0) + counts.get("RETRY_PENDING", 0) + counts.get("FAILED", 0),
                         "oldest_pending_age_seconds": round(max(0.0, oldest_age_s), 2),
+                        "processed_last_window": done_recent,
                     }
             except Exception as exc:
                 logger.warning("DurableQueue: DB error fetching metrics (%s); using in-memory", exc)
@@ -939,6 +976,15 @@ class DurableEventQueue:
                     for i in pending_items
                 )
                 oldest_age_s = (now - min_enqueued).total_seconds()
+            cutoff = datetime.now(timezone.utc) - timedelta(seconds=THROUGHPUT_WINDOW_SECONDS)
+            done_recent = 0
+            for i in self._items.values():
+                if i.status in _DONE_STATUSES:
+                    try:
+                        if datetime.fromisoformat(str(i.updated_at).replace("Z", "+00:00")) >= cutoff:
+                            done_recent += 1
+                    except ValueError:
+                        pass
 
             return {
                 "backend": "in_memory",
@@ -949,6 +995,7 @@ class DurableEventQueue:
                 "in_flight_count": counts.get("PROCESSING", 0),
                 "queued_count": counts.get("QUEUED", 0) + counts.get("FAILED", 0),
                 "oldest_pending_age_seconds": round(max(0.0, oldest_age_s), 2),
+                "processed_last_window": done_recent,
             }
 
     def list_dead_letter_items(self, limit: int = 50) -> List[Dict[str, Any]]:
