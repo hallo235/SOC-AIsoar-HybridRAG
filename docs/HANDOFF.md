@@ -5,7 +5,9 @@ A handoff is navigation, not proof: re-check git state, the files and the tests 
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
 ## 0-------. Deep investigation trace + cleanup 2026-12-07 (lead) — ADR-67 — read first
-- Branch `release/2026-11-28-baseline`, HEAD `fa1833a`; ALL CHANGES UNCOMMITTED (owner did not ask for a commit).
+- Committed and pushed `fa1833a..5245e1e` (owner approved 2026-12-07). Code-only patch
+  `D:/soar-release/soar-patch-5245e1ec47d8.tar.gz` (+ `.sha256`; same alembic head `f6b2c8d4e0a1` and requirements).
+  VM install by the owner: NOT DONE yet.
 - Code: `soar/agents/tools.py` (`t_investigation_trace`, tool `investigation.trace`), `soar/agents/analytics.py` (`_trace_result`),
   `soar/agents/profiles.py` (L2 task `trace`), `soar/agents/runtime.py` (args + `trace` passed to the phrasing prompt),
   `soc_dashboard/web/soc1-agent.js` (`traceHtml`, follow-up 'Truy vết sâu'). Tests: new `tests/test_trace01_deep_investigation.py`;
@@ -19,7 +21,8 @@ Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisi
   (`SOAR_WORKER_MAX_PROCESSING_SECONDS`, default 300). Tests `tests/test_wq01_worker_processing_deadline.py` 9 passed.
   The hung call is NOT identified: ask the owner for `journalctl -u soar-worker --since "2026-12-07 15:50" --until "16:10"`.
 - UI-BURST-01 (F-092): `soc1.js` attack-wave open state kept per member alert; Node test `tests/test_ui_burst01_open_state.py`.
-- Next: owner reviews the diff → commit (run `gitleaks git --staged --redact` first) → code-only patch (same alembic head).
+- Next: owner installs `soar-patch-5245e1ec47d8` with `apply_patch.sh`; then readiness, webhook 202, worker log line
+  `max_processing=300s`, and re-run the AR S4 test (3 alerts → PROCESSED).
 
 ## 0------. SKG-02 install + PERM-01 2026-12-04 (lead) — read first
 - Owner installed patch `88dfd22` on the VM (services restarted 18:55:54 +07, BM25 `chunks 894 attack 706`, no `+ssc`
