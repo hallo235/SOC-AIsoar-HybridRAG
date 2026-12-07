@@ -12,6 +12,7 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
+from pydantic import SecretStr
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 
@@ -176,7 +177,7 @@ def query_vector_documents(user_question: str, k: int = 2) -> Tuple[List[Dict[st
     last_error = None
     for model in EMBEDDING_MODELS:
         try:
-            embeddings = GoogleGenerativeAIEmbeddings(model=model, google_api_key=GOOGLE_API_KEY)
+            embeddings = GoogleGenerativeAIEmbeddings(model=model, api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None)
             store = Chroma(persist_directory=DB_DIR, embedding_function=embeddings)
             hits = store.similarity_search_with_score(user_question, k=k)
             return [

@@ -8,6 +8,9 @@ langchain-community>=0.4.2,<0.5
 langchain-text-splitters>=1.1.2,<2
 langchain-google-genai>=4.3.3,<5
 chromadb>=1.5.9,<2
+# HEALTH-01: base_rag.py, app.py, ingest_log_chroma.py, scripts/ingest_knowledge.py và graph_rag.query_vector_documents
+# import langchain_chroma; thiếu dòng này thì cài sạch (Docker/.venv) không có gói và retrieval ngữ nghĩa luôn lỗi.
+langchain-chroma>=1.1.0,<2
 neo4j>=6.2.0,<7
 
 # Document loaders (knowledge ingestion)

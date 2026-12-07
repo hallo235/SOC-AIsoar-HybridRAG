@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from pydantic import SecretStr
 from langchain_core.documents import Document
 from langchain_chroma import Chroma
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
@@ -23,12 +24,12 @@ def get_embeddings():
     try:
         return GoogleGenerativeAIEmbeddings(
             model="models/gemini-embedding-2",
-            google_api_key=GOOGLE_API_KEY
+            api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None
         )
     except Exception:
         return GoogleGenerativeAIEmbeddings(
             model="models/gemini-embedding-001",
-            google_api_key=GOOGLE_API_KEY
+            api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None
         )
 
 

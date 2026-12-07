@@ -491,5 +491,7 @@ def test_scenario_19_queue_metrics_and_backpressure():
 # -----------------------------------------------------------------------------
 def test_scenario_20_worker_crash_and_dlq_preservation():
     payload = {"test": "dlq_preservation", "ts": time.time()}
-    msg_id = durable_queue.enqueue(payload, source="synthetic_test")
-    assert msg_id, "Item must be successfully enqueued"
+    # HEALTH-01: enqueue() trả (item, is_duplicate); `assert <tuple>` luôn đúng nên trước đây không kiểm gì.
+    item, is_duplicate = durable_queue.enqueue(payload, source="synthetic_test")
+    assert item.ingress_id, "Item must be successfully enqueued"
+    assert is_duplicate is False

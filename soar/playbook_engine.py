@@ -1297,7 +1297,7 @@ class PlaybookEngine:
         if isinstance(alert, dict):
             from .schemas import NormalizedAlert
             try:
-                norm_alert = NormalizedAlert.from_raw_alert(alert)
+                norm_alert = NormalizedAlert.from_raw_alert(alert, source=str(alert.get("source") or "unknown"))
             except Exception:
                 # Minimal fallback object if not strictly valid Wazuh schema
                 from types import SimpleNamespace
@@ -1355,7 +1355,7 @@ class PlaybookEngine:
         if isinstance(alert, dict):
             from .schemas import NormalizedAlert
             try:
-                norm_alert = NormalizedAlert.from_raw_alert(alert)
+                norm_alert = NormalizedAlert.from_raw_alert(alert, source=str(alert.get("source") or "unknown"))
             except Exception:
                 from types import SimpleNamespace
                 norm_alert = SimpleNamespace(

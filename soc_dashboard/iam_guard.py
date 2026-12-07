@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Optional, Set, Tuple
+from typing import Any, Optional, Set, Tuple
 
 from starlette.exceptions import HTTPException
 from starlette.requests import Request

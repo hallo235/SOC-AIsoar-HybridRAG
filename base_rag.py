@@ -4,10 +4,17 @@
 
 import os
 import json
+import logging
 from pathlib import Path
+from typing import Any, cast
+
 from dotenv import load_dotenv
+from pydantic import SecretStr
 
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
+from langchain_core.language_models import BaseChatModel
+from langchain_core.runnables import Runnable
 from langchain_google_genai import (
     GoogleGenerativeAIEmbeddings,
     ChatGoogleGenerativeAI
@@ -15,55 +22,68 @@ from langchain_google_genai import (
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 
+from soar.gemini_models import Workload, fallback_for, resolve as _resolve_model
+
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-DB_DIR = "./chroma_db"
+# HEALTH-01: cùng biến môi trường với graph_rag.py, để test/demo trỏ được sang thư mục cô lập (mặc định giữ nguyên).
+DB_DIR = os.getenv("CHROMA_DB_DIR", "./chroma_db")
 
 # ============================================================
 # LLM
 # ============================================================
 
-from soar.gemini_models import Workload, fallback_for, resolve as _resolve_model  # noqa: E402
+_llm: Runnable[Any, Any] | None = None
 
-_MODEL = _resolve_model(Workload.INVESTIGATION)
-primary_llm = ChatGoogleGenerativeAI(
-    model=_MODEL,
-    temperature=0.1
-)
 
-fallback_llm = ChatGoogleGenerativeAI(
-    model=fallback_for(_MODEL) or _MODEL,
-    temperature=0.1
-)
+def get_llm() -> Runnable[Any, Any]:
+    """Khởi tạo LLM khi cần (lazy).
 
-llm = primary_llm.with_fallbacks([fallback_llm])
+    HEALTH-01: ChatGoogleGenerativeAI ném ValidationError khi thiếu GOOGLE_API_KEY. Trước đây LLM được tạo ở cấp
+    module nên `import base_rag` (và app.py) hỏng ngay khi chưa có key; nay lỗi chỉ xảy ra trong query_base_rag và
+    được trả về như mọi lỗi Base RAG khác.
+    """
+    global _llm
+    if _llm is None:
+        model = _resolve_model(Workload.INVESTIGATION)
+        primary: BaseChatModel = ChatGoogleGenerativeAI(model=model, temperature=0.1)
+        fallback: BaseChatModel = ChatGoogleGenerativeAI(model=fallback_for(model) or model, temperature=0.1)
+        _llm = primary.with_fallbacks([fallback])
+    return _llm
 
 
 # ============================================================
 # Nguồn 1: ChromaDB
 # ============================================================
 
-def get_embeddings():
+def get_embeddings() -> GoogleGenerativeAIEmbeddings:
     """
     Khởi tạo embedding model.
     Sử dụng gemini-embedding-2 làm model chính,
-    fallback sang gemini-embedding-001 nếu xảy ra lỗi.
+    fallback sang gemini-embedding-001 nếu việc khởi tạo lỗi.
+
+    Lưu ý: hàm khởi tạo không gọi API, nên model không tồn tại chỉ lộ ra khi truy vấn
+    (lỗi đó được _query_chroma bắt). Model ở đây phải trùng model đã dùng khi ingest
+    (scripts/ingest_knowledge.py dùng gemini-embedding-2).
     """
+    # `api_key` là alias công khai của trường google_api_key (cùng giá trị khi chạy, đúng kiểu với Pylance).
     try:
         return GoogleGenerativeAIEmbeddings(
             model="models/gemini-embedding-2",
-            google_api_key=GOOGLE_API_KEY
+            api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None
         )
 
     except Exception:
         return GoogleGenerativeAIEmbeddings(
             model="models/gemini-embedding-001",
-            google_api_key=GOOGLE_API_KEY
+            api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None
         )
 
 
-def _query_chroma(question: str, k: int = 2) -> tuple[str, list]:
+def _query_chroma(question: str, k: int = 2) -> tuple[str, list[Document]]:
     """
     Tìm kiếm semantic trong ChromaDB.
 
@@ -80,12 +100,12 @@ def _query_chroma(question: str, k: int = 2) -> tuple[str, list]:
 
     Returns
     -------
-    tuple[str, list]
-        context_text: nội dung các document tìm được
+    tuple[str, list[Document]]
+        context_text: nội dung các document tìm được ("" khi không có DB hoặc truy vấn lỗi)
         docs: danh sách Document
     """
 
-    if not os.path.exists(DB_DIR):
+    if not os.path.isdir(DB_DIR):
         return "", []
 
     try:
@@ -115,7 +135,10 @@ def _query_chroma(question: str, k: int = 2) -> tuple[str, list]:
         return context, docs
 
     except Exception as e:
-        return f"[ChromaDB lỗi]: {e}", []
+        # HEALTH-01: không đưa chuỗi lỗi vào prompt như thể đó là "tài liệu lý thuyết" (grounding);
+        # ghi log và để prompt nói rõ "Không có tài liệu lý thuyết."
+        logger.warning("Base RAG: truy vấn ChromaDB thất bại: %s: %s", type(e).__name__, e)
+        return "", []
 
 
 # ============================================================
@@ -139,12 +162,12 @@ def _read_json_events(
     if not path.exists():
         return f"[Không tìm thấy file: {filepath}]"
 
-    events = []
+    events: list[str] = []
 
     try:
         with open(path, "r", encoding="utf-8") as f:
 
-            for i, raw in enumerate(f):
+            for raw in f:
 
                 if len(events) >= max_records:
                     break
@@ -155,10 +178,16 @@ def _read_json_events(
                     continue
 
                 try:
-                    rec = json.loads(raw)
+                    parsed: Any = json.loads(raw)
 
                 except json.JSONDecodeError:
                     continue
+
+                # HEALTH-01: một dòng JSON hợp lệ nhưng không phải object (vd. mảng, số) trước đây làm
+                # rec.get(...) ném AttributeError và hủy việc đọc CẢ file; nay chỉ bỏ qua dòng đó.
+                if not isinstance(parsed, dict):
+                    continue
+                rec = cast(dict[str, Any], parsed)
 
                 try:
                     eid = int(rec.get("EventID", 0))
@@ -176,9 +205,10 @@ def _read_json_events(
                     "?"
                 )
 
-                app = rec.get(
-                    "Application",
-                    "?"
+                # HEALTH-01: "Application": null (hoặc không phải chuỗi) trước đây ném AttributeError
+                # và hủy việc đọc cả file.
+                app = str(
+                    rec.get("Application") or "?"
                 ).split("\\")[-1]
 
                 pid = rec.get(
@@ -277,7 +307,7 @@ def _read_json_events(
 def query_base_rag(
     question: str,
     json_file_path: str | None = None,
-) -> tuple[str, list]:
+) -> tuple[str, list[Document]]:
 
     """
     Base RAG đọc dữ liệu từ hai nguồn:
@@ -367,15 +397,15 @@ Trả lời:
         template
     )
 
-    chain = (
-        prompt
-        | llm
-        | StrOutputParser()
-    )
-
     try:
 
-        answer = chain.invoke({
+        chain = (
+            prompt
+            | get_llm()
+            | StrOutputParser()
+        )
+
+        answer: str = chain.invoke({
             "json_context":
                 json_context
                 or "Không có file JSON được cung cấp.",

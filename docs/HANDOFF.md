@@ -1,8 +1,28 @@
 # HANDOFF — cross-session / cross-agent continuity
 
-**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-07 by the lead agent (TRACE-01, ADR-67)
+**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-07 by the lead agent (HEALTH-01, WS-TOKEN-01)
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
+
+## 0----------. Code-health audit HEALTH-01 + WS-TOKEN-01 2026-12-07 (lead) — read first
+- WS-TOKEN-01 (F-093) committed alone as `de7d875` → patch `D:/soar-release/soar-patch-de7d875d1106.tar.gz`
+  (sha256 `51a2955f…833569c`; requirements/migrations identical to installed `79a70f4`, so `apply_patch.sh` accepts it).
+- HEALTH-01 is the next commit. It changes `requirements.txt` (`langchain-chroma`), so **every patch built from it or later
+  is REFUSED by `apply_patch.sh`** until the VM gets a full release (`deploy.sh` → `pip install -r`). Its `soar/` changes do
+  not alter production behaviour (dict path of the playbook engine, typing imports), so the VM loses nothing meanwhile.
+- HEALTH-01: reports `docs/audit/FULL_CODE_HEALTH_AUDIT.md` + `docs/audit/CODE_REPAIR_REPORT.md`; fixes in
+  `requirements.txt` (`langchain-chroma`, F-094), `soar/playbook_engine.py` (F-095), `base_rag.py`, `api_key=` in
+  `app.py`/`graph_rag.py`/`ingest_log_chroma.py`/`scripts/ingest_knowledge.py`, typing imports, 2 test fixes;
+  `tests/test_health01_code_health.py` (11, mutation-checked). `.venv` got `langchain-chroma==1.2.0` (only change).
+- Tests: system Python and `.venv` both 2117 passed, 63 skipped, 0 failed; docs checks 4/4; gitleaks 20 files clean.
+- Demo rehearsal (isolated copy of `D:/soar-demo` on 127.0.0.1:8766, admin/soc1/soc2): API steps B1–B14 34/34 PASS;
+  browser multi-tab `D:/soar-tools/qa_ui/ui_multitab.py` 24/24 PASS (its EDR-mode check updated to the ADR-62 preflight
+  text). Approvals are matched by `event_id`; approvals expire after 30 min, so an old demo copy has no PENDING case
+  until a new alert is simulated.
+- Next: owner installs `soar-patch-de7d875d1106` (copy the `.tar.gz`, its `.sha256` and `apply_patch.sh`), then asks the
+  partner for one test alert to confirm the webhook path after the update. The VM needs `langchain-chroma` installed (check command in the repair
+  report); the broken obsolete `capture_mission_4n8_screenshots.py` was removed; the owner
+  should sign out the console session whose token appeared in the journal.
 
 ## 0---------. VM install + EDR reconnect 2026-12-07 (lead) — read first
 - Owner installed `soar-patch-79a70f461569` (17:14 +07): services active, READY, queue ok, worker `max_processing=300s`.

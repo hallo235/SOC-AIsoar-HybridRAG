@@ -5,6 +5,7 @@
 import os
 import shutil
 from dotenv import load_dotenv
+from pydantic import SecretStr
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_chroma import Chroma
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
@@ -403,7 +404,7 @@ def build_chroma_knowledge_base():
     try:
         embeddings = GoogleGenerativeAIEmbeddings(
             model="models/gemini-embedding-2",
-            google_api_key=GOOGLE_API_KEY
+            api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None
         )
         # Test nhanh
         test = embeddings.embed_query("test")
@@ -413,7 +414,7 @@ def build_chroma_knowledge_base():
         print("[*] Thử fallback với gemini-embedding-001...")
         embeddings = GoogleGenerativeAIEmbeddings(
             model="models/gemini-embedding-001",
-            google_api_key=GOOGLE_API_KEY
+            api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None
         )
 
     # Tạo Document objects từ knowledge base

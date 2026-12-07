@@ -89,7 +89,7 @@ Agents must never trigger active response, block IPs, kill processes or attack l
 | Location | What | Impact | Status |
 |---|---|---|---|
 | `soc_dashboard/web/login.html` (tracked; in public git history) | 10 demo account passwords for 10 roles incl. break-glass and super admin | anyone can log into any environment still using them | removed from the working tree (SEC-01); **history unchanged ⇒ rotate/remove the accounts (A-04)** |
-| `scripts/seed_demo_users.py`, `scripts/capture_mission_4n8_screenshots.py`, `scripts/capture_mission_4n8_1_screenshots.py`, `scripts/capture_mission_4n10_screenshots.py`, `scripts/benchmark_mission4n8_performance.py` (untracked) | same values as literals | would be published by a careless `git add` | replaced by `scripts/_demo_credentials.py` (`SOAR_DEMO_PASSWORD_<USER>` / `SOAR_DEMO_PASSWORD`) |
+| `scripts/seed_demo_users.py`, `capture_mission_4n8_screenshots.py` (removed 2026-12-07, HEALTH-01), `scripts/capture_mission_4n8_1_screenshots.py`, `scripts/capture_mission_4n10_screenshots.py`, `scripts/benchmark_mission4n8_performance.py` (untracked) | same values as literals | would be published by a careless `git add` | replaced by `scripts/_demo_credentials.py` (`SOAR_DEMO_PASSWORD_<USER>` / `SOAR_DEMO_PASSWORD`) |
 | former `IMPLEMENTATION_REPORT.md`, `UNIFIED_FRONTEND_IAM_REPORT.md` (deleted 2026-11-29) | same values in tables | in public git history | redacted in the working tree; history unchanged |
 | `.env.example` | placeholders only | none | checked |
 | `/api/soar/config` | operational settings | no secret fields in `config_store` | checked |

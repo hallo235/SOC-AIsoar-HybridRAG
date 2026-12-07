@@ -4,6 +4,7 @@ import os
 import json
 from pathlib import Path
 from dotenv import load_dotenv
+from pydantic import SecretStr
 from neo4j import GraphDatabase
 from langchain_chroma import Chroma
 from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
@@ -87,9 +88,9 @@ def check_neo4j_connection():
 
 def get_embeddings():
     try:
-        return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-2", google_api_key=GOOGLE_API_KEY)
+        return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-2", api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None)
     except Exception:
-        return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001", google_api_key=GOOGLE_API_KEY)
+        return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001", api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None)
 
 
 def query_vector_db(question):
