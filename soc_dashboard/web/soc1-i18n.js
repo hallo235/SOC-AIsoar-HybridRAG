@@ -51,7 +51,7 @@
     'New alerts': 'Alert mới', 'Awaiting triage': 'Chờ phân loại', 'Triage now': 'Phân loại ngay', 'Critical / High risk': 'Nghiêm trọng / rủi ro cao',
     'In review': 'Đang xem xét', 'Pending L2 approval': 'Chờ L2 phê duyệt', 'Four-Eyes decision · executed: false': 'Quyết định Four-Eyes · executed: false',
     'Threat activity timeline': 'Diễn biến mối đe doạ', 'Severity distribution': 'Phân bố mức độ', 'all stored alerts': 'mọi alert đã lưu',
-    'loaded alerts · UTC': 'alert đã tải · UTC', 'loaded alerts': 'alert đã tải', 'Next actions': 'Việc cần làm', 'server counters': 'số liệu máy chủ',
+    'loaded alerts · local time': 'alert đã tải · giờ máy', 'loaded alerts': 'alert đã tải', 'Next actions': 'Việc cần làm', 'server counters': 'số liệu máy chủ',
     'Active attack bursts': 'Đợt tấn công đang diễn ra', 'last 15 min': '15 phút gần nhất', 'Top attacker sources': 'Nguồn tấn công nhiều nhất',
     'Critical': 'Nghiêm trọng', 'High': 'Cao', 'Medium': 'Trung bình', 'Low': 'Thấp', 'alerts': 'alert',
     'First-line triage · counters from the server, charts from the most recent loaded alerts.':

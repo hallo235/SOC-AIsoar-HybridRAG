@@ -23,13 +23,25 @@
   // Mission 4N.32: đối số cho handler inline on*="...". esc() KHÔNG đủ vì trình duyệt giải mã entity của thuộc tính
   // trước khi chạy JS ('&#39;' -> "'"), cho phép phá chuỗi. jsArg tạo literal JSON rồi mới HTML-escape.
   const jsArg = (s) => esc(JSON.stringify(s == null ? '' : String(s)));
-  const fmtTs = (ts) => {
+  // TIME-03 (F-075): one time zone per screen. Displayed times are in the analyst's local zone (UTC+7 for the SOC);
+  // UTC is only shown in tooltips (fmtUtc / tsSpan).
+  const fmtUtc = (ts) => {
     if (!ts) return '–';
     try {
       const d = new Date(ts);
       return isNaN(d.getTime()) ? ts : d.toISOString().replace('T', ' ').substring(0, 19) + 'Z';
     } catch(e) { return ts; }
   };
+  const fmtTs = (ts) => {
+    if (!ts) return '–';
+    try {
+      const d = new Date(ts);
+      if (isNaN(d.getTime())) return ts;
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    } catch(e) { return ts; }
+  };
+  const tsSpan = (ts) => ts ? `<span title="UTC ${esc(fmtUtc(ts))}">${esc(fmtTs(ts))}</span>` : '–';
 
   /* SIMULATOR DRAWER TOGGLE */
   window.toggleSimDrawer = function() {
@@ -763,17 +775,17 @@
     const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 6); const topMax = top.length ? top[0][1] : 1;
     if ($('l1-attackers')) $('l1-attackers').innerHTML = top.length ? top.map(([ip, n]) => li(`<span class="grow" style="display:flex;flex-direction:column;gap:4px"><span class="ip">${esc(ip)}</span><span class="risk-bar" style="width:100%"><span style="width:${(n / topMax * 100).toFixed(1)}%;background:var(--accent-cyan)"></span></span></span><span class="mono" style="color:var(--text-primary);font-weight:700">${esc(n)}</span><button data-go="alert-queue" data-q="${esc(ip)}">Filter</button>`)).join('')
       : li('<span class="grow">No attacker IPs in the loaded alerts.</span>');
-    /* Threat activity timeline: 24 hourly buckets (UTC) from loaded alerts */
+    /* Threat activity timeline: 24 hourly buckets from loaded alerts, local hours (TIME-03) */
     if ($('l1-timeline')) {
       const H0 = Math.floor(now / 3600000) * 3600000; const start = H0 - 23 * 3600000;
-      const buckets = Array.from({ length: 24 }, () => ({})); const labels = buckets.map((_, i) => `${String(new Date(start + i * 3600000).getUTCHours()).padStart(2, '0')}:00`);
+      const buckets = Array.from({ length: 24 }, () => ({})); const labels = buckets.map((_, i) => `${String(new Date(start + i * 3600000).getHours()).padStart(2, '0')}:00`);
       let inWin = 0, sim = 0;
       recs.forEach(r => { const t = tsOf(r); if (t < start) return; const i = Math.min(23, Math.floor((t - start) / 3600000)); const k = sevKey(r); buckets[i][k] = (buckets[i][k] || 0) + 1; inWin++; if (!isLive(r)) sim++; });
       const oldest = recs.length ? Math.min(...recs.map(tsOf).filter(Boolean)) : 0;
       const truncated = total > recs.length && oldest > start;
       $('l1-timeline').innerHTML = inWin
         ? stackedBars(buckets, labels, `Alerts per hour, last 24 hours: ${inWin} alerts`) + `<div class="legend">${SEV_ORDER.map(k => `<span><i style="background:${SEV_FILL[k]}"></i>${k[0] + k.slice(1).toLowerCase()}</span>`).join('')}</div>`
-          + `<div class="cp-note">${esc(inWin)} alerts in the last 24 h${sim ? ` · ${esc(sim)} are simulation, not live` : ''}${truncated ? ` · only alerts since ${esc(fmtTs(new Date(oldest).toISOString()).slice(11, 16))} UTC are loaded (${esc(recs.length)} most recent of ${esc(total)})` : ''}</div>`
+          + `<div class="cp-note">${esc(inWin)} alerts in the last 24 h${sim ? ` · ${esc(sim)} are simulation, not live` : ''}${truncated ? ` · only alerts since ${esc(fmtTs(new Date(oldest).toISOString()).slice(11, 16))} are loaded (${esc(recs.length)} most recent of ${esc(total)})` : ''}</div>`
         : noData('No alerts in the last 24 hours', recs.length ? 'Loaded alerts are older than 24 h.' : 'No alerts loaded.');
       const sp = Array.from({ length: 12 }, (_, i) => recs.filter(r => { const t = tsOf(r); return t >= now - (12 - i) * 3600000 && t < now - (11 - i) * 3600000 && String(r.status || 'NEW').toUpperCase() === 'NEW'; }).length);
       if ($('l1-spark-new')) $('l1-spark-new').innerHTML = sparkline(sp, 'var(--accent-blue)');
@@ -904,7 +916,9 @@
       }
       const data = await res.json();
       appState.loadError = null; appState.loaded = true;
+      const prevSel = (appState.recommendations || []).find(r => r.recommendation_id === appState.selectedRecId);
       appState.recommendations = data.recommendations || [];
+      ensureRecListed(prevSel);  // NOTIF-GO-01: a reload never swaps the opened (older) alert for the newest one
       if (!appState.selectedRecId && appState.recommendations.length) {
         appState.selectedRecId = appState.recommendations[0].recommendation_id;
       }
@@ -1344,7 +1358,7 @@
     return `<tr class="q-row${inBurst ? ' in-burst' : ''}${isLive(r) ? '' : ' is-sim'}${r.recommendation_id === appState.selectedRecId ? ' selected' : ''}" tabindex="0" data-sev="${esc(sevKey(r))}" data-rec="${esc(r.recommendation_id)}">
       <td>${sevChip(r.severity)}</td>
       <td>${idCell(r.recommendation_id)}</td>
-      <td title="UTC ${esc(fmtTs(r.timestamp))}"><div class="rel-time">${esc(ts ? clockOf(ts) : '–')}</div><div class="abs-time">${esc(ts ? dateOf(ts) + ' · ' + agoText(ts) : '')}</div></td>
+      <td title="UTC ${esc(fmtUtc(r.timestamp))}"><div class="rel-time">${esc(ts ? clockOf(ts) : '–')}</div><div class="abs-time">${esc(ts ? dateOf(ts) + ' · ' + agoText(ts) : '')}</div></td>
       <td title="${esc(r.host || '')}">${esc(r.host || 'unknown')}</td>
       <td title="${esc(r.source_ip || r.target || '')}"><span class="ip">${esc(r.source_ip || r.target || '–')}</span></td>
       <td title="${esc(r.attack_type || '')}">${esc(shortAttack(r.attack_type))} ${srcChip(r)} ${aiChip(r)}</td>
@@ -1500,6 +1514,7 @@
 
   window.selectAndInvestigate = function(recId) {
     appState.selectedRecId = recId;
+    appState.revealSelected = true;  // NOTIF-GO-01: an explicit pick scrolls its card into view (realtime renders do not)
     appState.agentRecId = recId;  // UI-QA-4: the AI assistant only uses an alert the analyst picked explicitly
     switchView('alert-investigation');
   };
@@ -1521,6 +1536,22 @@
     box.scrollTop = el ? Math.max(0, el.offsetTop - anchor.offset) : anchor.top;
   }
 
+  /* NOTIF-GO-01 (owner 2026-12-08): opening an alert from the bell showed its detail but left the list where it was,
+     so the analyst could not see which card was opened. Only an explicit pick moves the list (UI-STEADY-01 intact). */
+  function revealInvCard(box, list) {
+    const el = list.querySelector('.inv-list-item.active');
+    if (!box || !el) return;
+    const fullyVisible = el.offsetTop >= box.scrollTop && el.offsetTop + el.offsetHeight <= box.scrollTop + box.clientHeight;
+    if (!fullyVisible) box.scrollTop = Math.max(0, el.offsetTop - Math.round((box.clientHeight - el.offsetHeight) / 2));
+  }
+  /* An alert opened from the bell may be older than the loaded page: add its row so the detail shows that alert
+     instead of falling back to the newest one. */
+  function ensureRecListed(row) {
+    const recs = appState.recommendations = appState.recommendations || [];
+    if (!row || !row.recommendation_id || recs.some(r => r.recommendation_id === row.recommendation_id)) return;
+    recs.push(Object.assign({ detail_loaded: false }, row));
+  }
+
   function renderInvestigationWorkspace() {
     const listContainer = $('inv-switcher-items');
     if (listContainer) {
@@ -1537,7 +1568,9 @@
         </div>
       `).join('');
       restoreInvListAnchor(listBox, listContainer, anchor);
+      if (appState.revealSelected) revealInvCard(listBox, listContainer);
     }
+    appState.revealSelected = false;
 
     const rec = appState.recommendations.find(r => r.recommendation_id === appState.selectedRecId) || appState.recommendations[0];
     const ws = $('inv-detail-workspace');
@@ -1614,7 +1647,7 @@
     // Notes timeline
     let notesHtml = notes.map(n => `
       <div class="note-entry">
-        <strong>${fmtTs(n.timestamp)} &middot; ${esc(n.author || 'Analyst')}:</strong> ${esc(n.text)}
+        <strong>${tsSpan(n.timestamp)} &middot; ${esc(n.author || 'Analyst')}:</strong> ${esc(n.text)}
       </div>
     `).join('');
 
@@ -1633,7 +1666,7 @@
             <code class="alert-id-cell">${idCell(rec.recommendation_id)}</code>
           </div>
           <h3>${esc(rec.description || rec.summary || shortAttack(rec.attack_type))}</h3>
-          <div class="meta">Rule <code>${esc(rec.rule_id || '–')}</code> (level ${esc(rec.rule_level != null ? rec.rule_level : '–')}) · Attacker <span class="ip">${esc(rec.source_ip || '–')}</span> → <code>${esc(rec.host || '–')}</code> · ${esc(fmtTs(rec.timestamp))}</div>
+          <div class="meta">Rule <code>${esc(rec.rule_id || '–')}</code> (level ${esc(rec.rule_level != null ? rec.rule_level : '–')}) · Attacker <span class="ip">${esc(rec.source_ip || '–')}</span> → <code>${esc(rec.host || '–')}</code> · ${tsSpan(rec.timestamp)}</div>
         </div>
         <div class="inv-risk">
           ${(() => { const n = Number(rec.risk_score); if (!Number.isFinite(n)) return '<div class="v" style="color:var(--text-faint)">–</div><div class="l">No risk score</div>';
@@ -2392,7 +2425,7 @@
       : emptyRow(5, 'No AI calls recorded in this window.'));
     const recent = data.recent || [];
     if (data.recent_redacted) { setRows('ai-usage-recent', emptyRow(7, 'Per-call rows hidden: your role lacks alert.read.')); }
-    else setRows('ai-usage-recent', recent.length ? recent.map((r) => `<tr><td>${esc(fmtTs(r.created_at))}</td><td><code>${esc(r.alert_id || '—')}</code></td><td><code>${esc(r.model)}</code></td>`
+    else setRows('ai-usage-recent', recent.length ? recent.map((r) => `<tr><td>${tsSpan(r.created_at)}</td><td><code>${esc(r.alert_id || '—')}</code></td><td><code>${esc(r.model)}</code></td>`
       + `<td><span class="ai-usage-st ${r.cache_hit ? 'is-hit' : (r.status === 'SUCCESS' ? 'is-ok' : 'is-bad')}">${esc(r.status)}</span></td>`
       + `<td>${fmtInt(r.input_tokens)} / ${fmtInt(r.output_tokens)}</td><td>${r.cache_hit ? '—' : `${Math.round(r.latency_ms || 0)} ms`}</td><td>${fmtInt(r.retry_count)}</td></tr>`).join('')
       : emptyRow(7, 'No AI calls recorded in this window.'));
@@ -2533,7 +2566,7 @@
     const stages = (chain.stages || []).map((st) => `<span class="inc-stage" title="first seen in ${esc(st.first_alert_id)}">${esc(st.tactic)}</span>`).join('');
     const factors = ((inc.risk || {}).factors || []).map((f) => `<tr><td>${esc(f.factor)}</td><td>${Number(f.points || 0)}</td><td>${esc(f.detail)}</td><td><code>${esc((f.evidence || []).slice(0, 6).join(', '))}</code></td></tr>`).join('');
     const links = (inc.links || []).slice(0, 50).map((l) => `<tr><td><code>${esc(l.from)}</code> &rarr; <code>${esc(l.to)}</code></td><td>${esc(l.entity_type)}</td><td><code>${esc(l.value)}</code></td><td>${Math.round(Number(l.delta_seconds || 0))} s</td></tr>`).join('');
-    const timeline = (inc.timeline || []).slice(0, 100).map((t) => `<tr><td>${esc(fmtTs(t.timestamp))}</td><td><code>${esc(t.alert_id)}</code></td><td>${esc(t.severity)}</td><td>${esc((t.tactics || []).join(', ') || '—')}</td><td>${esc(t.description)}</td></tr>`).join('');
+    const timeline = (inc.timeline || []).slice(0, 100).map((t) => `<tr><td>${tsSpan(t.timestamp)}</td><td><code>${esc(t.alert_id)}</code></td><td>${esc(t.severity)}</td><td>${esc((t.tactics || []).join(', ') || '—')}</td><td>${esc(t.description)}</td></tr>`).join('');
     box.innerHTML = `<h3 class="ai-usage-h">${esc(inc.incident_id)} &middot; risk ${Number((inc.risk || {}).score || 0)} <span class="inc-band b-${esc((inc.risk || {}).band)}">${esc((inc.risk || {}).band)}</span></h3>`
       + `<div class="inc-sub">Attack chain &middot; ${esc(chain.progression || 'UNMAPPED')}</div>`
       + (stages ? `<div class="inc-chain">${stages}</div>` : '<p class="ai-usage-empty">No ATT&amp;CK tactic reported by the detections.</p>')
@@ -2573,7 +2606,7 @@
       const r = inc.risk || {};
       const ents = Object.entries(inc.entities || {}).filter(([, v]) => (v || []).length).map(([k, v]) => `${k}: ${v.slice(0, 2).join(', ')}${v.length > 2 ? ` +${v.length - 2}` : ''}`).join(' · ');
       const chain = (inc.attack_chain || {}).progression || 'UNMAPPED';
-      return `<tr class="inc-row" tabindex="0" data-idx="${idx}"><td><span class="inc-band b-${esc(r.band)}">${Number(r.score || 0)} ${esc(r.band)}</span></td><td>${fmtInt(inc.alert_count)}</td><td>${esc(chain)}</td><td class="inc-ents">${esc(ents || '—')}</td><td>${esc(fmtTs(inc.first_seen))}</td><td>${esc(inc.source_mode)}</td></tr>`;
+      return `<tr class="inc-row" tabindex="0" data-idx="${idx}"><td><span class="inc-band b-${esc(r.band)}">${Number(r.score || 0)} ${esc(r.band)}</span></td><td>${fmtInt(inc.alert_count)}</td><td>${esc(chain)}</td><td class="inc-ents">${esc(ents || '—')}</td><td>${tsSpan(inc.first_seen)}</td><td>${esc(inc.source_mode)}</td></tr>`;
     }).join('');
   }
   function fmtInt(n) { return Number(n || 0).toLocaleString('en-US'); }
@@ -2673,7 +2706,7 @@
       }
       tbody.innerHTML = logs.slice(0, 50).map(l => `
         <tr>
-          <td style="font-family:var(--font-mono);font-size:11px;">${fmtTs(l.timestamp)}</td>
+          <td style="font-family:var(--font-mono);font-size:11px;">${tsSpan(l.timestamp)}</td>
           <td><strong>${esc(l.actor_username || l.actor_id || 'system')}</strong></td>
           <td><code>${esc(l.action)}</code></td>
           <td>${esc(l.resource_type ? `${l.resource_type}:${l.resource_id || ''}` : (l.target_user_id || '–'))}</td>
@@ -3003,7 +3036,7 @@ Its open sessions end now and it cannot sign in until an administrator unlocks i
     const rows = [];
     if (i.last) {
       rows.push(`<div class="esc-row"><span class="esc-k">${vi ? 'Chuyển bởi' : 'Escalated by'}</span>
-        <b>${esc(i.last.by || '—')}</b> · ${esc(i.last.at ? fmtTs(i.last.at) : '—')}${i.count > 1 ? ` · ${vi ? 'lần' : 'time'} ${i.count}` : ''}</div>
+        <b>${esc(i.last.by || '—')}</b> · ${i.last.at ? tsSpan(i.last.at) : '—'}${i.count > 1 ? ` · ${vi ? 'lần' : 'time'} ${i.count}` : ''}</div>
         <div class="esc-row"><span class="esc-k">${vi ? 'Lý do' : 'Reason'}</span>${i.last.note ? esc(i.last.note)
           : `<i>${vi ? 'L1 không ghi lý do' : 'no reason recorded by L1'}</i>`}${i.last.legacy ? ` <span class="action-note">(${vi ? 'ghi chú cũ, có thể đã bị ghi đè' : 'legacy note, may have been overwritten'})</span>` : ''}</div>`);
     }
@@ -3126,7 +3159,12 @@ Its open sessions end now and it cannot sign in until an administrator unlocks i
     if ($('notif-pill')) $('notif-pill').classList.remove('has-unread');
   };
   window.clearNotifs = function() { appState.notifs = []; renderNotifs(); };
-  window.openNotif = function(recId) { closeNotifPanel(); window.selectAndInvestigate(recId); };
+  window.openNotif = function(recId) {
+    closeNotifPanel();
+    const l2 = appState.l2Inbox || { escalated: [] };
+    ensureRecListed((l2.escalated || []).find(r => r.recommendation_id === recId) || (appState.notifs || []).map(n => n.rec).find(r => r && r.recommendation_id === recId));
+    window.selectAndInvestigate(recId);
+  };
   window.openQueueFromNotif = function() { closeNotifPanel(); switchView('alert-queue'); };
   document.addEventListener('click', (e) => { const w = e.target.closest && e.target.closest('.notif-wrap'); if (!w) closeNotifPanel(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNotifPanel(); });
@@ -3211,7 +3249,7 @@ Its open sessions end now and it cannot sign in until an administrator unlocks i
         if (stream) {
           const entry = document.createElement('div');
           entry.className = 'note-entry';
-          entry.innerHTML = `<strong>${fmtTs(ev.timestamp || new Date().toISOString())}</strong> &middot; Event: <code>${esc(ev.type)}</code>`;
+          entry.innerHTML = `<strong>${tsSpan(ev.timestamp || new Date().toISOString())}</strong> &middot; Event: <code>${esc(ev.type)}</code>`;
           stream.prepend(entry);
           if (stream.children.length > 20) stream.lastElementChild.remove();
         }

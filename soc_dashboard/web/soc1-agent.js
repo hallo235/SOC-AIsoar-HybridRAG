@@ -14,7 +14,8 @@
   const HANDOFF_LABEL = { escalation_package: 'Gửi gói chuyển L2', response_review: 'Gửi quản trị xem xét ứng phó',
     change_proposal: 'Gửi đề xuất thay đổi cho quản trị' };
   const st = { profile: null, sessionId: null, sessionAlertId: null, busy: false, tab: 'chat', useContext: true,
-    pendingHandoff: null };  // G-3: an ACCEPTED handoff the next L2 question continues
+    pendingHandoff: null,  // G-3: an ACCEPTED handoff the next L2 question continues
+    lastPicked: undefined, savedFrom: null };  // AGENT-CTX-01: alert picked last, alert of the conversation just put away
   const CONCLUSION_LABEL = { CONFIRMED_INCIDENT: 'Xác nhận sự cố', FALSE_POSITIVE: 'Dương tính giả',
     BENIGN_TRUE_POSITIVE: 'Đúng nhưng vô hại', INCONCLUSIVE: 'Chưa kết luận được' };
   // UI-QA-9: API errors in Vietnamese, by status
@@ -159,12 +160,13 @@
       box.innerHTML = `<span>Cuộc trò chuyện gắn với alert <b class="mono">${esc(st.sessionAlertId)}</b></span>`;
       return;
     }
+    const saved = st.savedFrom ? `<div class="agent-ws-note">Cuộc trò chuyện về alert <b class="mono">${esc(st.savedFrom)}</b> đã lưu ở tab Lịch sử.</div>` : '';
     const want = wantedAgent();
     const note = want && want !== st.profile.profile
       ? `<div class="agent-ws-note">Workspace này không có trợ lý riêng cho vai trò của bạn — đang dùng ${esc(st.profile.name)}.</div>` : '';  // UI-QA-2
     if (alertsAllowed && ctx.alert_id && st.useContext) {
       box.innerHTML = `<span>Ngữ cảnh: alert <b class="mono">${esc(ctx.alert_label || ctx.alert_id)}</b></span>
-        <button type="button" class="btn btn-sm" id="agent-ctx-off">Bỏ ngữ cảnh</button>`;
+        <button type="button" class="btn btn-sm" id="agent-ctx-off">Bỏ ngữ cảnh</button>${saved}`;
       box.querySelector('#agent-ctx-off').onclick = () => { st.useContext = false; renderCtx(); };
     } else if (alertsAllowed && ctx.alert_id) {
       box.innerHTML = `<span>Không gửi alert đang chọn.</span><button type="button" class="btn btn-sm" id="agent-ctx-on">Dùng alert đang chọn</button>`;
@@ -446,7 +448,7 @@
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(errText(res, body));
       st.sessionId = body.session_id;
-      st.pendingHandoff = null;
+      st.pendingHandoff = null; st.savedFrom = null;
       st.sessionAlertId = (body.task && body.task.alert_id) || (body.analysis && body.analysis.alert_id) || st.sessionAlertId || null;
       chatBox().dataset.session = st.sessionId;
       renderCtx();
@@ -474,7 +476,8 @@
       body: JSON.stringify({ session_id: out.session_id, message_id: out.message_id, note }) });
     const body = res ? await res.json().catch(() => ({})) : {};
     if (res && res.status === 201) { btn.textContent = 'Đã gửi bàn giao'; }
-    else if (res && res.status === 409) { btn.textContent = 'Đã gửi trước đó'; }
+    // only the duplicate-message 409 means "already sent"; every other 409 is a refusal the analyst must see
+    else if (res && res.status === 409 && String(body.detail || '').includes('đã được gửi bàn giao')) { btn.textContent = 'Đã gửi trước đó'; }
     else { btn.disabled = false; alert('Không gửi được bàn giao: ' + (res ? errText(res, body) : 'mất phiên')); }
   }
 
@@ -589,5 +592,24 @@
   mount();
   loadProfile();
   C.onWorkspaceChange(() => loadProfile());
-  C.onViewChange(() => renderCtx());
+  /* AGENT-CTX-01 (owner 2026-12-08): after one question the panel stayed bound to the first alert, so picking another
+     alert in the queue/investigation list still asked (and handed off) about the old one. Picking a different alert
+     now puts the current conversation away (it stays in Lịch sử) and starts a new one for the picked alert. Not while
+     an answer is pending, a handoff is being continued, or the analyst turned the alert context off. */
+  function followPickedAlert() {
+    if (!st.profile) return;
+    const alertsAllowed = st.profile.context_policy && st.profile.context_policy.alerts;
+    const picked = (alertsAllowed && C.getContext().alert_id) || null;
+    if (picked === st.lastPicked) return;
+    st.lastPicked = picked;
+    if (!picked || !st.sessionId || st.busy || st.pendingHandoff || !st.useContext) return;
+    if (st.sessionAlertId === picked) return;
+    st.savedFrom = st.sessionAlertId;
+    st.sessionId = null; st.sessionAlertId = null;
+    const chat = chatBox(); chat.innerHTML = ''; delete chat.dataset.session;
+    if (st.tab === 'chat') renderWelcome();
+  }
+  window.socAgentFollowAlert = () => { followPickedAlert(); renderCtx(); };
+
+  C.onViewChange(() => { followPickedAlert(); renderCtx(); });
 })();
