@@ -731,3 +731,49 @@ VM cannot embed queries); returning ATT&CK for unanchored alerts (rejected: beni
 **Consequences:** label-blind recall stays limited by the classifier — retrieval no longer guesses techniques. The VM needs
 the code-only patch (SKG-02 also covers this).
 
+## ADR-67 — L2 deep investigation trace; one-off scripts and stray files removed (2026-12-07, owner)
+**Context:** owner: "kiểm thử dự án, loại bỏ các file code không cần thiết, sửa code nếu cần, giữ nguyên logic, cải thiện
+AI agent, phát triển truy vết với điều tra sâu". The L2 agent saw one hop only: `alert.related` (same IP/host/rule) and
+`incident.correlate` (union-find components). It could not answer "where did the attacker go": an entity found on a
+related alert (a user on the web host) was never followed to the alerts it appears in elsewhere.
+**Decision:** (1) New read-only tool `investigation.trace` (permission `investigation.execute`, L2 profile only):
+breadth-first pivot over persisted alerts from the selected alert's `src_ip`/`host`/`user`, 1–3 hops (default 2),
+±1–168 h (default 72), at most 150 alerts and 2,000 scanned. Each reached alert records the entity it was reached
+through, the alert that discovered it and `link_strength` (strong = shares ≥ 2 entity types with what was already traced,
+weak = 1). An entity seen in more than 25 alerts is a hub: listed, never pivoted through (a busy WAF host must not pull
+the whole store in). Output: pivots, timeline, kill chain (only tactics the detections reported, ordered by first
+seen), affected hosts, earliest alert and span, open/dismissed counts, DQL follow-up queries for each newly found entity
+(analyst runs them; the agent never queries Wazuh), limitations. (2) New L2 task `trace` ("Truy vết điều tra sâu"):
+links, chain and hosts are FACTs; "multi-stage attack", "spread to other hosts" and "same incident over a weak link" are
+HYPOTHESES; a multi-host trace without a Lateral Movement detection says so instead of claiming movement. Recommendations
+keep `executed: false`; containment only through Four-Eyes. Console: "Truy vết sâu" section and follow-up chip.
+(3) Removed tracked files that are not part of the product and broke project rules: `deploy_to_vm.bat` (DEPLOYMENT.md
+already forbade it), three root `COPILOT_*` reports (ADR-41: one documentation set; they stay in git history), and 12
+one-off mission scripts with no reference anywhere, nine of which opened the `.env` database or Neo4j without the
+`ephemeral` guard (`check_nodes`, `extract_ids`, `inspect_cols`, `inspect_soc1_structure`, `update_db_model_to_25`,
+`inspect_remaining_live`, `inspect_provenance_mission4n24a_2`, `audit_mission_4n14_status`,
+`remediate_gemini_model_settings`, `remediate_data_provenance_mission4n24a_2`, `verify_ui_dom_structure`,
+`inspect_demo_alerts`). Runtime modules were all referenced and kept; `graph_rag.py` is used by the pipeline;
+the legacy Streamlit entry points (`app.py`, `soc_ui.py`, `base_rag.py`, `ingest_log_chroma.py`) are covered by tests and
+kept. `datatest.zip` is the provenance source of `data/evaluation/real_alert_dataset_4n33.jsonl` and kept.
+**Alternatives:** extending `incident.correlate` (rejected: changes the correlation contract the handoff and HF-04-CORR
+rules rely on); pivoting through every entity (rejected: one shared WAF host links hundreds of unrelated alerts).
+**Consequences:** no schema, API or permission-catalog change; code-only patch path. Real Gemini phrasing of the trace
+answer is NOT VERIFIED (tests run with `SOAR_AGENT_LLM_ENABLED=false`); browser rendering of the new section NOT VERIFIED.
+
+## ADR-68 — Worker processing deadline: a hung handler never blocks the ingest queue (2026-12-07, owner)
+**Context:** AR S4 retest on the VM (2026-12-07): the three alerts were accepted (202, durable, distinct `ingress_id`,
+pairs verified in `soar_ingest_queue`) but stayed QUEUED with attempts 0 behind one item that was PROCESSING for 11+
+minutes; the heartbeat kept extending its lease, so neither this worker nor a recovery could move on (F-091).
+**Decision:** `SoarEventWorker` runs `process_raw_alert` in a daemon thread and waits at most
+`SOAR_WORKER_MAX_PROCESSING_SECONDS` (new env variable, default 300, floor 10; observed normal processing is seconds,
+≈ 12.5 s worst case under the 616-alert burst). Past it: heartbeat stopped, item marked FAILED with
+`PROCESSING_TIMEOUT` through the fenced `mark_failed` (retry after one full deadline so a late abandoned run does not race
+the retry; DEAD_LETTER after `max_attempts`), `timeout_count` / `abandoned_threads_alive` in the worker stats, next item
+claimed. An abandoned run's result is discarded (it never touches the queue row); if it persisted a recommendation
+before the retry, the retry dedups on the fingerprint (F-028 rule unchanged).
+**Alternatives:** killing the hung call (rejected: Python threads cannot be killed safely; a process-per-item worker is a
+larger change); only shortening the lease (rejected: the heartbeat renews it regardless).
+**Consequences:** code-only patch (no schema/requirements change); `.env` needs no change (default applies). The hung call
+itself is NOT identified yet: needs `journalctl -u soar-worker` around 15:54–16:06 (+07) on 2026-12-07. A permanently
+hanging dependency now produces timeouts + DLQ entries instead of a frozen queue — visible in `pipeline.status`.

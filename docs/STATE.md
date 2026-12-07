@@ -1,6 +1,6 @@
 # STATE — SOC-AIsoar-HybridRAG
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-04 (ADR-65 ATT&CK SKG)
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-07 (ADR-67 deep investigation trace)
 **Rule:** facts only, each with a label; older history lives in git. Update when status changes.
 
 ## 1. Snapshot
@@ -9,7 +9,7 @@
 | Working branch | `release/2026-11-28-baseline` (pushed; PR open against `main`) — the single working line |
 | Last pushed commit | see `docs/FINAL_RELEASE_REPORT.md` (graduation release 2026-12-04; code up to `9ab7d2e`) |
 | VM code (2026-12-03) | code-only patch `e54baff6990a` INSTALLED 19:43 UTC (VERIFIED from owner output: gates OK, READY, queue empty); `SOAR_ASYNC_INGESTION=true`; EDR live response ON, scope agents 001/002, rule ids = every lab rule (ADR-63) |
-| Uncommitted work | none. VM: code-only patch `88dfd227b34c` (ADR-65/66) installed by the owner 2026-12-04 18:55 (+07) — PARTIALLY VERIFIED (services active, BM25 attack 706, no `+ssc`; APPLIED line/readiness/webhook 202 not yet seen, SKG-02); installed files group/world-writable → PERM-01/F-088 fixed in the builders, VM `chmod go-w` pending |
+| Uncommitted work | TRACE-01 / CLEAN-01 (ADR-67, 2026-12-07) — see HANDOFF. VM: code-only patch `88dfd227b34c` (ADR-65/66) installed by the owner 2026-12-04 18:55 (+07) — PARTIALLY VERIFIED (services active, BM25 attack 706, no `+ssc`; APPLIED line/readiness/webhook 202 not yet seen, SKG-02); installed files group/world-writable → PERM-01/F-088 fixed in the builders, VM `chmod go-w` pending |
 | Staging/production host | full release `3ada072` installed 2026-12-01 13:11 UTC by the owner with the phase scripts (VERIFIED from phase 3/4 output: migration `d3f5a7b9c1e2 → f6b2c8d4e0a1`, liveness/readiness OK, `soar-api`/`soar-worker`/`nginx` active, Four-Eyes constraint valid, 4 audit triggers, 4 agent tables, queue PROCESSED 493 / DEAD_LETTER 0, no errors); pre-deploy DB backup `soar_db_backup_20261201_131018Z` + code snapshot kept on the VM; AI NOT_CONFIGURED (VM has no outbound DNS); EDR live response OFF; Wazuh push VERIFIED after the install: 4 live alerts 2026-12-01 20:16 (+07) → HTTP 202, queue PROCESSED 4, 4 recommendations, no dead-letter |
 | Alembic head | `f6b2c8d4e0a1` in code AND on the VM (since 2026-12-01 13:11 UTC) |
 | Overall status | **STAGING LIVE (Wazuh push path VERIFIED 2026-11-28)** — Indexer pull BLOCKED on the partner (W-02/W-03) |
@@ -42,6 +42,7 @@
 ## 3. Latest verified test results
 | Date | Command | Result |
 |---|---|---|
+| 2026-12-07 | working tree on `fa1833a` + TRACE-01/CLEAN-01, WQ-01, UI-BURST-01 (uncommitted): `python -m pytest -rf -q -p no:cacheprovider` | **2086 passed, 63 skipped, 0 failed** (SQLite hermetic) |
 | 2026-12-04 | release HEAD `9ab7d2e`: `python -m pytest -rs -q -p no:cacheprovider` | **2039 passed, 63 skipped, 0 failed** (SQLite hermetic) |
 | 2026-12-04 | same suite, `SOAR_EPHEMERAL_PG_URL=…/soar_release_ephemeral` (fresh PostgreSQL 18, migrated to head) | **2095 passed, 7 skipped, 0 failed** (cluster deleted afterwards) |
 | 2026-12-03 | browser (isolated :8766 demo copies): ADR-62 / ADR-61 / assistant / INV-01 | 86/86, 64/64, 10/10, 19/19 |

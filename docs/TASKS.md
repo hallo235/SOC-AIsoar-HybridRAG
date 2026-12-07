@@ -1,6 +1,6 @@
 # TASKS — single task registry
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-03 · Owners are agent names from `.claude/agents/`
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-07 · Owners are agent names from `.claude/agents/`
 (`lead` = main session) or `owner` / `partner` for humans.
 Status: `BACKLOG` · `READY` · `IN_PROGRESS` · `BLOCKED` · `REVIEW` · `DONE` · `CANCELLED`. Priority: P0 critical ·
 P1 core/major · P2 quality · P3 optional. IDs are stable (older IDs from `NEXT_ACTIONS`/`KNOWN_ISSUES` kept).
@@ -9,6 +9,9 @@ Evidence labels as in [CLAUDE.md](../CLAUDE.md) §2. Update your row when you st
 ## Active and ready
 | ID | P | Status | Owner | Scope | Acceptance criteria | Depends on | Evidence |
 |---|---|---|---|---|---|---|---|
+| UI-BURST-01 | P2 | REVIEW | lead (soc-frontend) | Owner 2026-12-07: opened attack wave collapses on every new alert | wave stays open while alerts join; closes only on click | — | `tests/test_ui_burst01_open_state.py` 3 passed; browser NOT VERIFIED; uncommitted |
+| WQ-01 (ADR-68) | P1 | REVIEW | lead (db-queue) | Owner 2026-12-07 AR S4 retest: 3 alerts QUEUED behind one item PROCESSING 11+ min — worker processing deadline | hung handler abandoned after `SOAR_WORKER_MAX_PROCESSING_SECONDS`, item FAILED→retry→DLQ, next item processed | owner: worker journal 15:54–16:06 to name the hung call | `tests/test_wq01_worker_processing_deadline.py` 9 passed; worker/queue tests 28 passed; uncommitted; VM NOT VERIFIED |
+| TRACE-01 / CLEAN-01 (ADR-67) | P1 | REVIEW | lead (ai-analyst) | Owner 2026-12-07: test the project, remove unneeded code files, keep logic, improve the AI agent, deep investigation trace | L2 tool `investigation.trace` (multi-hop IP/host/user pivot, hub guard, weak/strong links, kill chain, affected hosts, DQL follow-ups) + task `trace` + console section; 16 stray/one-off files removed; full suite green | — | `tests/test_trace01_deep_investigation.py` 7 passed; full suite 2075 passed / 63 skipped / 0 failed; docs checks PASS; Gemini phrasing + browser NOT VERIFIED; uncommitted |
 | SKG-02 | P1 | REVIEW | lead + owner | Install the ADR-65 + ADR-66 code on the VM with the code-only patch path; Aura already holds the v20.1 graph | VM retrieval for a sub-technique alert shows only that technique + parent; no `+ssc` in VM logs | owner pastes `APPLIED` line, PATCH.json `short`, readiness and a Wazuh 202 after the install | PARTIALLY VERIFIED from owner output 2026-12-04 18:55 (+07): `soar-api`/`soar-worker` restarted and `active`, console requests 200, BM25 `chunks 894 attack 706`, fallback `replace("neo4j+s://"` count 0/0, `soar/neo4j_tls.py` present; not yet seen: APPLIED line, readiness body, webhook 202 |
 | PERM-01 | P1 | DONE | lead + owner | Code installed by patches/releases was group/world-writable (F-088) | Archive members 755/644 root-owned; installer strips go-w; VM code tree has no `o+w` file | owner runs `sudo chmod -R go-w` on the VM code dirs (or the next patch does it) | `tests/test_release_patch.py::test_perm01_…`; VM: owner ran `chmod -R go-w`, `find … -perm -o+w | wc -l` = 0 (2026-12-04) |
 | UI-RT-01 | P1 | REVIEW | lead | Console needed F5 for alerts processed by the worker (async ingestion, F-089); CLI login error wording (F-090) | New alert visible in the open console without reload on the VM | install the next code-only patch on the VM | `tests/test_ui_rt01_async_worker_realtime.py`, browser check (fixed 1.8 s / old not shown in 15 s); VM evidence pending |

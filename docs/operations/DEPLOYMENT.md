@@ -12,7 +12,7 @@ Python 3.10 (A-02, VERIFIED 2026-11-28). Diagnostics: [RUNBOOK.md](RUNBOOK.md).
 | **Full release** | schema migration, new dependency, systemd/nginx/wrapper change | `scripts/release/build_release.py <sha>` → `deploy/ubuntu/deploy.sh` | venv, migrations, IAM bootstrap, systemd units, nginx, `/usr/local/bin/soar` |
 
 Both build from ONE commit (never the working tree) and refuse a tree with CRLF or missing runtime files.
-`deploy_to_vm.bat` (copies the working tree) must not be used.
+Never copy the working tree to the host (the old `deploy_to_vm.bat` did; removed by ADR-67).
 The [VM AI/EDR update guide](VM_AI_EDR_UPDATE_GUIDE.md) is a sanitized historical snapshot only; it is not an executable deployment procedure.
 
 ## 2. Before building (dev host)

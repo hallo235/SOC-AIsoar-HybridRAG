@@ -1,8 +1,25 @@
 # HANDOFF — cross-session / cross-agent continuity
 
-**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-04 by the lead agent (ATT&CK SKG, ADR-65)
+**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-07 by the lead agent (TRACE-01, ADR-67)
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
+
+## 0-------. Deep investigation trace + cleanup 2026-12-07 (lead) — ADR-67 — read first
+- Branch `release/2026-11-28-baseline`, HEAD `fa1833a`; ALL CHANGES UNCOMMITTED (owner did not ask for a commit).
+- Code: `soar/agents/tools.py` (`t_investigation_trace`, tool `investigation.trace`), `soar/agents/analytics.py` (`_trace_result`),
+  `soar/agents/profiles.py` (L2 task `trace`), `soar/agents/runtime.py` (args + `trace` passed to the phrasing prompt),
+  `soc_dashboard/web/soc1-agent.js` (`traceHtml`, follow-up 'Truy vết sâu'). Tests: new `tests/test_trace01_deep_investigation.py`;
+  `test_inv01…` and `test_sec05…` updated to the new contract / removed file.
+- Removed (git rm, still in history): `deploy_to_vm.bat`, 3 root `COPILOT_*` reports, 12 one-off `scripts/*.py` listed in ADR-67.
+- Verified: `python -m pytest -rf -q -p no:cacheprovider` → 2075 passed, 63 skipped, 0 failed; `run_all_checks.py` PASS.
+- Not verified: real Gemini wording of the trace answer; browser rendering of the trace section; PostgreSQL suite not re-run
+  (no DB code touched).
+- WQ-01 (ADR-68, same day): VM AR S4 retest — 3 alerts accepted and paired correctly in `soar_ingest_queue`, but QUEUED
+  behind one item PROCESSING 11+ min (F-091). `soar/worker.py` now has a processing deadline
+  (`SOAR_WORKER_MAX_PROCESSING_SECONDS`, default 300). Tests `tests/test_wq01_worker_processing_deadline.py` 9 passed.
+  The hung call is NOT identified: ask the owner for `journalctl -u soar-worker --since "2026-12-07 15:50" --until "16:10"`.
+- UI-BURST-01 (F-092): `soc1.js` attack-wave open state kept per member alert; Node test `tests/test_ui_burst01_open_state.py`.
+- Next: owner reviews the diff → commit (run `gitleaks git --staged --redact` first) → code-only patch (same alembic head).
 
 ## 0------. SKG-02 install + PERM-01 2026-12-04 (lead) — read first
 - Owner installed patch `88dfd22` on the VM (services restarted 18:55:54 +07, BM25 `chunks 894 attack 706`, no `+ssc`
