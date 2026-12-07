@@ -414,6 +414,8 @@ def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
         return {"task": task, "headline": "Thiếu dữ liệu để điều tra", "findings": f.items,
                 "confidence": _confidence(0.3, 0, gaps + 1, []), "recommendations": [],
                 "uncertainty": ["Chọn một alert rồi hỏi lại."]}
+    if task == "trace":
+        return _trace_result(results, alert, aref, f, gaps)
     plus = 0
     f.add(FACT, f"Alert {alert['alert_id']}: {alert.get('severity')}, rule {alert.get('rule_id') or '?'} — {alert.get('rule_description') or alert.get('attack_type') or ''}.", aref)
     inc = (corr or {}).get("incident") if corr else None
@@ -510,6 +512,127 @@ def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
     result["confidence"] = _confidence(0.5, plus, gaps, [f"{plus} nhóm sự thật, {gaps} khoảng trống"])
     result["uncertainty"] = [i["text"] for i in f.items if i["kind"] == GAP] + not_observed[:2]
     return result
+
+
+_ENTITY_LABEL = {"src_ip": "IP", "host": "host", "user": "tài khoản"}
+
+
+def _duration(seconds: int) -> str:
+    seconds = max(0, int(seconds or 0))
+    if seconds < 120:
+        return f"{seconds} giây"
+    if seconds < 7200:
+        return f"{seconds // 60} phút"
+    if seconds < 172800:
+        return f"{seconds // 3600} giờ"
+    return f"{seconds // 86400} ngày"
+
+
+def _ent(e: Optional[Dict[str, Any]]) -> str:
+    return f"{_ENTITY_LABEL.get(e['type'], e['type'])} {e['value']}" if e else "?"
+
+
+def _trace_result(results: Dict[str, Dict[str, Any]], alert: Dict[str, Any], aref: str, f: Findings,
+                  gaps: int) -> Dict[str, Any]:
+    """TRACE-01: deep investigation from the multi-hop entity trace. Links and the tactic chain are FACTS (read from
+    persisted alerts); what they mean (one campaign, spread to other hosts, shared NAT) stays a HYPOTHESIS."""
+    tr, tref = _ok(results, "investigation.trace")
+    if not tr or not tr.get("found"):
+        f.add(GAP, "Không truy vết được: công cụ truy vết không trả dữ liệu.", tref or aref)
+        return {"task": "trace", "alert_id": alert.get("alert_id"), "headline": "Không truy vết được",
+                "findings": f.items, "confidence": _confidence(0.3, 0, gaps + 1, []), "recommendations": [],
+                "uncertainty": [i["text"] for i in f.items if i["kind"] == GAP]}
+    plus = 0
+    seed = tr.get("seed_entities") or {}
+    seed_txt = ", ".join(f"{_ENTITY_LABEL.get(k, k)} {v}" for k, v in seed.items()) or "không có thực thể nào"
+    f.add(FACT, f"Điểm xuất phát: alert {alert['alert_id']} ({alert.get('severity')}, rule {alert.get('rule_id') or '?'}) "
+                f"với {seed_txt}.", aref)
+    n, hosts, chain = tr.get("alerts_traced") or 1, tr.get("hosts") or [], tr.get("kill_chain") or []
+    entities = tr.get("entities") or []
+    if n > 1:
+        f.add(FACT, f"Truy vết {tr.get('max_hop_reached')} bước trong ±{tr.get('window_hours')} giờ: {n} alert liên kết, "
+                    f"{len(hosts)} host, {len(entities)} thực thể.", tref)
+        plus += 1
+    else:
+        f.add(GAP, f"Không có alert nào khác chung IP/host/tài khoản với alert này trong ±{tr.get('window_hours')} giờ.", tref)
+        gaps += 1
+    for p in (tr.get("pivots") or [])[:5]:
+        new = ", ".join(_ent(e) for e in p["new_entities"][:3])
+        weak = " (liên kết yếu: chỉ chung một loại thực thể)" if p.get("link_strength") == "weak" else ""
+        f.add(FACT, f"Bước {p['hop']}: qua {_ent(p.get('via'))} → alert {p['alert_id']} → thực thể mới {new}{weak}.", tref)
+    earliest = tr.get("earliest")
+    if earliest and n > 1:
+        where = ", ".join(x for x in (earliest.get("host") and f"host {earliest['host']}",
+                                      earliest.get("src_ip") and f"IP {earliest['src_ip']}") if x)
+        f.add(FACT, f"Alert sớm nhất trong chuỗi: {earliest['alert_id']} lúc {earliest.get('timestamp') or '?'}"
+                    f"{' (' + where + ')' if where else ''}; toàn chuỗi kéo dài {_duration(tr.get('span_seconds'))}.", tref)
+        plus += 1
+    if chain:
+        f.add(FACT, "Chuỗi tactic do detection báo, theo thời gian: " + " → ".join(s["tactic"] for s in chain) + ".", tref)
+        plus += 1
+    spread = [h for h in hosts if h.get("host") != alert.get("host")]
+    if spread:
+        f.add(FACT, "Host khác trong chuỗi: " + "; ".join(
+            f"{h['host']} ({h['alerts']} alert, cao nhất {h['max_severity']}, từ bước {h['first_hop']})" for h in spread[:5]) + ".", tref)
+    if tr.get("dismissed_alerts"):
+        f.add(FACT, f"{tr['dismissed_alerts']} alert trong chuỗi đã được đánh dấu DISMISSED — nên xem lại vì nay chúng "
+                    "nằm trong một chuỗi liên kết.", tref)
+    observed = [str(s["tactic"]).lower().replace(" ", "-") for s in chain]
+    if tr.get("chain_in_attack_order"):
+        f.add(HYPOTHESIS, "Thứ tự tactic theo thời gian khớp trình tự ATT&CK — có thể là một chuỗi tấn công đa giai đoạn; "
+                          "cần xác minh trên log gốc.", tref)
+    if spread and "lateral-movement" not in observed:
+        f.add(HYPOTHESIS, "Thực thể chung xuất hiện trên nhiều host nhưng không detection nào xác nhận kẻ tấn công chuyển "
+                          "sang host khác — có thể chỉ là một nguồn nhắm nhiều mục tiêu.", tref)
+    if tr.get("weak_links"):
+        f.add(HYPOTHESIS, f"{tr['weak_links']} liên kết chỉ dựa trên một loại thực thể (vd. chỉ chung IP) — có thể là NAT "
+                          "hoặc máy quét dùng chung, chưa chắc cùng một sự cố.", tref)
+    for lim in tr.get("limitations") or []:
+        f.add(GAP, f"Giới hạn truy vết: {lim}.", tref)
+        gaps += 1
+    mitre, mref = _ok(results, "mitre.lookup")
+    if mitre and mitre.get("technique_id"):
+        if mitre.get("title"):
+            f.add(FACT, f"MITRE {mitre['technique_id']}: {mitre['title']} (tactic {mitre.get('tactic') or '?'}).", mref)
+        else:
+            f.add(GAP, f"Kỹ thuật {mitre['technique_id']} không có trong SKG cục bộ.", mref)
+    not_observed = [f"{label}: không có bằng chứng trong dữ liệu (không detection nào báo tactic này)."
+                    for key, label in UNVERIFIED_TACTICS.items() if key not in observed]
+    hunting = [{"hypothesis": f"Mở rộng phạm vi theo {_ent(q['entity'])} (tìm thấy ở bước {q['hop']})",
+                "query": q["query"], "validates": "thực thể này còn xuất hiện ở đâu khác", "basis": "truy vết"}
+               for q in (tr.get("follow_up_queries") or [])[:8]]
+    timeline = [{"timestamp": t.get("timestamp"), "severity": t.get("severity"), "rule_id": t.get("rule_id"),
+                 "alert_id": t.get("alert_id"), "hop": t.get("hop"),
+                 "description": f"[bước {t.get('hop')}] {t.get('host') or '—'} · {t.get('description') or ''}"}
+                for t in (tr.get("timeline") or [])[:25]]
+    grouped: Dict[str, List[str]] = {}
+    for e in entities:
+        grouped.setdefault(e["type"], []).append(e["value"])
+    recs = []
+    if hunting:
+        recs.append({"action": f"Chạy {len(hunting)} truy vấn mở rộng trên Wazuh Dashboard/Indexer để xác minh từng thực thể mới",
+                     "requires_approval": False})
+    if (tr.get("open_alerts") or 0) > 1:
+        recs.append({"action": f"Gom {tr['open_alerts']} alert còn mở của chuỗi vào cùng một case để xử lý nhất quán",
+                     "requires_approval": False})
+    if spread:
+        recs.append({"action": "Kiểm tra trực tiếp các host " + ", ".join(h["host"] for h in spread[:4])
+                               + " (tiến trình, đăng nhập, kết nối) trước khi kết luận phạm vi", "requires_approval": False})
+    if n > 1:
+        recs.append({"action": "Nếu xác nhận độc hại: lập kế hoạch ứng phó và đề xuất ngăn chặn qua phê duyệt Four-Eyes",
+                     "requires_approval": True})
+    for r in recs:
+        r["executed"] = False
+    trace = {k: tr.get(k) for k in ("hops", "window_hours", "alerts_traced", "max_hop_reached", "weak_links",
+                                    "earliest", "span_seconds", "open_alerts", "dismissed_alerts", "chain_in_attack_order")}
+    trace.update({"pivots": (tr.get("pivots") or [])[:10], "kill_chain": chain, "hosts": hosts[:10],
+                  "entities": entities[:20]})
+    return {"task": "trace", "alert_id": alert.get("alert_id"), "findings": f.items, "knowledge_context": f.context,
+            "headline": f"Truy vết sâu: {n} alert, {len(hosts)} host, {len(chain)} tactic",
+            "trace": trace, "timeline": timeline, "hunting": hunting, "entities": grouped, "risk": {},
+            "not_observed": not_observed, "recommendations": recs,
+            "confidence": _confidence(0.5, plus, gaps, [f"{plus} nhóm sự thật, {gaps} khoảng trống"]),
+            "uncertainty": [i["text"] for i in f.items if i["kind"] == GAP] + not_observed[:2]}
 
 
 def _response_plan(alert: Dict[str, Any], approval: Dict[str, Any], execution: Optional[Dict[str, Any]]) -> Dict[str, Any]:

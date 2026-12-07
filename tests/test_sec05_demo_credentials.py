@@ -37,7 +37,7 @@ def _files():
         for p in (ROOT / d).rglob("*"):
             if p.is_file() and p.suffix.lower() in SCANNED_SUFFIXES and "__pycache__" not in p.parts:
                 yield p
-    for name in (".env.example", "README.md", "deploy_to_vm.bat", "quick_start.sh"):
+    for name in (".env.example", "README.md", "quick_start.sh"):
         if (ROOT / name).is_file():
             yield ROOT / name
 

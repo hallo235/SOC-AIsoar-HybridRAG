@@ -132,7 +132,8 @@ def _technique_named_in(text: str) -> Optional[str]:
 
 def _args_for(tool: str, plan: Plan, results: Dict[str, Dict[str, Any]], message: str) -> Optional[Dict[str, Any]]:
     alert = (results.get("alert.get") or {}).get("output") or {}
-    if tool in ("alert.get", "alert.related", "incident.correlate", "approval.of_alert", "hunt.hypotheses"):
+    if tool in ("alert.get", "alert.related", "incident.correlate", "approval.of_alert", "hunt.hypotheses",
+                "investigation.trace"):
         return {"alert_id": plan.alert_id}
     if tool == "knowledge.search" and plan.task == "knowledge":
         # ADR-61 domain question: search the governed corpus with the question itself (accented + folded forms)
@@ -474,7 +475,8 @@ class AgentRuntime:
             return fallback, base
         compact = {k: analysis.get(k) for k in ("headline", "classification", "severity", "findings", "confidence",
                                                 "escalation", "risk", "not_observed", "recommendations", "uncertainty",
-                                                "hunting", "response_plan", "metrics", "l1_handoff", "knowledge", "mitre")
+                                                "hunting", "response_plan", "metrics", "l1_handoff", "knowledge", "mitre",
+                                                "trace")
                    if analysis.get(k) is not None}
         if compact.get("knowledge"):  # the model gets the content, not the source names it must not cite
             compact["knowledge"] = [{"text": k.get("excerpt"), "verified": k.get("verified")} for k in compact["knowledge"]]

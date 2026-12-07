@@ -227,12 +227,14 @@
     const hunt = (a.hunting || []).map(h => `<li>${esc(h.hypothesis)}<code class="agent-q">${esc(h.query)}</code></li>`).join('');
     const rp = a.response_plan ? ['containment', 'eradication', 'recovery', 'validation', 'rollback'].map(k =>
       `<li><b>${esc({ containment: 'Ngăn chặn', eradication: 'Loại bỏ', recovery: 'Khôi phục', validation: 'Kiểm chứng', rollback: 'Rollback' }[k])}:</b> ${(a.response_plan[k] || []).map(esc).join(' ')}</li>`).join('') : '';
+    const trace = traceHtml(a.trace);  // TRACE-01: multi-hop pivots, tactic chain, affected hosts
     const tools = (out.tool_calls || []).map(t => `<li><code>${esc(t.tool)}</code> <span class="agent-ts" data-s="${esc(t.status)}">${esc(STATUS_LABEL[t.status] || t.status)}</span> ${esc(t.duration_ms)} ms${t.error ? ' — ' + esc(t.error) : ''}</li>`).join('');
     const handoff = out.handoff_draft ? `<div class="agent-handoff"><button type="button" class="btn btn-sm btn-primary" data-handoff="1">${esc(HANDOFF_LABEL[out.handoff_draft.kind] || 'Gửi bàn giao')}</button>
         <span class="action-note">Lưu quyết định L1 trước khi gửi; người nhận quyết định, bạn không thể tự duyệt bàn giao.</span></div>` : '';
     return `${guards}<div class="agent-answer">${mdLite(out.answer || '')}</div>
       <div class="agent-chips">${chips.join(' ')}</div>
       ${findings ? `<details open><summary>Phát hiện (${(a.findings || []).length})</summary><ul class="agent-list">${findings}</ul></details>` : ''}
+      ${trace}
       ${tl ? `<details><summary>Dòng thời gian</summary><ul class="agent-list">${tl}</ul></details>` : ''}
       ${hunt ? `<details open><summary>Giả thuyết săn</summary><ul class="agent-list">${hunt}</ul></details>` : ''}
       ${rp ? `<details open><summary>Kế hoạch ứng phó (khuyến nghị)</summary><ul class="agent-list">${rp}</ul></details>` : ''}
@@ -244,6 +246,22 @@
       ${l2ReportHtml(out)}
       ${followUpHtml(out)}
       ${handoff}`;
+  }
+
+  const ENTITY_LABEL = { src_ip: 'IP', host: 'host', user: 'tài khoản' };
+  function traceHtml(t) {
+    if (!t) return '';
+    const ent = (e) => e ? `${esc(ENTITY_LABEL[e.type] || e.type)} <span class="mono">${esc(e.value)}</span>` : '—';
+    const pivots = (t.pivots || []).map(p => `<li data-hop="${esc(p.hop)}">Bước ${esc(p.hop)}: qua ${ent(p.via)} → alert <span class="mono">${esc(p.alert_id)}</span>
+        → ${(p.new_entities || []).slice(0, 3).map(ent).join(', ')}${p.link_strength === 'weak' ? ' <span class="chip chip-wf plain">liên kết yếu</span>' : ''}</li>`).join('');
+    const chain = (t.kill_chain || []).map(s => `<li>${esc(s.tactic)} <span class="mono">${esc(s.first_seen ? C.relTime(Date.parse(s.first_seen)) : '—')}</span>
+        · ${esc((s.hosts || []).join(', ') || '—')}</li>`).join('');
+    const hosts = (t.hosts || []).map(h => `<li><span class="mono">${esc(h.host)}</span> · ${esc(h.alerts)} alert · cao nhất ${esc(h.max_severity)}
+        · từ bước ${esc(h.first_hop)}${(h.tactics || []).length ? ' · ' + esc(h.tactics.join(', ')) : ''}</li>`).join('');
+    return `<details open data-trace><summary>Truy vết sâu (${esc(t.alerts_traced)} alert, ${esc(t.max_hop_reached)} bước)</summary>
+      ${pivots ? `<b>Đường truy vết</b><ul class="agent-list">${pivots}</ul>` : '<div class="action-note">Không có liên kết mới ngoài alert ban đầu.</div>'}
+      ${chain ? `<b>Chuỗi tactic do detection báo</b><ul class="agent-list">${chain}</ul>` : ''}
+      ${hosts ? `<b>Host trong chuỗi</b><ul class="agent-list">${hosts}</ul>` : ''}</details>`;
   }
 
   function l1HandoffHtml(h) {
@@ -259,9 +277,10 @@
   }
 
   /* INV-01: the agent panel covers the Actions panel, so the next investigative step is offered inside the answer. */
-  const FOLLOW_UPS = { investigate: ['hunt', 'response_plan'], hunt: ['investigate', 'response_plan'],
-    response_plan: ['investigate', 'hunt'] };
+  const FOLLOW_UPS = { investigate: ['trace', 'hunt', 'response_plan'], trace: ['hunt', 'response_plan'],
+    hunt: ['investigate', 'trace', 'response_plan'], response_plan: ['investigate', 'trace', 'hunt'] };
   const FOLLOW_Q = { investigate: ['Điều tra sâu', 'Điều tra sự cố của alert này: dòng thời gian, tương quan host/IP/user, chuỗi tấn công'],
+    trace: ['Truy vết sâu', 'Truy vết sâu alert này: pivot IP/host/tài khoản qua các alert, chuỗi tactic và host bị ảnh hưởng'],
     hunt: ['Săn mối đe doạ', 'Đề xuất giả thuyết săn mối đe doạ và truy vấn cho alert này'],
     response_plan: ['Kế hoạch ứng phó', 'Kế hoạch ứng phó cho alert này (ngăn chặn, loại bỏ, khôi phục, rollback)'] };
   function followUpHtml(out) {

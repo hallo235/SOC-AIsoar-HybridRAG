@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as _FutureTimeout
 from dataclasses import dataclass, field
 from datetime import timedelta, datetime, timezone
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from soar.tool_registry import redact_secrets
 
@@ -355,6 +355,182 @@ def t_hunt_hypotheses(ports: Ports, alert_id: str) -> Dict[str, Any]:
             "note": "Giả thuyết cần kiểm chứng; truy vấn chạy trên Wazuh Dashboard/Indexer bởi analyst, agent không tự chạy."}
 
 
+# ── deep investigation trace (TRACE-01) ──────────────────────────────────────────────────────────────────────────
+
+TRACE_MAX_ALERTS = 150     # alerts kept in one trace (earliest first); the rest are counted
+TRACE_HUB_LIMIT = 25       # an entity seen in more alerts than this is a hub: recorded, never pivoted through
+TRACE_SCAN = 2000          # persisted alerts scanned (same bound as alert.top_sources)
+_TRACE_QUERY_FIELDS = {"src_ip": ("data.srcip",), "host": ("agent.name",),
+                       "user": ("data.srcuser", "data.dstuser", "data.win.eventdata.targetUserName")}
+
+
+def _iso_ts(ts: Optional[float]) -> Optional[str]:
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else None
+
+
+def t_investigation_trace(ports: Ports, alert_id: str, hops: int = 2, window_hours: int = 72) -> Dict[str, Any]:
+    """TRACE-01: multi-hop entity pivot from one alert over persisted alerts (breadth-first, read-only).
+
+    Hop 1 = alerts sharing the seed's src_ip / host / user; hop n+1 = alerts sharing an entity first discovered at hop n.
+    Every link names the entity it went through and how many entity types the reached alert shares with what was
+    already traced (`link_strength` strong ≥ 2, weak = 1 — a single shared IP may be NAT or a scanner). Hub entities
+    (more than TRACE_HUB_LIMIT alerts) are recorded but not pivoted through, so one busy WAF host cannot pull the whole
+    store into the trace. The kill chain lists only tactics that detections reported; nothing is inferred."""
+    from soar.incident_correlation import TACTIC_ORDER, extract_alert
+    aid = _clean_id(alert_id, "alert_id")
+    rec = _find(ports, aid)
+    if not rec:
+        return {"alert_id": aid, "found": False}
+    hops = max(1, min(int(hops or 2), 3))
+    hours = max(1, min(int(window_hours or 72), 168))
+    rows = _recent(ports, limit=TRACE_SCAN)
+    if not any(r.get("alert_id") == rec.get("alert_id") for r in rows):
+        rows = [rec] + rows
+    seed = extract_alert(rec)
+    status_of = {str(r.get("alert_id")): str(r.get("status") or "NEW").upper() for r in rows}
+    status_of.setdefault(seed.alert_id, str(rec.get("status") or "NEW").upper())
+    alerts, untimed, seen_ids = [], 0, set()
+    for i, r in enumerate(rows):
+        a = extract_alert(r, i)
+        if a.alert_id in seen_ids:
+            continue
+        seen_ids.add(a.alert_id)
+        if a.alert_id != seed.alert_id:
+            if not a.ts or not seed.ts:
+                untimed += 1
+                continue
+            if abs(a.ts - seed.ts) > hours * 3600:
+                continue
+        alerts.append(a)
+    by_id = {a.alert_id: a for a in alerts}
+    index: Dict[Tuple[str, str], List[str]] = {}
+    for a in alerts:
+        for typ, val in a.entities.items():
+            index.setdefault((typ, val), []).append(a.alert_id)
+
+    traced: Dict[str, Dict[str, Any]] = {seed.alert_id: {"hop": 0, "via": None, "from_alert": None, "shared": [],
+                                                         "link_strength": "seed"}}
+    known: Dict[Tuple[str, str], Dict[str, Any]] = {(t, v): {"hop": 0, "discovered_by": seed.alert_id}
+                                                    for t, v in seed.entities.items()}
+    hubs: Dict[Tuple[str, str], int] = {}
+    frontier = list(known)
+    truncated = 0
+    for hop in range(1, hops + 1):
+        nxt: List[Tuple[str, str]] = []
+        for ent in frontier:
+            members = index.get(ent, [])
+            if len(members) > TRACE_HUB_LIMIT:
+                hubs[ent] = len(members)
+                continue
+            for mid in members:
+                if mid in traced:
+                    continue
+                if len(traced) >= TRACE_MAX_ALERTS:
+                    truncated += 1
+                    continue
+                a = by_id[mid]
+                shared = sorted(t for t, v in a.entities.items() if (t, v) in known)
+                traced[mid] = {"hop": hop, "via": {"type": ent[0], "value": ent[1]},
+                               "from_alert": known[ent]["discovered_by"], "shared": shared,
+                               "link_strength": "strong" if len(shared) >= 2 else "weak"}
+                for t, v in a.entities.items():
+                    if (t, v) not in known:
+                        known[(t, v)] = {"hop": hop, "discovered_by": mid}
+                        nxt.append((t, v))
+        frontier = nxt
+        if not frontier:
+            break
+
+    members = sorted((by_id[i] for i in traced), key=lambda a: (a.ts or float("inf"), a.alert_id))
+    sev_rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+    timeline, stages, hosts = [], {}, {}
+    for a in members:
+        t = traced[a.alert_id]
+        timeline.append({"alert_id": a.alert_id, "timestamp": _iso_ts(a.ts), "hop": t["hop"], "via": t["via"],
+                         "link_strength": t["link_strength"], "severity": a.severity, "rule_id": a.rule_id,
+                         "description": a.description[:160], "tactics": a.tactics, "techniques": a.techniques[:5],
+                         "status": status_of.get(a.alert_id), **{k: a.entities.get(k) for k in ("src_ip", "host", "user")}})
+        for tac in a.tactics:
+            s = stages.setdefault(tac, {"tactic": tac, "first_seen": a.ts, "alert_ids": [], "hosts": set()})
+            if a.ts and (not s["first_seen"] or a.ts < s["first_seen"]):
+                s["first_seen"] = a.ts
+            if len(s["alert_ids"]) < 5:
+                s["alert_ids"].append(a.alert_id)
+            if a.entities.get("host"):
+                s["hosts"].add(a.entities["host"])
+        h = a.entities.get("host")
+        if h:
+            e = hosts.setdefault(h, {"host": h, "alerts": 0, "max_severity": "UNKNOWN", "tactics": set(),
+                                     "sources": set(), "first_hop": t["hop"], "first_seen": a.ts})
+            e["alerts"] += 1
+            if sev_rank.get(a.severity, 0) > sev_rank.get(e["max_severity"], 0):
+                e["max_severity"] = a.severity
+            e["tactics"].update(a.tactics)
+            if a.entities.get("src_ip"):
+                e["sources"].add(a.entities["src_ip"])
+            e["first_hop"] = min(e["first_hop"], t["hop"])
+            if a.ts and (not e["first_seen"] or a.ts < e["first_seen"]):
+                e["first_seen"] = a.ts
+    order = {name: i for i, name in enumerate(TACTIC_ORDER)}
+    chain = sorted(stages.values(), key=lambda s: (s["first_seen"] or float("inf"), order.get(s["tactic"], 99)))
+    idx = [order.get(s["tactic"], 99) for s in chain]
+    timed = [a for a in members if a.ts]
+    first, last = (timed[0], timed[-1]) if timed else (None, None)
+    pivots = [{"hop": traced[a.alert_id]["hop"], "via": traced[a.alert_id]["via"], "alert_id": a.alert_id,
+               "from_alert": traced[a.alert_id]["from_alert"], "link_strength": traced[a.alert_id]["link_strength"],
+               "new_entities": [{"type": t, "value": v} for (t, v), k in known.items()
+                                if k["discovered_by"] == a.alert_id and k["hop"] > 0]}
+              for a in members if traced[a.alert_id]["hop"] > 0]
+    pivots = [p for p in pivots if p["new_entities"]][:30]
+    queries = []
+    for (typ, val), k in sorted(known.items(), key=lambda kv: kv[1]["hop"]):
+        if k["hop"] == 0:
+            continue
+        q = _dq(_ip(val) if typ == "src_ip" else val)
+        if q:
+            queries.append({"entity": {"type": typ, "value": val}, "hop": k["hop"],
+                            "query": " or ".join(f"{fld}:{q}" for fld in _TRACE_QUERY_FIELDS[typ]),
+                            "purpose": "mở rộng phạm vi: thực thể mới tìm thấy khi truy vết (cần kiểm chứng trên Wazuh)"})
+    limitations = []
+    if not seed.ts:
+        limitations.append("alert gốc không có thời gian nên không xác định được khung thời gian để truy vết")
+    elif untimed:
+        limitations.append(f"{untimed} alert không có thời gian nên không được xét")
+    if hubs:
+        limitations.append("thực thể quá phổ biến không được dùng để truy vết tiếp: "
+                           + ", ".join(f"{t} {v} ({n} alert)" for (t, v), n in list(hubs.items())[:4]))
+    if truncated:
+        limitations.append(f"đã dừng ở {TRACE_MAX_ALERTS} alert; {truncated} alert liên kết khác chưa được đưa vào")
+    if len(rows) >= TRACE_SCAN:
+        limitations.append(f"chỉ quét {TRACE_SCAN} alert gần nhất")
+    return {
+        "found": True, "alert_id": seed.alert_id, "hops": hops, "window_hours": hours, "scanned": len(rows),
+        "seed_entities": dict(seed.entities),
+        "alerts_traced": len(members), "max_hop_reached": max((t["hop"] for t in traced.values()), default=0),
+        "weak_links": sum(1 for t in traced.values() if t["link_strength"] == "weak"),
+        "entities": [{"type": t, "value": v, "hop": k["hop"], "discovered_by": k["discovered_by"],
+                      "alerts": len(index.get((t, v), [])), "hub": (t, v) in hubs}
+                     for (t, v), k in sorted(known.items(), key=lambda kv: (kv[1]["hop"], kv[0]))][:60],
+        "pivots": pivots,
+        "kill_chain": [{"tactic": s["tactic"], "first_seen": _iso_ts(s["first_seen"]), "alert_ids": s["alert_ids"],
+                        "hosts": sorted(s["hosts"])[:6]} for s in chain],
+        "chain_in_attack_order": len(idx) >= 2 and idx == sorted(idx),
+        "hosts": [{**{k: v for k, v in h.items() if k not in ("tactics", "sources", "first_seen")},
+                   "tactics": sorted(h["tactics"]), "sources": sorted(h["sources"])[:6],
+                   "first_seen": _iso_ts(h["first_seen"])}
+                  for h in sorted(hosts.values(), key=lambda h: (h["first_hop"], -h["alerts"]))][:20],
+        "earliest": {"alert_id": first.alert_id, "timestamp": _iso_ts(first.ts), "host": first.entities.get("host"),
+                     "src_ip": first.entities.get("src_ip"), "rule_id": first.rule_id} if first else None,
+        "span_seconds": int(last.ts - first.ts) if first and last else 0,
+        "open_alerts": sum(1 for a in members if status_of.get(a.alert_id) in ("NEW", "ACKNOWLEDGED", "IN_REVIEW", "ESCALATED")),
+        "dismissed_alerts": sum(1 for a in members if status_of.get(a.alert_id) == "DISMISSED"),
+        "timeline": timeline[:60],
+        "follow_up_queries": queries[:12],
+        "limitations": limitations,
+        "note": "Truy vết chỉ đọc dữ liệu alert đã lưu; liên kết là quan hệ thực thể, không phải kết luận tấn công.",
+    }
+
+
 # ── knowledge tools ──────────────────────────────────────────────────────────────────────────────────────────────
 
 def _prov(ch: Any) -> Dict[str, Any]:
@@ -642,6 +818,10 @@ TOOLS: Dict[str, ToolSpec] = {s.name: s for s in [
              {"alert_id": "str"}, t_approval_of_alert, required=("alert_id",)),
     ToolSpec("hunt.hypotheses", "investigation.execute", "Giả thuyết săn và truy vấn DQL từ thực thể của alert",
              {"alert_id": "str"}, t_hunt_hypotheses, required=("alert_id",)),
+    ToolSpec("investigation.trace", "investigation.execute",
+             "Truy vết đa bước: pivot IP/host/user qua các alert đã lưu, chuỗi tactic, host bị ảnh hưởng, truy vấn mở rộng",
+             {"alert_id": "str", "hops": "int", "window_hours": "int"}, t_investigation_trace, timeout_s=12.0,
+             required=("alert_id",)),
     ToolSpec("knowledge.search", "rag.query", "Bằng chứng Hybrid RAG đã hợp nhất của alert (log + vector + graph); "
              "không có alert thì BM25 trên tri thức được quản trị và ChromaDB",
              {"query": "str", "limit": "int", "alert_id": "str"}, t_knowledge_search, timeout_s=10.0, required=("query",)),

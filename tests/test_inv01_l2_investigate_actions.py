@@ -33,7 +33,8 @@ def test_l2_answer_offers_the_next_investigative_step():
     from pathlib import Path
     agent = (Path(__file__).resolve().parents[1] / "soc_dashboard" / "web" / "soc1-agent.js").read_text(encoding="utf-8")
     assert "${followUpHtml(out)}" in agent and "wireFollowUps(wait);" in agent
-    assert "investigate: ['hunt', 'response_plan']" in agent
+    assert "investigate: ['trace', 'hunt', 'response_plan']" in agent  # TRACE-01 (ADR-67) adds the deep trace step
+    assert "trace: ['Truy vết sâu'," in agent
 
 
 def test_inv02_investigation_buttons_never_reach_another_roles_agent():
