@@ -219,21 +219,31 @@
     const ks = a.knowledge_summary;  // CITE-01: how much governed knowledge was used — never which documents
     if (ks && ks.passages) chips.push(`<span class="chip chip-wf plain" data-knowledge-used>Dựa trên ${esc(ks.passages)} nội dung tri thức${ks.verified ? ` (${esc(ks.verified)} đã kiểm duyệt)` : ' (chưa kiểm duyệt)'}</span>`);
     const guards = (out.guards || []).map(g => `<div class="agent-guard">${esc(g)}</div>`).join('');
-    const findings = (a.findings || []).map(f => `<li class="agent-f" data-k="${esc(f.kind)}"><span class="agent-k">${esc(KIND_LABEL[f.kind] || f.kind)}</span>
-        ${mdLite(f.text)}</li>`).join('');
+    // AGENT-02: facts and hypotheses first; data gaps in their own collapsed list, not repeated under uncertainty
+    const fItem = f => `<li class="agent-f" data-k="${esc(f.kind)}"><span class="agent-k">${esc(KIND_LABEL[f.kind] || f.kind)}</span>
+        ${mdLite(f.text)}</li>`;
+    const order = { FACT: 0, HYPOTHESIS: 1 };
+    const main = (a.findings || []).filter(f => f.kind !== 'GAP').sort((x, y) => (order[x.kind] ?? 2) - (order[y.kind] ?? 2));
+    const gapItems = (a.findings || []).filter(f => f.kind === 'GAP');
+    const findings = main.map(fItem).join('');
+    const gapsHtml = gapItems.map(fItem).join('');
+    const gapTexts = new Set(gapItems.map(g => g.text));
     const recs = (a.recommendations || []).map(r => `<li>${esc(r.action)}${r.requires_approval ? ' <span class="chip chip-approval">cần phê duyệt</span>' : ''}</li>`).join('');
-    const unc = (a.uncertainty || []).slice(0, 4).map(u => `<li>${esc(u)}</li>`).join('');
+    const unc = (a.uncertainty || []).filter(u => !gapTexts.has(u)).slice(0, 5).map(u => `<li>${esc(u)}</li>`).join('');
     const tl = (a.timeline || []).slice(0, 12).map(t => `<li><span class="mono">${esc(t.timestamp ? C.relTime(Date.parse(t.timestamp)) : '—')}</span> ${esc(t.severity)} · rule ${esc(t.rule_id)} — ${esc(t.description)}</li>`).join('');
     const hunt = (a.hunting || []).map(h => `<li>${esc(h.hypothesis)}<code class="agent-q">${esc(h.query)}</code></li>`).join('');
     const rp = a.response_plan ? ['containment', 'eradication', 'recovery', 'validation', 'rollback'].map(k =>
       `<li><b>${esc({ containment: 'Ngăn chặn', eradication: 'Loại bỏ', recovery: 'Khôi phục', validation: 'Kiểm chứng', rollback: 'Rollback' }[k])}:</b> ${(a.response_plan[k] || []).map(esc).join(' ')}</li>`).join('') : '';
     const trace = traceHtml(a.trace);  // TRACE-01: multi-hop pivots, tactic chain, affected hosts
+    const inv = investigationHtml(a.investigation_plan);  // AGENT-03: standard deep-investigation procedure
     const tools = (out.tool_calls || []).map(t => `<li><code>${esc(t.tool)}</code> <span class="agent-ts" data-s="${esc(t.status)}">${esc(STATUS_LABEL[t.status] || t.status)}</span> ${esc(t.duration_ms)} ms${t.error ? ' — ' + esc(t.error) : ''}</li>`).join('');
     const handoff = out.handoff_draft ? `<div class="agent-handoff"><button type="button" class="btn btn-sm btn-primary" data-handoff="1">${esc(HANDOFF_LABEL[out.handoff_draft.kind] || 'Gửi bàn giao')}</button>
         <span class="action-note">Lưu quyết định L1 trước khi gửi; người nhận quyết định, bạn không thể tự duyệt bàn giao.</span></div>` : '';
     return `${guards}<div class="agent-answer">${mdLite(out.answer || '')}</div>
       <div class="agent-chips">${chips.join(' ')}</div>
-      ${findings ? `<details open><summary>Phát hiện (${(a.findings || []).length})</summary><ul class="agent-list">${findings}</ul></details>` : ''}
+      ${findings ? `<details open><summary>Phát hiện (${main.length})</summary><ul class="agent-list">${findings}</ul></details>` : ''}
+      ${gapsHtml ? `<details data-gaps><summary>Thiếu dữ liệu (${gapItems.length})</summary><ul class="agent-list">${gapsHtml}</ul></details>` : ''}
+      ${inv}
       ${trace}
       ${tl ? `<details><summary>Dòng thời gian</summary><ul class="agent-list">${tl}</ul></details>` : ''}
       ${hunt ? `<details open><summary>Giả thuyết săn</summary><ul class="agent-list">${hunt}</ul></details>` : ''}
@@ -246,6 +256,19 @@
       ${l2ReportHtml(out)}
       ${followUpHtml(out)}
       ${handoff}`;
+  }
+
+  // AGENT-03: one step = what to check, the pre-filled Wazuh query (copyable), its time window and the decision rule
+  function investigationHtml(p) {
+    if (!p || !(p.steps || []).length) return '';
+    const steps = p.steps.map(s => `<li data-inv-step="${esc(s.step)}"><b>${esc(s.step)}. ${esc(s.title)}</b> — ${esc(s.purpose)}
+        <code class="agent-q">${esc(s.query || 'không có trường để lọc')}</code>
+        <span class="action-note">Khung giờ: ${esc(s.window)} · Thu thập: ${esc(s.evidence)}</span>
+        <div class="agent-decide">Kết luận: ${esc(s.decide)}</div></li>`).join('');
+    const cont = p.containment ? `<li><b>Ứng phó nếu xác nhận:</b> ${esc(p.containment.action)} <span class="chip chip-approval">cần phê duyệt Four-Eyes</span></li>` : '';
+    const miss = (p.missing_inputs || []).length ? `<li class="action-note">Alert thiếu ${esc(p.missing_inputs.join(', '))}: truy vấn không lọc theo các trường này.</li>` : '';
+    return `<details open data-investigation-plan="${esc(p.class)}"><summary>Quy trình điều tra sâu — ${esc(p.title)} (${p.steps.length} bước)</summary>
+      <ol class="agent-list agent-inv">${steps}${cont}${miss}</ol></details>`;
   }
 
   const ENTITY_LABEL = { src_ip: 'IP', host: 'host', user: 'tài khoản' };

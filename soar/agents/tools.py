@@ -98,6 +98,58 @@ def _entities(rec: Dict[str, Any]) -> Dict[str, Any]:
             "source_mode": a.source_mode}
 
 
+_CN_RE = re.compile(r"^\s*CN=([^,]+)", re.I)
+
+
+def _detection(rec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """AGENT-02: what the detection itself says, read from the persisted raw event: rule groups, the Windows actor /
+    object / member of the event, and — for a lab rule — the partner's detection contract (scenario, category, the
+    techniques the rule is meant to detect). Contract techniques are what the rule is FOR, never MITRE observed in the
+    telemetry; the analytics keep them as hypotheses."""
+    src = rec.get("source_alert") if isinstance(rec.get("source_alert"), dict) else rec
+    raw = src.get("raw_event") if isinstance(src.get("raw_event"), dict) else {}
+    if isinstance(raw.get("alert"), dict):
+        raw = raw["alert"]
+    if not raw:
+        return None
+    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
+    groups = rule.get("groups") or []
+    groups = [str(g).strip().lower() for g in ([groups] if isinstance(groups, str) else groups) if str(g).strip()]
+    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+    win = data.get("win") if isinstance(data.get("win"), dict) else {}
+    ev = win.get("eventdata") if isinstance(win.get("eventdata"), dict) else {}
+    sysd = win.get("system") if isinstance(win.get("system"), dict) else {}
+
+    def clean(v: Any) -> Optional[str]:
+        s = str(v or "").strip()
+        m = _CN_RE.match(s)
+        s = (m.group(1) if m else s).strip()[:120]
+        return s if s and s not in ("-", "unknown", "N/A") else None
+
+    out: Dict[str, Any] = {"groups": groups[:12], "event_id": clean(sysd.get("eventID")),
+                           "actor": clean(ev.get("subjectUserName")), "object": clean(ev.get("targetUserName")),
+                           "member": clean(ev.get("memberName"))}
+    # AGENT-03: the request of a web alert (path + query = the payload under investigation) and its HTTP status
+    url = str(data.get("url") or data.get("url_path") or src.get("url_path") or "").strip()
+    if url:
+        out["url"] = url[:240]
+    status = str(data.get("id") or data.get("status") or src.get("http_status") or "").strip()
+    if status.isdigit() and len(status) == 3:
+        out["http_status"] = status
+    ua = str(data.get("user_agent") or src.get("user_agent") or "").strip()
+    if ua:
+        out["user_agent"] = ua[:120]
+    try:
+        from soar.detection_catalog import match_detection
+        det = match_detection(raw)
+    except Exception:
+        det = None
+    if det:
+        out["contract"] = {"scenario": det.scenario, "attack_type": det.attack_type, "category": det.category,
+                           "mitre": list(det.mitre)[:4], "playbook": det.playbook_id}
+    return {k: v for k, v in out.items() if v not in (None, [], "")} or None
+
+
 def _approval(rec: Dict[str, Any]) -> Dict[str, Any]:
     from soar.approval_store import effective_approval_status
     appr = rec.get("approval") or (rec.get("analyst_review") or {}).get("approval") or {}
@@ -149,6 +201,7 @@ def t_alert_get(ports: Ports, alert_id: str) -> Dict[str, Any]:
         "attack_type": rec.get("attack_type"), "domain": rec.get("domain"), "risk_score": rec.get("risk_score"),
         "pipeline_confidence": rec.get("confidence"), "summary": str(rec.get("summary") or "")[:600],
         "source_mode": rec.get("source_mode"), "created_at": rec.get("created_at"),
+        "timestamp": (ent["timestamp"].isoformat() if hasattr(ent["timestamp"], "isoformat") else ent["timestamp"]),
         "rule_id": ent["rule_id"], "rule_description": ent["description"], "src_ip": ent["src_ip"],
         "host": ent["host"], "user": ent["user"], "tactics": ent["tactics"], "techniques": ent["techniques"],
         "recommended_action": rec.get("recommended_action") or ((rec.get("proposed_actions") or [{}])[0] or {}).get("action"),
@@ -158,7 +211,7 @@ def t_alert_get(ports: Ports, alert_id: str) -> Dict[str, Any]:
         "prompt_injection_flags": len((hybrid or {}).get("flagged_prompt_injection") or []) if isinstance(hybrid, dict) else 0,
         "evidence_count": len(evidence), "evidence_categories": dict(cats),
         "evidence_titles": [str(e.get("title") or e.get("entity_value") or "")[:120] for e in evidence[:6] if isinstance(e, dict)],
-        "approval": _approval(rec),
+        "approval": _approval(rec), "detection": _detection(rec),
         "analyst_status_history": [
             {"status": h.get("status"), "by": h.get("reviewed_by") or h.get("by"), "note": str(h.get("decision_note") or "")[:160]}
             for h in ((rec.get("analyst_review") or {}).get("history") or [])[-5:] if isinstance(h, dict)],

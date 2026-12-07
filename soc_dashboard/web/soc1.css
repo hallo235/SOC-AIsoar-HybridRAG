@@ -1455,6 +1455,8 @@ button.notif-pill.has-unread #notif-count { color: var(--sev-high, #f97316); fon
 .agent-f[data-k="FACT"] .agent-k { color: #4cc38a; } .agent-f[data-k="HYPOTHESIS"] .agent-k { color: #e0a43a; } .agent-f[data-k="GAP"] .agent-k { color: #e07b7b; }
 .agent-ref, .agent-ev { font-family: var(--font-mono); font-size: 10.5px; padding: 0 4px; border-radius: 4px; background: var(--bg-card); border: 1px solid var(--border-subtle); color: var(--text-secondary); }
 .agent-ts[data-s="SUCCESS"] { color: #4cc38a; } .agent-ts[data-s="DENIED"], .agent-ts[data-s="ERROR"], .agent-ts[data-s="UNAVAILABLE"] { color: #e07b7b; }
+.agent-inv > li { margin-bottom: 6px; }
+.agent-decide { margin-top: 2px; }
 .agent-q { display: block; margin-top: 3px; white-space: pre-wrap; word-break: break-all; font-size: 11px; }
 .agent-guard { margin-bottom: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(201,138,26,.12); color: #e0a43a; font-size: 12px; }
 .agent-handoff { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }

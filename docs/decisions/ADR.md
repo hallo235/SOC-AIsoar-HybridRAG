@@ -798,3 +798,62 @@ and the earliest linked alert; an isolated alert gets no extra text.
 an exact in-flight age (rejected: schema change, needs a full release).
 **Consequences:** code-only patch; no `.env` change needed (defaults keep current behaviour). Raising
 `SOAR_WORKER_PROCESSES` on the VM is an owner decision and multiplies outbound calls (Gemini quota, Wazuh API).
+
+## ADR-70 — Measured pipeline optimisation after the live S7/S8 run: warm-up, Gemini cooldown, lab-contract anchors, acceptance report (2026-12-07, owner)
+**Context:** live S7/S8 run on the VM (2026-12-07 18:31–18:33, 3 alerts, all PROCESSED at attempt 1). Stored stage
+timings showed: the first alert after a worker restart spent 10.8 s in INGESTION and 8.2 s in GRAPH_ENRICHMENT (the next
+ones < 4 s and ~10 ms); Google answered 503 to 4 of 5 Gemini calls and every alert called the failing primary again; the
+lab rules 100304/100305 carry no `rule.mitre`, so the graph channel returned NOT_FOUND and both S8 alerts ended
+INSUFFICIENT_EVIDENCE; collecting the acceptance figures needed hand-written SQL on the VM. Owner: optimise the queue
+and agent knowledge, make the figures easy to accept, remove what is not needed, deploy on both sides.
+**Decision:** (1) WARM-01: `SOAROrchestrator.warm_up()` builds the BM25 index, imports the entity/LLM modules and (live
+enrichment only) opens the verified Neo4j drivers; the worker runs it once before the first claim. Every step is
+independent and never raises; `SOAR_WORKER_WARMUP=0` disables it. (2) GEM-CD-01: `ModelRouter` skips a model that
+answered 503/timeout for `SOAR_GEMINI_UNAVAILABLE_COOLDOWN_SECONDS` (default 30, 0 = off): the next alert goes straight
+to the verified fallback, or degrades to AI_DEGRADED at once when both cool down. 429 starts no cooldown (unchanged
+quota rule); a success clears it; the skipped attempt is recorded (`skipped: cooldown`). (3) KB-LAB-01: when Wazuh
+tagged no MITRE ID, the partner contract's IDs (`detection_catalog.yaml`, ADR-42) are retrieval anchors for the graph
+query, the BM25 query (+ playbook id) and MITRE licensing; they are stored as `contract_mitre_ids`, never as
+`alert_mitre_ids` (observed telemetry). (4) REPORT-01: `soar report pipeline --since … [--format table|json|csv]`
+prints the event→ingress pairing, queue status/attempts, end-to-end and per-stage times, triage, knowledge status,
+Gemini outcome and approval state, plus a summary (p50/p95/max, stuck > 2 min, DLQ, degraded AI, executed actions).
+(5) CLEAN-02: 481 unused imports removed (ruff F401); 8 imports another module re-uses are kept with `noqa`.
+**Alternatives:** keep calling the primary on every alert (rejected: measured 1–5 s lost per alert during an outage);
+teach `classify_alert` the lab rules (rejected: changes WAF playbook mapping for every alert; the contract already
+applies after retrieval); let the agent write knowledge (rejected by the owner 2026-12-07: knowledge is added by the
+lead through the governed pipeline, agents stay read-only).
+**Consequences:** two new optional env variables (defaults safe, `.env` needs no change). The VM needs a FULL release
+(HEALTH-01 changed `requirements.txt`: `langchain-chroma` is missing on the VM, which is why `vector_rag` was DEGRADED on
+every alert). `SOAR_WORKER_PROCESSES=2` on the VM is chosen by the owner's standing authorisation: worker RSS 265 MB,
+1.36 GB available, Gemini concurrency still bounded by `SOAR_GEMINI_MAX_CONCURRENCY` per process.
+
+## ADR-71 — SQL injection rule from live payloads, L2 reasoning, standard deep-investigation procedures scored ≥ 9/10 (2026-12-07, owner)
+**Context:** live web01 alerts (2026-12-07 16:32–16:37): Wazuh rule 31151 ("multiple 400 errors", groups web_scan/recon)
+carrying sqlmap payloads was triaged as reconnaissance (WAF-008) because the SQLi keywords were matched on the
+percent-encoded URL; the stored `attack_type` was Gemini's free text (`sql_injection`, `sql_injection_scan`, …). On a
+live S8 alert the L2 assistant mixed English, repeated gaps and gave no concrete next step (AGENT-02, another session).
+Both agents ended with generic advice ("kiểm tra trên Wazuh…"). Owner: "đảm bảo agent được cải thiện đưa ra kiến nghị
+điều tra sâu, … các nghiệp vụ phải chuẩn hoá chấm điểm đạt 9.0 / 10".
+**Decision:** (1) SQLI-02: `sqli_payload_signature` decodes the URL twice and matches SQL syntax in the query string only
+(tautology, UNION, CASE subquery, time/error based, stacked, comment terminator, schema probe); a match is a strong
+`request_payload` signal ahead of the rule groups (the overridden recon group stays in `conflicts`). The stored
+`attack_type` is the lab contract label, then the classifier's canonical name (`ATTACK_DISPLAY_NAME`), and only then the
+model's label. (2) AGENT-02: detection facts (actor/object/member, contract techniques as HYPOTHESIS only), Vietnamese
+limitations, gaps listed once, answer split into Sự thật / Giả thuyết / Bước tiếp theo. (3) AGENT-03:
+`soar/agents/investigation.py` holds one standard procedure per attack class (sqli, web_attack, web_scan, web_bruteforce,
+ad_bruteforce, host_bruteforce, account_created, priv_group_change, port_scan, zone_violation, waf_block, generic). Each
+step = what to check, why, the Wazuh query pre-filled with the alert's IP/host/actor/member, the time window around the
+alert, the evidence to collect, and the decision rule. L1 gets the first two checks and puts the full plan in the L2
+escalation package; every L2 task with an alert (investigate, trace = "điều tra sâu", hunt, response plan) carries the
+full plan; the console shows it with copyable queries. Recommendations from the plan are read-only checks; containment
+stays `requires_approval: true`, `executed: false`. Unknown entities are reported as missing, never filled in.
+(4) `soar/agents/quality.py`: an eight-criterion rubric (grounding 15, separation 10, depth 20, scenario 20,
+governance 15, gaps 5, language 10, escalation 5) computed from the answer only, no model judging.
+**Evidence:** `tests/test_agent03_investigation_quality.py` runs S1, S2, S4–S8, 31151 sqlmap, 31151 Hydra and 5710 SSH
+through the hermetic pipeline, L1 triage + L2 deep investigation (22 answers): 9.85/10 overall (L1 9.93, L2 9.77, lowest
+answer 9.5); the same rubric with the procedures removed scores 5.96. The rubric is ours (self-assessment), so the test
+also checks the structural rules directly (read-only steps, Four-Eyes containment, no invented entities).
+**Alternatives:** let Gemini write the investigation steps (rejected: not reproducible, can invent Event IDs and
+entities); a free-text checklist per playbook YAML (rejected: no entity pre-filling, not testable per scenario).
+**Consequences:** code-only; no schema, env or contract change. The quality suite is a regression guard: a procedure
+change that drops below 9.0 overall or 8.0 for one answer fails CI.

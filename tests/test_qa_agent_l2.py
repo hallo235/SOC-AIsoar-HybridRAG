@@ -219,7 +219,8 @@ def test_alerts_outside_the_30_minute_window_are_not_merged():
     assert _incident(i1)["alert_ids"] == [i1]
     assert _incident(i2)["alert_ids"] == [i2]
     a = _run("Điều tra sự cố", i1)["analysis"]
-    assert any(f["kind"] == "GAP" and "single alert" in f["text"] for f in a["findings"])
+    # AGENT-02: the correlation limitation is reported in Vietnamese ("single alert: …" in incident_correlation)
+    assert any(f["kind"] == "GAP" and "chỉ có một alert" in f["text"] for f in a["findings"])
 
 
 # ── no unsupported claims ─────────────────────────────────────────────────────────────────────────────────────

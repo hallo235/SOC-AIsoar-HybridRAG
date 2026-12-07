@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence, Set
 
 from soar.agents.analytics import ANALYZERS
+from soar.agents.investigation import plan_text
 from soar.agents.intent import fold, model_for  # noqa: F401  (fold re-exported: ASK-02 callers)
 from soar.agents.profiles import PROFILES, AgentProfile, entitled_profiles, resolve_profile
 from soar.agents.store import AgentStore
@@ -157,7 +158,10 @@ def _args_for(tool: str, plan: Plan, results: Dict[str, Dict[str, Any]], message
                                      " ".join(alert.get("techniques") or [])) if x).strip()
         return {"query": (q or message)[:300], "alert_id": plan.alert_id}
     if tool == "mitre.lookup":
-        techs = alert.get("techniques") or re.findall(r"\bT\d{4}(?:\.\d{3})?\b", message or "")
+        # AGENT-02: a lab rule carries no rule.mitre; its contract technique is looked up as CONTEXT (the analytics
+        # label it as the rule's purpose, never as an observed technique)
+        techs = (alert.get("techniques") or re.findall(r"\bT\d{4}(?:\.\d{3})?\b", message or "")
+                 or ((alert.get("detection") or {}).get("contract") or {}).get("mitre") or [])
         return {"technique_id": techs[0]} if techs else None
     if tool == "alert.top_sources":
         text = fold(message)
@@ -280,19 +284,29 @@ def _deterministic_answer(result: Dict[str, Any], plan: Plan) -> str:
     if result.get("classification"):
         conf = result.get("confidence") or {}
         lines.append(f"Phân loại sơ bộ: {result['classification']} · độ tin cậy {conf.get('level')} ({conf.get('score')}).")
+    # AGENT-02: one line per item (the answer used to be one dense paragraph per section)
     facts = [i for i in result.get("findings", []) if i["kind"] == "FACT"][:6]
     hyps = [i for i in result.get("findings", []) if i["kind"] == "HYPOTHESIS"][:3]
+    gaps = [i for i in result.get("findings", []) if i["kind"] == "GAP"]
     if facts:
-        lines.append("Sự thật: " + " ".join(strip_citations(i["text"]) for i in facts))
+        lines.append("**Sự thật**")
+        lines.extend("• " + strip_citations(i["text"]) for i in facts)
     if hyps:
-        lines.append("Giả thuyết cần kiểm chứng: " + " ".join(strip_citations(i["text"]) for i in hyps))
+        lines.append("**Giả thuyết cần kiểm chứng**")
+        lines.extend("• " + strip_citations(i["text"]) for i in hyps)
     esc = result.get("escalation")
     if esc:
         lines.append(("Khuyến nghị chuyển L2: " if esc.get("recommended") else "Chưa cần chuyển L2: ")
                      + "; ".join(esc.get("reasons") or []))
     recs = result.get("recommendations") or []
     if recs:
-        lines.append("Đề xuất: " + "; ".join(r["action"] for r in recs[:4]) + " (chỉ khuyến nghị, executed: false).")
+        lines.append("**Bước tiếp theo** (chỉ khuyến nghị, executed: false)")
+        lines.extend("• " + r["action"] for r in recs[:4])
+    plan_ = result.get("investigation_plan")
+    if plan_ and plan_.get("steps"):  # AGENT-03: the standard deep-investigation procedure of the attack class
+        lines.extend(plan_text(plan_))
+    if gaps:
+        lines.append(f"{len(gaps)} điểm thiếu dữ liệu làm giảm độ tin cậy — xem mục Thiếu dữ liệu.")
     return "\n".join(lines)
 
 
@@ -476,7 +490,7 @@ class AgentRuntime:
         compact = {k: analysis.get(k) for k in ("headline", "classification", "severity", "findings", "confidence",
                                                 "escalation", "risk", "not_observed", "recommendations", "uncertainty",
                                                 "hunting", "response_plan", "metrics", "l1_handoff", "knowledge", "mitre",
-                                                "trace")
+                                                "trace", "investigation_plan")
                    if analysis.get(k) is not None}
         if compact.get("knowledge"):  # the model gets the content, not the source names it must not cite
             compact["knowledge"] = [{"text": k.get("excerpt"), "verified": k.get("verified")} for k in compact["knowledge"]]

@@ -13,6 +13,8 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from .investigation import deep_investigation, plan_recommendations
+
 FACT, HYPOTHESIS, GAP = "FACT", "HYPOTHESIS", "GAP"
 CONFIDENCE_CAP = 0.85  # an agent never reports certainty
 SEVERITY_RANK = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0, "UNKNOWN": 0}
@@ -91,7 +93,12 @@ def _fused_knowledge(kb: Dict[str, Any], kref: str, f: Findings) -> int:
             f.add(GAP, f"Bộ truy xuất {name} ở trạng thái {r.get('status')} ({r.get('method') or '?'}).", kref)
             gaps += 1
     if kb.get("rag_status") == "INSUFFICIENT_EVIDENCE":
-        f.add(GAP, "Hybrid RAG không đủ bằng chứng: " + "; ".join(kb.get("status_reasons") or [])[:300] + ".", kref)
+        # AGENT-02: a retriever already reported as degraded above is not repeated inside this gap (it was, with
+        # ".;" / ".." punctuation, and counted twice against confidence)
+        degraded = {n for n, r in (kb.get("retrievers") or {}).items() if (r or {}).get("status") in ("FAILED", "DEGRADED")}
+        reasons = [str(x).strip().rstrip(".; ") for x in kb.get("status_reasons") or []]
+        reasons = [x for x in reasons if x and not any(x.startswith(n) for n in degraded)]
+        f.add(GAP, "Hybrid RAG không đủ bằng chứng" + (": " + "; ".join(reasons)[:300] if reasons else "") + ".", kref)
         gaps += 1
     for c in (kb.get("conflicts") or [])[:2]:
         f.add(GAP, f"Mâu thuẫn bằng chứng: {c}", kref)
@@ -220,9 +227,9 @@ def analyze_l1(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
         esc_reasons.append("nhiều kỹ thuật ATT&CK trên cùng alert")  # QA-L1-1: tactics of ONE technique do not count
     escalate = bool(esc_reasons) and label not in ("FALSE_POSITIVE_LIKELY", "LOW_PRIORITY")
     recs = [{"action": "Nhận xử lý (Acknowledge) và ghi chú kết quả kiểm tra", "requires_approval": False}]
-    if alert.get("src_ip"):
-        recs.append({"action": f"Kiểm tra trên Wazuh các sự kiện khác của {alert['src_ip']} (đăng nhập thành công, host khác)",
-                     "requires_approval": False})
+    # AGENT-03: the first checks of the standard procedure for this attack class, with pre-filled Wazuh queries
+    l1_plan = deep_investigation(alert, depth="l1")
+    recs.extend(plan_recommendations(l1_plan, limit=2))
     if label == "FALSE_POSITIVE_LIKELY":
         recs.append({"action": "Nếu xác nhận nhiễu: đóng là BỎ QUA kèm lý do, đề xuất kỹ sư tinh chỉnh rule",
                      "requires_approval": False})
@@ -246,7 +253,7 @@ def analyze_l1(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
         "classification": label, "severity": sev, "alert_id": alert.get("alert_id"),
         "findings": f.items, "knowledge_context": f.context, "confidence": _confidence(0.5, plus, gaps, reasons or [f"{plus} sự thật, {gaps} khoảng trống"]),
         "escalation": {"recommended": escalate, "reasons": esc_reasons or ["không có tiêu chí chuyển L2"]},
-        "recommendations": recs, "uncertainty": uncertainty,
+        "recommendations": recs, "uncertainty": uncertainty, "investigation_plan": l1_plan,
     }
     if task == "escalation" or escalate:
         result["handoff_draft"] = {
@@ -257,7 +264,8 @@ def analyze_l1(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
                         "facts": [i["text"] for i in f.items if i["kind"] == FACT],
                         "hypotheses": [i["text"] for i in f.items if i["kind"] == HYPOTHESIS],
                         "gaps": [i["text"] for i in f.items if i["kind"] == GAP],
-                        "questions_for_l2": _l2_questions(alert, repeated)}}
+                        "questions_for_l2": _l2_questions(alert, repeated),
+                        "investigation_plan": deep_investigation(alert, depth="l2")}}
     return result
 
 
@@ -386,6 +394,79 @@ def _queue_result(results: Dict[str, Dict[str, Any]], f: Findings, gaps: int) ->
 
 # ── SOC L2 ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
+_LIMITATION_VI = (  # AGENT-02: incident_correlation writes English limitations; the L2 answer is Vietnamese
+    (re.compile(r"^single alert: no correlated activity within the window$"),
+     lambda m: "chỉ có một alert, không có hoạt động liên quan trong cửa sổ thời gian"),
+    (re.compile(r"^alert without a parseable timestamp: not time-correlated$"),
+     lambda m: "có alert không đọc được thời gian nên không tương quan theo thời gian"),
+    (re.compile(r"^(\d+) alert\(s\) carry no MITRE tactic from the detection$"),
+     lambda m: f"{m.group(1)} alert không được detection gắn tactic MITRE nên chưa dựng được chuỗi tấn công"),
+    (re.compile(r"^hub entities not used for linking \(too many alerts\): (.*)$"),
+     lambda m: f"thực thể quá phổ biến không được dùng để liên kết: {m.group(1)}"),
+)
+
+
+def _vi_limitation(text: str) -> str:
+    s = str(text or "").strip().rstrip(".")
+    for rx, fmt in _LIMITATION_VI:
+        m = rx.match(s)
+        if m:
+            return fmt(m)
+    return s
+
+
+# AGENT-02: rule groups that name an ATT&CK tactic (lab and Wazuh rule sets) — what the RULE is about, not an observation
+_GROUP_TACTIC = {"privilege_escalation": "privilege-escalation", "persistence": "persistence",
+                 "lateral_movement": "lateral-movement", "exfiltration": "exfiltration",
+                 "command_and_control": "command-and-control", "c2": "command-and-control"}
+_GROUP_CHANGE = {"group_changed", "privilege_escalation"}
+_ACCOUNT_CREATED = {"adduser", "account_created"}
+
+
+def _detection_findings(alert: Dict[str, Any], det: Dict[str, Any], aref: str, f: Findings,
+                        recs: List[Dict[str, Any]]) -> Tuple[List[str], List[str]]:
+    """AGENT-02: what the detection says (actor / object / member of the event) as FACTS; what the rule is meant to
+    detect (lab contract techniques, tactic-named rule groups) and its usual meaning as HYPOTHESES with concrete checks.
+    Returns (tactic keys the rule implies, user names that are really groups/objects of the event)."""
+    groups = set(det.get("groups") or [])
+    actor, obj, member = det.get("actor"), det.get("object"), det.get("member")
+    host = alert.get("host") or "host"
+    implied = sorted({_GROUP_TACTIC[g] for g in groups if g in _GROUP_TACTIC})
+    group_like: List[str] = []
+    contract = det.get("contract") or {}
+    if groups & _GROUP_CHANGE and (actor or obj):
+        f.add(FACT, f"Sự kiện thay đổi nhóm{(' ' + det['event_id']) if det.get('event_id') else ''}: tài khoản thực hiện "
+                    f"{actor or '?'}, nhóm bị thay đổi {obj or '?'}" + (f", thành viên được thêm {member}" if member else "")
+                    + ".", aref)
+        if obj:
+            group_like.append(obj)
+        f.add(HYPOTHESIS, f"Thêm thành viên vào nhóm đặc quyền {obj or '?'}: nếu không có yêu cầu thay đổi đã được duyệt, "
+                          f"đây có thể là leo thang đặc quyền hoặc tạo chỗ bám (persistence) bằng tài khoản "
+                          f"{actor or '?'} đã bị chiếm; cần xác minh với chủ tài khoản.", aref)
+        recs.append({"action": f"Đối chiếu thay đổi trên nhóm {obj or '?'} với phiếu thay đổi/được phê duyệt; xác nhận trực "
+                               f"tiếp với chủ tài khoản {actor or '?'}", "requires_approval": False})
+        if actor:
+            recs.append({"action": f"Truy vấn Wazuh các lần đăng nhập (4624/4625) của {actor} trên {host} trong 24 giờ trước: "
+                                   "IP nguồn, logon type, giờ bất thường", "requires_approval": False})
+        recs.append({"action": f"Kiểm tra danh sách thành viên hiện tại của nhóm {obj or '?'}; gỡ thành viên lạ chỉ qua "
+                               "quy trình phê duyệt Four-Eyes", "requires_approval": True})
+    elif groups & _ACCOUNT_CREATED and (actor or obj):
+        f.add(FACT, f"Sự kiện tạo tài khoản{(' ' + det['event_id']) if det.get('event_id') else ''}: tài khoản thực hiện "
+                    f"{actor or '?'}, tài khoản mới {obj or '?'}.", aref)
+        f.add(HYPOTHESIS, f"Tài khoản mới {obj or '?'} có thể là tài khoản cửa hậu (persistence) nếu không có yêu cầu "
+                          "tạo được duyệt; cần xác minh.", aref)
+        recs.append({"action": f"Xác minh yêu cầu tạo tài khoản {obj or '?'} với {actor or 'người thực hiện'}; theo dõi "
+                               "đăng nhập đầu tiên và nhóm được gán cho tài khoản này", "requires_approval": False})
+    elif actor and obj and actor != obj:
+        f.add(FACT, f"Sự kiện Windows{(' ' + det['event_id']) if det.get('event_id') else ''}: tài khoản thực hiện "
+                    f"{actor}, đối tượng {obj}.", aref)
+    if contract.get("mitre") and not alert.get("techniques"):
+        f.add(HYPOTHESIS, f"Theo hợp đồng phát hiện của lab ({contract.get('scenario')}, nhóm {contract.get('category')}), "
+                          f"rule này nhằm phát hiện kỹ thuật {', '.join(contract['mitre'])} — đó là mục đích của rule, "
+                          "chưa phải kỹ thuật quan sát được trong log; cần xác minh trên sự kiện gốc.", aref)
+    return implied, group_like
+
+
 def _asset_criticality(host: Optional[str]) -> Optional[str]:
     raw = os.getenv("SOAR_ASSET_CRITICALITY", "")  # e.g. "dc01:CRITICAL,web01:HIGH" (names only, no addresses)
     for part in raw.split(","):
@@ -414,10 +495,17 @@ def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
         return {"task": task, "headline": "Thiếu dữ liệu để điều tra", "findings": f.items,
                 "confidence": _confidence(0.3, 0, gaps + 1, []), "recommendations": [],
                 "uncertainty": ["Chọn một alert rồi hỏi lại."]}
-    if task == "trace":
-        return _trace_result(results, alert, aref, f, gaps)
+    if task == "trace":  # AGENT-03: "điều tra sâu" routes here — the trace also carries the standard procedure
+        res = _trace_result(results, alert, aref, f, gaps)
+        res["investigation_plan"] = deep_investigation(alert, depth="l2")
+        return res
     plus = 0
     f.add(FACT, f"Alert {alert['alert_id']}: {alert.get('severity')}, rule {alert.get('rule_id') or '?'} — {alert.get('rule_description') or alert.get('attack_type') or ''}.", aref)
+    domain_recs: List[Dict[str, Any]] = []
+    implied_tactics: List[str] = []
+    group_like: List[str] = []
+    if isinstance(alert.get("detection"), dict):
+        implied_tactics, group_like = _detection_findings(alert, alert["detection"], aref, f, domain_recs)
     inc = (corr or {}).get("incident") if corr else None
     timeline: List[Dict[str, Any]] = []
     risk: Dict[str, Any] = {}
@@ -432,13 +520,17 @@ def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
         plus += 1
         if len(entities.get("host") or []) > 1:
             f.add(FACT, f"Liên quan {len(entities['host'])} host: {', '.join(entities['host'][:6])}.", cref)
-        if len(entities.get("user") or []) > 0:
-            f.add(FACT, f"Danh tính liên quan: {', '.join(entities['user'][:6])}.", cref)
+        # AGENT-02: for a group change the Windows targetUserName is the GROUP (e.g. "Domain Admins"), not a person
+        accounts = [u for u in entities.get("user") or [] if u not in group_like]
+        groups_seen = [u for u in entities.get("user") or [] if u in group_like]
+        if accounts:  # the changed group is already stated by the event finding
+            f.add(FACT, "Tài khoản liên quan trong sự cố: " + ", ".join(accounts[:6])
+                  + ("; nhóm bị thay đổi: " + ", ".join(groups_seen[:3]) if groups_seen else "") + ".", cref)
         if observed_tactics:
             f.add(FACT, f"Tactic do detection báo: {', '.join(t.replace('-', ' ') for t in observed_tactics)} (tiến trình {inc['attack_chain'].get('progression')}).", cref)
             plus += 1
         for lim in inc.get("limitations") or []:
-            f.add(GAP, f"Giới hạn tương quan: {lim}.", cref)
+            f.add(GAP, f"Giới hạn tương quan: {_vi_limitation(lim)}.", cref)
             gaps += 1
         risk = dict(inc.get("risk") or {})
     else:
@@ -450,14 +542,21 @@ def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
     trace_summary = _trace_scope(results, alert, entities, f) if task == "investigate" else None
     if trace_summary:
         plus += 1
-    not_observed = [f"{label}: không có bằng chứng trong dữ liệu (không detection nào báo tactic này)."
+    not_observed = [(f"{label}: detection không gắn tactic này, nhưng rule thuộc nhóm phát hiện {key.replace('-', '_')} "
+                     "— chưa xác nhận, cần kiểm chứng trên log gốc.") if key in implied_tactics else
+                    f"{label}: không có bằng chứng trong dữ liệu (không detection nào báo tactic này)."
                     for key, label in UNVERIFIED_TACTICS.items() if key not in observed_tactics]
+    not_observed.sort(key=lambda s: "chưa xác nhận" not in s)  # what the rule implies comes first
     gaps += _knowledge(results, f)
     mitre, mref = _ok(results, "mitre.lookup")
     if mitre and mitre.get("technique_id"):
-        if mitre.get("title"):
+        observed_tech = mitre["technique_id"] in (alert.get("techniques") or [])
+        if mitre.get("title") and observed_tech:
             f.add(FACT, f"MITRE {mitre['technique_id']}: {mitre['title']} (tactic {mitre.get('tactic') or '?'}, nguồn {mitre.get('source')}).", mref)
-        else:
+        elif mitre.get("title"):  # AGENT-02: looked up from the lab contract, so it describes the rule's purpose only
+            f.add(HYPOTHESIS, f"Kỹ thuật dự kiến của rule {mitre['technique_id']} — {mitre['title']} (tactic "
+                              f"{mitre.get('tactic') or '?'}): ngữ cảnh để kiểm chứng, không phải quan sát.", mref)
+        elif observed_tech:  # a contract technique missing from the SKG is not a gap in the alert's data
             f.add(GAP, f"Kỹ thuật {mitre['technique_id']} không có trong SKG cục bộ.", mref)
     if alert.get("prompt_injection_flags"):
         f.add(FACT, f"{alert['prompt_injection_flags']} trường của alert chứa mẫu prompt injection — coi là nội dung của kẻ tấn công.", aref)
@@ -507,7 +606,10 @@ def analyze_l2(task: str, results: Dict[str, Dict[str, Any]], message: str) -> D
                         "not_observed": not_observed}}
     else:
         result["headline"] = f"Điều tra: rủi ro {risk.get('band', '?')} ({risk.get('score', '?')}/100)"
-    recs = [{"action": "Xác minh các giả thuyết bằng truy vấn trên Wazuh trước khi kết luận", "requires_approval": False}]
+    # AGENT-03: the standard deep-investigation procedure of the attack class replaces the generic "verify on Wazuh"
+    inv_plan = deep_investigation(alert, depth="l2")
+    result["investigation_plan"] = inv_plan
+    recs = domain_recs[:2] + plan_recommendations(inv_plan, limit=4)
     if approval.get("status") == "PENDING":
         recs.append({"action": f"Quyết định đề xuất {approval.get('action')} → {approval.get('target')} ở màn Duyệt phản ứng (không được duyệt yêu cầu của chính mình)",
                      "requires_approval": True})
