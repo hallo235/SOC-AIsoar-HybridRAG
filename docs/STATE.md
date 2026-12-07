@@ -42,7 +42,7 @@
 ## 3. Latest verified test results
 | Date | Command | Result |
 |---|---|---|
-| 2026-12-07 | working tree on `fa1833a` + TRACE-01/CLEAN-01, WQ-01, UI-BURST-01 (uncommitted): `python -m pytest -rf -q -p no:cacheprovider` | **2086 passed, 63 skipped, 0 failed** (SQLite hermetic) |
+| 2026-12-07 | working tree on `fa1833a` + TRACE-01..02, WQ-01, UI-BURST-01, QH-01, QW-02: `python -m pytest -rf -q -p no:cacheprovider` | **2103 passed, 63 skipped, 0 failed** (SQLite hermetic) |
 | 2026-12-04 | release HEAD `9ab7d2e`: `python -m pytest -rs -q -p no:cacheprovider` | **2039 passed, 63 skipped, 0 failed** (SQLite hermetic) |
 | 2026-12-04 | same suite, `SOAR_EPHEMERAL_PG_URL=…/soar_release_ephemeral` (fresh PostgreSQL 18, migrated to head) | **2095 passed, 7 skipped, 0 failed** (cluster deleted afterwards) |
 | 2026-12-03 | browser (isolated :8766 demo copies): ADR-62 / ADR-61 / assistant / INV-01 | 86/86, 64/64, 10/10, 19/19 |

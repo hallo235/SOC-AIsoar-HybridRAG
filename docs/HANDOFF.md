@@ -4,6 +4,13 @@
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
 
+## 0--------. Queue health + worker processes + investigate reads trace 2026-12-07 (lead) — ADR-69 — read first
+- Code: `soar/durable_queue.py` (`assess_queue_health`, `processed_last_window`), `soc_dashboard/routes/ai_routes.py`
+  (uses it), `soar/worker.py` (`WorkerSupervisor`, `SOAR_WORKER_PROCESSES`), `soar/agents/tools.py` + `analytics.py`
+  (`queue_health` in system.health/pipeline.status, `_trace_scope`), `soar/agents/profiles.py` (investigate + trace tool).
+- Tests: `tests/test_qh01_queue_health_and_workers.py`; 2 new in `tests/test_trace01_deep_investigation.py`.
+- Not verified: VM; real multi-process run on PostgreSQL (supervisor tested with a fake Popen).
+
 ## 0-------. Deep investigation trace + cleanup 2026-12-07 (lead) — ADR-67 — read first
 - Committed and pushed `fa1833a..5245e1e` (owner approved 2026-12-07). Code-only patch
   `D:/soar-release/soar-patch-5245e1ec47d8.tar.gz` (+ `.sha256`; same alembic head `f6b2c8d4e0a1` and requirements).

@@ -777,3 +777,24 @@ larger change); only shortening the lease (rejected: the heartbeat renews it reg
 **Consequences:** code-only patch (no schema/requirements change); `.env` needs no change (default applies). The hung call
 itself is NOT identified yet: needs `journalctl -u soar-worker` around 15:54–16:06 (+07) on 2026-12-07. A permanently
 hanging dependency now produces timeouts + DLQ entries instead of a frozen queue — visible in `pipeline.status`.
+
+## ADR-69 — Queue health with head-of-line detection, multi-process worker, investigate reads the trace (2026-12-07, owner)
+**Context:** owner: "cải thiện agent đi, vì đây là trọng tâm của dự án … và hàng đợi xử lý nữa". During the AR S4
+retest the admin agent and `/api/v1/system/health` would only have said "backlog": the existing rule called a queue
+stalled only when nothing was in flight, while the real failure was one in-flight item blocking six (F-091). One worker
+process also bounds a burst of hundreds of alerts to one alert at a time.
+**Decision:** (1) QH-01: `soar.durable_queue.assess_queue_health` is the single classification used by `/health`, the
+admin agent (`system.health`) and the SOAR Dev agent (`pipeline.status`): `stalled_suspected` (pending, oldest ≥ 600 s,
+nothing in flight — unchanged), new `head_blocked` (pending, oldest ≥ 300 s, items in flight, nothing finished in the last
+300 s), `backlog` (oldest ≥ 120 s — unchanged), `ok`. `get_metrics()` adds `processed_last_window` (PROCESSED/DUPLICATE
+rows updated in the last 300 s); metrics without it are classified as before. The agents report the verdict as a FACT
+with the operator action. (2) QW-02: `SOAR_WORKER_PROCESSES` (1..8, default 1 = unchanged): the worker CLI supervises N
+child workers (`--worker-id <base>-<i>`), restarts a child that exits (5 s pause) and forwards SIGTERM/SIGINT. Processes,
+not threads: the orchestrator keeps per-process state; concurrent workers are the model the queue already guarantees
+(SKIP LOCKED, fencing tokens, unique fingerprint). (3) TRACE-02: the L2 `investigate` task also runs
+`investigation.trace` and reports only what the 30-min incident correlation misses — hosts reached beyond the incident
+and the earliest linked alert; an isolated alert gets no extra text.
+**Alternatives:** worker threads (rejected: orchestrator/AI single-flight state is per process); a claim-time column for
+an exact in-flight age (rejected: schema change, needs a full release).
+**Consequences:** code-only patch; no `.env` change needed (defaults keep current behaviour). Raising
+`SOAR_WORKER_PROCESSES` on the VM is an owner decision and multiplies outbound calls (Gemini quota, Wazuh API).
