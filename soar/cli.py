@@ -46,7 +46,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 # Ensure UTF-8 output across Windows & Linux consoles
 if hasattr(sys.stdout, "reconfigure"):
@@ -925,6 +925,41 @@ def cmd_queue_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report_pipeline(args: argparse.Namespace) -> int:
+    """REPORT-01: acceptance figures (pairing, queue, stage timings, triage, knowledge, Gemini, approvals) for a window."""
+    from soar import acceptance_report as ar
+    from soar.iam.db import SessionFactory
+
+    try:
+        since = ar.parse_local_time(args.since, args.tz)
+        until = ar.parse_local_time(args.until, args.tz) if args.until else None
+    except ValueError as exc:
+        print(f"soar report pipeline: invalid time ({exc}); use \"YYYY-MM-DD HH:MM\"", file=sys.stderr)
+        return 2
+    with SessionFactory() as session:
+        rows = ar.collect(session, since, until)
+    summary = ar.summarize(rows)
+    if args.format == "json":
+        print(json.dumps({"since": since.isoformat(), "until": until.isoformat() if until else None,
+                          "summary": summary, "rows": [ar.asdict(r) for r in rows]}, indent=2, ensure_ascii=False))
+        return 0
+    if args.format == "csv":
+        sys.stdout.write(ar.to_csv(rows))
+        return 0
+    print(f"\n[ PIPELINE ACCEPTANCE ] since {since.isoformat()}" + (f" until {until.isoformat()}" if until else ""))
+    print(format_table(list(ar.TABLE_COLUMNS), ar.table_rows(rows)) if rows else "(no queue item in the window)")
+    if rows:
+        print("\n[ STAGE DURATIONS ms ]")
+        print(format_table(["ingress"] + [s.lower() for s in ar.STAGES],
+                           [[r.ingress_id[:20]] + [f"{r.stages_ms[s]:.0f}" if s in r.stages_ms else "" for s in ar.STAGES]
+                            for r in rows]))
+    print("\n[ SUMMARY ]")
+    for key, value in summary.items():
+        print(f"  {key}: {value}")
+    print()
+    return 0
+
+
 def cmd_cases_list(args: argparse.Namespace) -> int:
     """Lists security cases with triage status, severity, and assignments."""
     from soar.iam.db import SessionFactory
@@ -1046,6 +1081,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_q_insp = p_q_sub.add_parser("inspect", help="Inspect queue depths and dead-letter items")
     p_q_insp.add_argument("--json", action="store_true", help="Output as JSON")
     p_q_insp.set_defaults(func=cmd_queue_inspect)
+
+    # report pipeline (REPORT-01)
+    p_rep = subparsers.add_parser("report", help="Acceptance reports (read-only)")
+    p_rep_sub = p_rep.add_subparsers(dest="report_action")
+    p_rep_pipe = p_rep_sub.add_parser("pipeline", help="Per-alert acceptance figures for a time window")
+    p_rep_pipe.add_argument("--since", required=True, help='start, operator time, e.g. "2026-12-07 18:25"')
+    p_rep_pipe.add_argument("--until", default=None, help="end (exclusive), same format")
+    p_rep_pipe.add_argument("--tz", type=int, default=7, help="UTC offset of --since/--until in hours (default 7)")
+    p_rep_pipe.add_argument("--format", choices=["table", "json", "csv"], default="table")
+    p_rep_pipe.set_defaults(func=cmd_report_pipeline)
 
     # cases list
     p_cases = subparsers.add_parser("cases", help="Security cases commands")

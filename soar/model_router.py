@@ -174,6 +174,11 @@ class ModelRouter:
         self.retry_base_seconds = max(0.0, float(os.getenv("SOAR_GEMINI_RETRY_BASE_SECONDS", "1.0") or 1.0))
         self.max_concurrency = max(1, int(os.getenv("SOAR_GEMINI_MAX_CONCURRENCY", "4") or 4))
         self._slots = threading.BoundedSemaphore(self.max_concurrency)
+        # GEM-CD-01: a model that just answered 503/timeout is skipped for a short cooldown, so the next alerts go
+        # straight to the verified fallback (or degrade at once) instead of paying the failing call again.
+        self.unavailable_cooldown_s = max(0.0, float(os.getenv("SOAR_GEMINI_UNAVAILABLE_COOLDOWN_SECONDS", "30") or 0))
+        self._cooldown_until: Dict[str, float] = {}
+        self._cooldown_lock = threading.Lock()
 
         # Operational provider registration: Gemini exclusively (+ Mock for testing/offline)
         self.providers: Dict[ProviderType, BaseLLMProvider] = {}
@@ -256,11 +261,31 @@ class ModelRouter:
             return resolve_workload_model(Workload.INVESTIGATION)
         return policy.preferred_gemini_model
 
+    def cooling_down(self, model: str) -> bool:
+        with self._cooldown_lock:
+            until = self._cooldown_until.get(model)
+            if until is None:
+                return False
+            if time.monotonic() >= until:
+                del self._cooldown_until[model]
+                return False
+            return True
+
+    def _mark_unavailable(self, model: str) -> None:
+        if self.unavailable_cooldown_s > 0:
+            with self._cooldown_lock:
+                self._cooldown_until[model] = time.monotonic() + self.unavailable_cooldown_s
+
+    def _mark_available(self, model: str) -> None:
+        with self._cooldown_lock:
+            self._cooldown_until.pop(model, None)
+
     def _call_with_resilience(self, provider: BaseLLMProvider, task_type: TaskType, model: str,
                               policy: TaskRoutingPolicy, prompt: str, schema: Optional[Dict[str, Any]],
                               system_instruction: Optional[str], attempts: List[Dict[str, Any]],
                               allow_fallback: bool, **kwargs: Any) -> Tuple[LLMResponse, str]:
         """Bounded retries (+jitter) on transient errors, then at most one verified Gemini fallback model.
+        A model in its 503/timeout cooldown (GEM-CD-01) is skipped without a call and recorded as such.
         Raises the last exception when everything failed. Returns (response, model_used)."""
         models = [model]
         fb = fallback_for(model, policy.workload) if allow_fallback else None
@@ -270,6 +295,12 @@ class ModelRouter:
                 kind = classify_provider_error(last_exc) if last_exc else "other"
                 if kind not in FALLBACK_ERRORS:
                     break
+            if self.cooling_down(m):
+                attempts.append({"model": m, "ok": False, "error_kind": "unavailable", "skipped": "cooldown",
+                                 "latency_ms": 0.0})
+                last_exc = RuntimeError(f"503 unavailable: {m} skipped during the cooldown after a recent failure")
+                continue
+            if idx > 0:
                 if isinstance(provider, GeminiProvider) and not provider.validate_model_availability(m)[0]:
                     break
                 logger.warning("ModelRouter: %s failed on %s (%s); trying verified fallback %s",
@@ -287,6 +318,7 @@ class ModelRouter:
                                                 temperature=policy.temperature, max_tokens=policy.max_output_tokens,
                                                 **kwargs)
                     attempts.append({"model": m, "ok": True, "latency_ms": round((time.perf_counter() - t0) * 1000, 1)})
+                    self._mark_available(m)
                     return res, m
                 except Exception as exc:  # classified below; never swallowed into a fake success
                     last_exc = exc
@@ -297,6 +329,8 @@ class ModelRouter:
                         delay = self.retry_base_seconds * (2 ** retry) + random.uniform(0, self.retry_base_seconds)
                         time.sleep(delay)
                         continue
+                    if kind in TRANSIENT_ERRORS:
+                        self._mark_unavailable(m)
                     break
         assert last_exc is not None
         raise last_exc

@@ -17,7 +17,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 
@@ -409,8 +409,9 @@ class Neo4jKnowledgeRetriever:
         if spec is None and allow_live:
             # Mission 4N.33: alert ngoài miền WAF (vd. Sysmon/Windows) — truy xuất theo MITRE ID do CHÍNH Wazuh gắn
             # vào rule (telemetry, không phải suy luận). Nhánh này không có mapping tĩnh.
-            from .attack_classifier import extract_alert_mitre_ids
-            alert_ids = [t for t in extract_alert_mitre_ids(alert) if t not in INVALID_TECHNIQUE_IDS]
+            # KB-LAB-01: the lab contract's MITRE IDs when Wazuh tagged none (lab rules carry no rule.mitre).
+            from .attack_classifier import retrieval_mitre_anchors
+            alert_ids = [t for t in retrieval_mitre_anchors(alert) if t not in INVALID_TECHNIQUE_IDS]
             if alert_ids:
                 return self._retrieve_by_alert_mitre(alert, alert_ids, start_time)
         if spec is None:
@@ -603,7 +604,7 @@ class Neo4jKnowledgeRetriever:
             evidence=evidence_items,
             is_live_graph=bool(evidence_items),
             query_duration_ms=duration_ms,
-            summary=(f"Truy xuất Neo4j theo MITRE ID do Wazuh gắn {technique_ids}: {len(evidence_items)} bằng chứng."
+            summary=(f"Truy xuất Neo4j theo MITRE ID của alert {technique_ids}: {len(evidence_items)} bằng chứng."
                      if evidence_items else f"Neo4j không có tri thức cho {technique_ids}."),
             errors=errors,
         )

@@ -15,8 +15,9 @@ và ``waf_playbook_id=""`` để tầng trên báo ``INSUFFICIENT_EVIDENCE``.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 # attack_type -> WAF playbook trong playbooks/waf/manifest.yaml
 ATTACK_TO_WAF_PLAYBOOK: Dict[str, str] = {
@@ -89,6 +90,46 @@ KEYWORD_RULES: List[Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = [
 
 STRENGTH_ORDER = {"strong": 3, "medium": 2, "weak": 1, "none": 0}
 
+# SQLI-02 (2026-12-07): SQL injection syntax in the decoded request itself is the strongest web evidence. Live alerts
+# of Wazuh rule 31151 ("multiple web server 400 error codes", groups web_scan/recon) carried sqlmap payloads such as
+# `id=1 AND 9509=3454` or `(SELECT (CASE WHEN (7767=2744) ...`, yet were triaged as reconnaissance (WAF-008) because the
+# keyword list missed them (it read the URL still percent-encoded) and a strong group outranks a keyword.
+SQLI_PAYLOAD_PATTERNS: Tuple[Tuple[str, str], ...] = (
+    ("boolean_tautology", r"(?:'|\"|\)|\b)\s*(?:and|or|&&|\|\|)\s+'?\d+'?\s*(?:=|<>|!=|>|<)\s*'?\d+'?"),
+    ("string_tautology", r"'\s*(?:and|or)\s+'[^']*'\s*=\s*'"),
+    ("union_select", r"\bunion(?:\s+all)?\s+select\b"),
+    ("subquery_case", r"\(\s*select\s+[\s\S]{0,80}?\b(?:case\s+when|from|chr\(|char\(|concat)"),
+    ("time_based", r"\b(?:sleep|pg_sleep|benchmark)\s*\(|\bwaitfor\s+delay\b|\bdbms_pipe\.receive_message\b"),
+    ("error_based", r"\b(?:extractvalue|updatexml|exp)\s*\(|\bconvert\s*\(\s*int\b"),
+    ("stacked_query", r";\s*(?:select|drop|insert|update|delete|exec|declare)\b"),
+    ("comment_terminator", r"(?:'|\d)\s*(?:--|#|/\*)"),
+    ("schema_probe", r"\binformation_schema\b|\bsysobjects\b|\bpg_catalog\b|@@version\b"),
+)
+_SQLI_RE = [(name, re.compile(rx, re.IGNORECASE)) for name, rx in SQLI_PAYLOAD_PATTERNS]
+
+# One canonical, human-readable name per attack class: the label stored on the recommendation and grouped by the
+# console. Before, the free-text label chosen by Gemini was stored (`sql_injection`, `sql_injection_scan`,
+# `vulnerability_scanning`, ...), so one attack class showed up as several groups.
+ATTACK_DISPLAY_NAME: Dict[str, str] = {
+    "sqli": "sql injection", "xss": "cross-site scripting", "command_injection": "command injection",
+    "lfi": "file inclusion", "http_flood": "http flood", "directory_traversal": "directory traversal",
+    "webshell": "webshell", "file_upload": "malicious file upload", "scanner": "web vulnerability scanning",
+    "brute_force": "brute force", "waf_evasion": "waf evasion", "script_execution": "script execution",
+}
+
+
+def sqli_payload_signature(url: str) -> str:
+    """Name of the first SQL injection syntax found in the percent-decoded URL/query, or "" when none."""
+    if not url:
+        return ""
+    from urllib.parse import unquote_plus
+    text = unquote_plus(unquote_plus(url))  # sqlmap often double-encodes
+    query = text.split("?", 1)[1] if "?" in text else text
+    for name, rx in _SQLI_RE:
+        if rx.search(query):
+            return name
+    return ""
+
 
 @dataclass
 class ClassificationSignal:
@@ -114,6 +155,9 @@ class AttackClassification:
     attack_succeeded: bool = False
     # Miền của alert (Mission 4N.33): "web" | "endpoint" | "unknown". Playbook WAF chỉ áp dụng cho miền web.
     domain: str = "unknown"
+    # KB-LAB-01: MITRE IDs of the partner's detection contract for a lab rule Wazuh tagged none — retrieval anchors
+    # (curated contract knowledge), never MITRE observed in the telemetry. Filled by HybridRAGRetriever.gather.
+    contract_mitre_ids: List[str] = field(default_factory=list)
 
     @property
     def is_known(self) -> bool:
@@ -126,6 +170,7 @@ class AttackClassification:
             "match_strength": self.match_strength,
             "signals": [s.to_dict() for s in self.signals],
             "alert_mitre_ids": list(self.alert_mitre_ids),
+            "contract_mitre_ids": list(self.contract_mitre_ids),
             "conflicts": list(self.conflicts),
             "attack_succeeded": self.attack_succeeded,
             "domain": self.domain,
@@ -157,6 +202,24 @@ def extract_alert_mitre_ids(alert: Any) -> List[str]:
     if isinstance(ids, str):
         ids = [ids]
     return [str(i).strip() for i in ids if str(i).strip()]
+
+
+def lab_contract_mitre_ids(alert: Any) -> List[str]:
+    """KB-LAB-01: MITRE IDs that the partner's detection contract (playbooks/lab/detection_catalog.yaml, ADR-42) assigns
+    to a lab rule. The lab rules carry no `rule.mitre` (S8 100304/100305 on 2026-12-07), so without this the graph
+    channel had nothing to look up. Curated contract knowledge: used only as retrieval anchors, never reported as
+    MITRE observed in the telemetry (that stays `extract_alert_mitre_ids`)."""
+    try:
+        from .detection_catalog import match_detection
+        det = match_detection(alert)
+    except Exception:
+        return []
+    return [str(t).strip() for t in (det.mitre if det else []) if str(t).strip()]
+
+
+def retrieval_mitre_anchors(alert: Any) -> List[str]:
+    """Wazuh-tagged MITRE IDs, or the lab contract's IDs when Wazuh tagged none."""
+    return extract_alert_mitre_ids(alert) or lab_contract_mitre_ids(alert)
 
 
 WEB_DECODERS = {"modsecurity", "web-accesslog", "apache-errorlog", "apache-accesslog", "nginx-errorlog", "nginx-accesslog"}
@@ -229,6 +292,13 @@ def _classify_alert_signals(alert: Any) -> AttackClassification:
         elif prefix in CRS_AGGREGATE_RANGES:
             signals.append(ClassificationSignal("aggregate_rule", "data.modsec_id", modsec_id, "", "weak"))
 
+    # 1b. SQLI-02: SQL injection syntax in the decoded request — evidence from the request itself, listed before the
+    # rule groups so it wins a tie with an aggregate "scan/recon" group of equal strength.
+    raw_url = str(_get(alert, "url_path") or data.get("url") or data.get("url_path") or "")
+    sqli_sig = sqli_payload_signature(raw_url)
+    if sqli_sig:
+        signals.append(ClassificationSignal("request_payload", "data.url", sqli_sig, "sqli", "strong"))
+
     # 2. Wazuh rule groups
     groups = rule.get("groups") or []
     if isinstance(groups, str):
@@ -241,8 +311,9 @@ def _classify_alert_signals(alert: Any) -> AttackClassification:
             signals.append(ClassificationSignal("aggregate_rule", "rule.groups", key, "", "weak"))
 
     # 3. Keyword heuristics
+    from urllib.parse import unquote_plus
     texts = {
-        "url": str(_get(alert, "url_path") or data.get("url") or data.get("url_path") or "").lower(),
+        "url": unquote_plus(raw_url).lower(),
         "desc": str(_get(alert, "description") or rule.get("description") or "").lower(),
         "process": str(_get(alert, "process") or "").lower(),
         "ua": str(_get(alert, "user_agent") or data.get("user_agent") or "").lower(),

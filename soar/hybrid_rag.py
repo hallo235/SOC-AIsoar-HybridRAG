@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from .attack_classifier import AttackClassification, classify_alert
+from .attack_classifier import AttackClassification, classify_alert, lab_contract_mitre_ids
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 WAF_PLAYBOOK_DIR = BASE_DIR / "playbooks" / "waf"
@@ -640,6 +640,16 @@ def classify_retrieval_query(alert: Any, cls: AttackClassification) -> Tuple[Que
     return qclass, re.sub(r"\s+", " ", query).strip()
 
 
+def _lab_playbook_terms(alert: Any) -> str:
+    """Playbook id + attack type of the lab contract entry (KB-LAB-01); empty when the rule is not a lab rule."""
+    try:
+        from .detection_catalog import match_detection
+        det = match_detection(alert)
+    except Exception:
+        return ""
+    return f"{det.playbook_id} {det.attack_type}" if det else ""
+
+
 def build_retrieval_query(alert: Any, cls: AttackClassification) -> str:
     _qclass, query = classify_retrieval_query(alert, cls)
     return query
@@ -989,7 +999,8 @@ def fuse_evidence(
     # RAG-OPT-01 (F-086): một chunk tìm được bằng từ khoá/embedding chỉ là NGỮ CẢNH. Nó chỉ xác nhận được một mã MITRE
     # đã có "neo" từ nguồn không phải truy xuất (log alert, mapping của bộ phân loại, graph) — đúng mã đó hoặc họ cha
     # của nó; không bao giờ mở rộng sang kỹ thuật/sub-technique khác mà alert không chỉ ra.
-    anchors = {str(t).upper() for t in cls.alert_mitre_ids}
+    contract_ids = list(getattr(cls, "contract_mitre_ids", None) or [])
+    anchors = {str(t).upper() for t in list(cls.alert_mitre_ids) + contract_ids}
     anchors |= {str(t).upper() for e in ranked if _authorizes(e) and not e.origin.startswith("vector")
                 for t in e.entities.get("mitre", [])}
     anchor_parents = {_technique_family(t) for t in anchors}
@@ -1009,7 +1020,7 @@ def fuse_evidence(
     has_knowledge = any(e.knowledge_class != "operational_log" for e in usable)
     has_verified_knowledge = any(e.knowledge_class not in ("operational_log", UNVERIFIED_CLASS) for e in usable)
     reasons: List[str] = []
-    if not cls.is_known:
+    if not cls.is_known and not contract_ids:
         reasons.append("Alert không có tín hiệu phân loại tấn công (CRS id / rule.groups / keyword).")
     if not usable:
         reasons.append("Không có evidence khả dụng sau khi lọc.")
@@ -1020,7 +1031,7 @@ def fuse_evidence(
         reasons.append("Chỉ có bằng chứng từ log, không có tri thức hỗ trợ.")
     elif usable and not has_verified_knowledge:
         reasons.append("Tri thức hỗ trợ chỉ đến từ nguồn chưa xác minh (unverified_knowledge).")
-    if not usable or (not cls.is_known and not cls.alert_mitre_ids):
+    if not usable or (not cls.is_known and not cls.alert_mitre_ids and not contract_ids):
         status = "INSUFFICIENT_EVIDENCE"
     elif reasons:
         status = "DEGRADED"
@@ -1073,8 +1084,15 @@ class HybridRAGRetriever:
         graph_group = retrieve_graph_evidence(alert, allow_live=allow_live_graph, retriever=self.graph_retriever)
         # Mission 4N.33: alert chưa phân loại được nhưng CÓ MITRE ID do Wazuh gắn (vd. Windows account management)
         # vẫn được truy xuất tri thức; trước đây truy vấn bị bỏ trống -> RAG không hỗ trợ alert endpoint.
-        has_query_basis = cls.is_known or bool(cls.alert_mitre_ids)
-        anchors = list(cls.alert_mitre_ids) + [t for e in log_group[1] + graph_group[1] for t in e.entities.get("mitre", [])]
+        # KB-LAB-01: a lab rule without rule.mitre is anchored by the partner's detection contract (MITRE + playbook),
+        # so its playbook and ATT&CK chunks are reachable; these IDs are anchors, not observed telemetry.
+        contract_ids = [] if cls.alert_mitre_ids else lab_contract_mitre_ids(alert)
+        cls.contract_mitre_ids = list(contract_ids)
+        if contract_ids:
+            query = re.sub(r"\s+", " ", f"{query} {' '.join(contract_ids)} {_lab_playbook_terms(alert)}").strip()
+        has_query_basis = cls.is_known or bool(cls.alert_mitre_ids) or bool(contract_ids)
+        anchors = (list(cls.alert_mitre_ids) + contract_ids
+                   + [t for e in log_group[1] + graph_group[1] for t in e.entities.get("mitre", [])])
         # RAG-OPT-01: alert chưa phân loại vẫn được tra ngữ cảnh từ mô tả của chính nó, nhưng với ngưỡng BM25 cao hơn
         # (ít nhiễu cho alert lành tính); ngữ cảnh này không cấp phép mã MITRE nào (quy tắc neo, F-086).
         vector_group = retrieve_vector_evidence(

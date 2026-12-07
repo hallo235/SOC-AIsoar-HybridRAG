@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from soar.durable_queue import QueueItem, durable_queue, is_production_mode
-from soar.iam.db import check_database_connection, engine
+from soar.iam.db import check_database_connection, engine  # noqa: F401  (re-exported)
 from soar.orchestrator import OrchestrationResult, SOAROrchestrator
 
 logger = logging.getLogger("soar.worker")
@@ -123,6 +123,24 @@ class SoarEventWorker:
                 raise RuntimeError(f"Worker database connection failed: {exc}") from exc
             logger.warning("Worker %s: Database connection unavailable (%s); using fallback mode", self.worker_id, exc)
             return False
+
+    def warm_up(self) -> Dict[str, Any]:
+        """WARM-01: one-time loading before the first claim (SOAR_WORKER_WARMUP=0 disables). Never fails the worker."""
+        if os.getenv("SOAR_WORKER_WARMUP", "1").strip().lower() in {"0", "false", "no", "off"}:
+            return {}
+        fn = getattr(self.orchestrator, "warm_up", None)
+        if not callable(fn):
+            return {}
+        t0 = time.perf_counter()
+        try:
+            report = fn() or {}
+        except Exception as exc:  # warm-up is an optimisation; the first alert then pays the cost as before
+            logger.warning("Worker %s: warm-up failed (%s); continuing", self.worker_id, type(exc).__name__)
+            return {}
+        self.stats["warmup_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+        logger.info("Worker %s warm-up %.0f ms: %s", self.worker_id, self.stats["warmup_ms"],
+                    ", ".join(f"{k}={'ok' if v.get('ok') else 'skip'}/{v.get('ms')}ms" for k, v in report.items()))
+        return report
 
     def _start_heartbeat(self, ingress_id: str, fencing_token: Optional[int] = None) -> None:
         """Khởi động luồng gia hạn khóa (Lease Renewal Heartbeat) trong khi phân tích."""
@@ -332,6 +350,7 @@ class SoarEventWorker:
         Liên tục claim và xử lý sự kiện cho đến khi nhận tín hiệu dừng hoặc đạt max_events.
         """
         self.validate_connection()
+        self.warm_up()
         self.is_running = True
         logger.info(
             "Worker %s started (poll_interval=%.2fs, lease=%ds, max_processing=%.0fs)",

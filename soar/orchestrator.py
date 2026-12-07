@@ -7,7 +7,6 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
 from .ai_analyst import AIAnalyst
-from .analyst_schemas import AnalystResult
 from .approval_store import SYSTEM_REQUESTER, ApprovalRecord, ApprovalStore
 from .audit import AuditTrail
 from .context_engine import ContextEngine, ContextEvidence, ContextResult
@@ -17,7 +16,7 @@ from .ingest_envelope import effective_source_mode, ingest_meta, is_envelope, ra
 from .ingestion import ingest_wazuh_alert
 from .playbook_engine import PlaybookEngine, PlaybookExecutionResult
 from .recommendation import RecommendationStore, recommendation_store as default_recommendation_store
-from .rule_engine import RuleDecision, RuleEngine
+from .rule_engine import RuleEngine
 from .schemas import NormalizedAlert
 from .case_management import SOC1CaseManager, SOC1CaseResult
 from .workflow import WorkflowStateMachine
@@ -130,6 +129,55 @@ class SOAROrchestrator:
             from .hybrid_rag import HybridRAGRetriever
             hybrid_retriever = HybridRAGRetriever()
         self.hybrid_retriever = hybrid_retriever
+
+    def warm_up(self) -> Dict[str, Any]:
+        """WARM-01: pay the one-time costs before the first alert instead of during it (measured on the VM
+        2026-12-07: first alert after a restart spent 19 s in INGESTION + GRAPH_ENRICHMENT, the next ones < 4 s).
+        Builds the BM25 knowledge index, imports the entity/LLM modules and, when live enrichment is on, opens the
+        verified Neo4j drivers. Each step is independent and never raises; returns {step: {ok, ms[, error]}}."""
+        steps: List[tuple] = [("knowledge_index", self._warm_knowledge_index), ("entity_extractor", self._warm_entities)]
+        if self.live_enrichment_enabled:
+            steps += [("neo4j_osg", self._warm_osg_driver), ("neo4j_knowledge", self._warm_kb_driver),
+                      ("llm_client", self._warm_llm_module)]
+        report: Dict[str, Any] = {}
+        for name, fn in steps:
+            t0 = time.perf_counter()
+            try:
+                ok = fn() is not False
+                report[name] = {"ok": ok, "ms": round((time.perf_counter() - t0) * 1000, 1)}
+            except Exception as exc:
+                report[name] = {"ok": False, "ms": round((time.perf_counter() - t0) * 1000, 1),
+                                "error": type(exc).__name__}
+        return report
+
+    def _warm_knowledge_index(self) -> bool:
+        index = getattr(self.hybrid_retriever, "index", None)
+        if index is not None:
+            return True
+        from .hybrid_rag import get_default_index
+        return get_default_index() is not None
+
+    @staticmethod
+    def _warm_entities() -> bool:
+        import soar.entity_extractor  # noqa: F401  (heavy module: imported once, reused by every alert)
+        return True
+
+    @staticmethod
+    def _warm_osg_driver() -> bool:
+        from soar.entity_extractor import operational_security_graph
+        return operational_security_graph._get_driver() is not None
+
+    def _warm_kb_driver(self) -> bool:
+        retriever = getattr(self.hybrid_retriever, "graph_retriever", None)
+        if retriever is None:
+            from .knowledge_retriever import knowledge_retriever as retriever
+        get_driver = getattr(retriever, "_get_driver", None)
+        return get_driver() is not None if callable(get_driver) else False
+
+    @staticmethod
+    def _warm_llm_module() -> bool:
+        import langchain_google_genai  # noqa: F401
+        return True
 
     def orchestrate(
         self,
@@ -604,9 +652,15 @@ class SOAROrchestrator:
             })
 
         # Determine attack type
+        # SQLI-02: the evidence-based classifier's canonical name comes before the model's free-text label, so one
+        # attack class is stored (and grouped by the console) under one name.
+        from .attack_classifier import ATTACK_DISPLAY_NAME
+        cls_type = str(((hybrid_res.classification if hybrid_res else None) or {}).get("attack_type") or "unknown")
         attack_type = "unknown_web_attack"
         if lab_det is not None:
             attack_type = lab_det.attack_type
+        elif cls_type != "unknown":
+            attack_type = ATTACK_DISPLAY_NAME.get(cls_type, cls_type.replace("_", " "))
         elif ai_res and getattr(ai_res, "attack_type", None) and ai_res.attack_type != "UNKNOWN":
             attack_type = ai_res.attack_type
         elif playbook_res and playbook_res.playbook_name:
