@@ -572,6 +572,7 @@
       border-left: 3px solid var(--blue-accent);
     }
     .inv-detail-panel {
+      overflow-anchor: none;  /* UI-STEADY-01: the console restores the scroll itself after a re-render */
       background: var(--bg-surface);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);

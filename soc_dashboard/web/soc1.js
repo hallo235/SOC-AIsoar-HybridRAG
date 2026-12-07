@@ -1505,12 +1505,29 @@
   };
 
   /* INVESTIGATION WORKSPACE RENDERING */
+  /* UI-STEADY-01 (owner 2026-12-07, live S4): new alerts are inserted at the top and every render rebuilt the list and
+     the detail, so the card and the section being read jumped away. The list keeps the card in view (the selected one,
+     else the first visible one) at the same height; the detail keeps its scroll and open sections for the same alert. */
+  function invListAnchor(box, list) {
+    if (!box || !list) return null;
+    const items = [...list.querySelectorAll('.inv-list-item[data-rec-id]')];
+    const visible = (el) => el.offsetTop + el.offsetHeight > box.scrollTop && el.offsetTop < box.scrollTop + box.clientHeight;
+    const el = items.find(i => i.classList.contains('active') && visible(i)) || items.find(visible);
+    return el ? { id: el.dataset.recId, offset: el.offsetTop - box.scrollTop, top: box.scrollTop } : { id: null, top: box.scrollTop };
+  }
+  function restoreInvListAnchor(box, list, anchor) {
+    if (!box || !list || !anchor) return;
+    const el = anchor.id ? [...list.querySelectorAll('.inv-list-item[data-rec-id]')].find(i => i.dataset.recId === anchor.id) : null;
+    box.scrollTop = el ? Math.max(0, el.offsetTop - anchor.offset) : anchor.top;
+  }
+
   function renderInvestigationWorkspace() {
-    setTimeout(renderInvestigationTimeline, 0);
     const listContainer = $('inv-switcher-items');
     if (listContainer) {
+      const listBox = listContainer.parentElement;
+      const anchor = invListAnchor(listBox, listContainer);
       listContainer.innerHTML = appState.recommendations.map(r => `
-        <div class="inv-list-item ${r.recommendation_id === appState.selectedRecId ? 'active' : ''}" onclick="selectAndInvestigate(${jsArg(r.recommendation_id)})">
+        <div class="inv-list-item ${r.recommendation_id === appState.selectedRecId ? 'active' : ''}" data-rec-id="${esc(r.recommendation_id)}" onclick="selectAndInvestigate(${jsArg(r.recommendation_id)})">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             ${sevChip(r.severity)}
             <span style="font-size:11px;font-family:var(--font-mono);color:var(--text-faint);">${esc(relTime(tsOf(r)))}</span>
@@ -1519,12 +1536,14 @@
           <div style="font-size:11.5px;color:var(--text-muted);"><span class="ip">${esc(r.source_ip || r.target || '–')}</span> → ${esc(r.host || '?')}</div>
         </div>
       `).join('');
+      restoreInvListAnchor(listBox, listContainer, anchor);
     }
 
     const rec = appState.recommendations.find(r => r.recommendation_id === appState.selectedRecId) || appState.recommendations[0];
     const ws = $('inv-detail-workspace');
     if (!rec) {
       ws.innerHTML = '<div style="text-align:center;padding:60px 0;color:var(--text-muted);">No alert selected.</div>';
+      renderInvestigationTimeline();
       return;
     }
     // 4N.32: danh sách tải bản summary; chi tiết (phân tích AI, playbook, bằng chứng) được tải lười rồi render lại.
@@ -1600,6 +1619,11 @@
     `).join('');
 
     const ICON_BRAIN = '<svg class="soc-icon" viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>';
+    // UI-STEADY-01: same alert re-rendered (new alert arrived, status changed) → keep scroll and open/closed sections
+    const sameRec = ws.dataset.recId === rec.recommendation_id;
+    const keepTop = sameRec ? ws.scrollTop : 0;
+    const keepWin = sameRec ? window.scrollY : null;
+    const keepOpen = sameRec ? [...ws.querySelectorAll('details')].map(d => d.open) : null;
     ws.innerHTML = `
       <!-- Header Block -->
       <div class="inv-head">
@@ -1766,6 +1790,16 @@
       </aside>
       </div>
     `;
+    ws.dataset.recId = rec.recommendation_id;
+    renderInvestigationTimeline();  // UI-STEADY-01: before the scroll is restored (it used to be inserted later, above)
+    if (sameRec) {
+      const det = [...ws.querySelectorAll('details')];
+      if (keepOpen && keepOpen.length === det.length) det.forEach((d, i) => { d.open = keepOpen[i]; });
+      ws.scrollTop = keepTop;
+      if (keepWin != null) window.scrollTo(window.scrollX, keepWin);
+    } else {
+      ws.scrollTop = 0;  // another alert opens at its header
+    }
   }
 
   /* CASES VIEW RENDERING */
