@@ -15,27 +15,14 @@ Covers:
 
 from __future__ import annotations
 
-import io
 import json
 import os
-import sys
 from unittest.mock import patch
 
-import pytest
 
 from soar.cli import (
     PLATFORM_NAME,
     VERSION,
-    build_parser,
-    cmd_cases_list,
-    cmd_db_status,
-    cmd_deploy_check,
-    cmd_doctor,
-    cmd_queue_inspect,
-    cmd_replay,
-    cmd_status,
-    cmd_triage,
-    cmd_version,
     format_table,
     main,
     mask_secret,

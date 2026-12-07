@@ -10,10 +10,8 @@ End-to-End Integration Verification Suite covering Scenarios A through G:
 - Scenario G: Frontend API Consistency & IAM Workflow
 """
 
-import json
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
 import pytest
@@ -21,13 +19,9 @@ from starlette.testclient import TestClient
 
 from soar.ai_analyst import AIAnalyst
 from soar.durable_queue import durable_queue
-from soar.iam.auth_service import AuthService
 from soar.iam.bootstrap import bootstrap_iam
-from soar.iam.db import SessionFactory, engine
-from soar.orchestrator import SOAROrchestrator
-from soar.persistence.models import SoarApproval, SoarCase, SoarIngestQueue, SoarRecommendation
 from soar.worker import SoarEventWorker
-from soc_dashboard.server import app, service
+from soc_dashboard.server import app
 
 
 @pytest.fixture(autouse=True)

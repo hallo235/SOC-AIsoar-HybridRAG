@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Sequence
 
 # PI-02: framing tokens, also with whitespace between the brackets and as literal JSON "<" escapes.
 _DELIMITER_ESCAPE_RE = re.compile(

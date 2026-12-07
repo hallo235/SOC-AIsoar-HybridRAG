@@ -10,17 +10,14 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from soar.playbook_catalog import (
     CRITICAL_RESPONSE_PLAYBOOKS,
-    GovernedPlaybook,
-    IncidentCategory,
     PlaybookImprovementProposal,
-    PlaybookLifecycleState,
     playbook_proposal_manager,
 )
 

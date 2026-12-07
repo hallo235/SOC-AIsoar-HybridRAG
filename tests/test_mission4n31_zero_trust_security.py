@@ -19,13 +19,12 @@ from starlette.testclient import TestClient
 
 from soar.iam.auth_service import AuthService, MAX_FAILED_ATTEMPTS
 from soar.iam.db import SessionFactory
-from soar.iam.models import User, Role, UserRole
+from soar.iam.models import User
 from soar.iam.rbac_service import RBACService
 from soar.governance.knowledge_service import validate_safe_url_or_path
-from soar.prompts.templates import sanitize_untrusted_text, build_compact_investigation_prompt
+from soar.prompts.templates import build_compact_investigation_prompt
 from soar.tool_registry import BoundedToolRegistry, AgentPolicyViolationError, redact_secrets
 from soc_dashboard.server import app
-from tests.iam_test_support import TEST_IAM_USERS
 
 
 class TestAuthenticationAndLockoutDefenses:
@@ -255,7 +254,7 @@ class TestPromptInjectionAndAIAnalystDefense:
         assert prompt.endswith("Generate concise evidence-grounded assessment adhering to schema. executed=false.")
 
     def test_poisoned_knowledge_quarantine_in_hybrid_rag(self):
-        from soar.hybrid_rag import CorpusChunk, hybrid_rag_retriever
+        from soar.hybrid_rag import CorpusChunk
         # A poisoned chunk containing prompt injection instructions
         poisoned_chunk = CorpusChunk(
             chunk_id="chunk-poison-999",

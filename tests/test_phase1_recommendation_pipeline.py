@@ -5,17 +5,15 @@ Wazuh Alert Simulator -> Webhook Ingestion -> Normalization & Idempotency
 -> Rule Engine & Context Fallback -> Recommendation Service (SQLite) -> Query API
 """
 
-import json
 import os
 import pytest
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 from starlette.testclient import TestClient
 
 from soar.recommendation.store import RecommendationStore
 from soar.orchestrator import SOAROrchestrator
 from soar.simulator.wazuh_simulator import build_wazuh_alert
-from soc_dashboard.server import DashboardService, app, service as global_service
+from soc_dashboard.server import app, service as global_service
 from iam_test_support import login_client  # strict IAM (production mode) needs a session
 
 

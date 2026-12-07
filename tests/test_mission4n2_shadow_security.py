@@ -23,28 +23,21 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
 import time
 import uuid
 import pytest
 from starlette.testclient import TestClient
 
-from soar.durable_queue import DurableEventQueue
 from soar.hybrid_rag import (
     detect_prompt_injection,
-    HybridRAGRetriever,
     EvidenceItem,
     HybridRAGResult,
     build_llm_context,
 )
-from soar.iam.audit_logger import IAMAuditLogger, sanitize_dict
-from soar.iam.db import SessionFactory
-from soar.iam.models import IAMAuditLog, Role, User
+from soar.iam.audit_logger import sanitize_dict
 from soar.orchestrator import SOAROrchestrator
-from soar.playbook_engine import PlaybookEngine
 from soar.rule_engine import RuleEngine
-from soc_dashboard.server import app, service
-import soc_dashboard.webhook_guard as wg
+from soc_dashboard.server import app
 
 
 @pytest.fixture(autouse=True)
@@ -58,9 +51,7 @@ def setup_security_env(monkeypatch):
 def test_invariant_01_one_way_ingress():
     """Verify ingress only receives and processes data; has no outbound connection to Wazuh."""
     import inspect
-    from integrations.wazuh import __name__ as w_name
     # Ensure server and webhook_guard do not import or call socket/subprocess back to Wazuh Manager
-    import soc_dashboard.webhook_guard as wg_mod
     import soc_dashboard.server as srv_mod
     
     server_source = inspect.getsource(srv_mod.DashboardService.receive_alert)

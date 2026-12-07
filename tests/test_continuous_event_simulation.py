@@ -13,13 +13,11 @@ không gửi bất kỳ gói tin nào ra mạng ngoài hoặc hạ tầng produc
 
 from __future__ import annotations
 
-import json
 import statistics
 import time
 import uuid
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
-import pytest
 from starlette.testclient import TestClient
 
 from soar.durable_queue import durable_queue

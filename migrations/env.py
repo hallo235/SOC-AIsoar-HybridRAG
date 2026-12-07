@@ -15,7 +15,6 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from soar.iam.db import engine, get_database_url
 from soar.iam.models import Base
-from soar.persistence import models as _soar_models
 
 target_metadata = Base.metadata
 

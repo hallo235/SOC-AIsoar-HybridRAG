@@ -11,7 +11,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from soar.iam.auth_service import AuthService
-from soar.iam.models import Base, IAMAuditLog, User
+from soar.iam.models import Base, IAMAuditLog
 from soar.iam.permission_catalog import seed_permissions_and_roles
 from soar.iam.rbac_service import RBACService
 

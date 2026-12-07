@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -29,7 +29,6 @@ from soar.hybrid_rag import (
     EvidenceItem,
     RetrieverReport,
 )
-from soar.schemas import NormalizedAlert
 
 
 def run_critical_ranking_cases() -> Dict[str, Any]:

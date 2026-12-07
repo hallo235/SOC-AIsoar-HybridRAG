@@ -24,7 +24,6 @@ from soar.canonical_event import (
     SeverityLevel,
     SourceType,
     parse_to_utc_iso,
-    validate_ip,
     validate_port,
 )
 from soar.adapters.base import (

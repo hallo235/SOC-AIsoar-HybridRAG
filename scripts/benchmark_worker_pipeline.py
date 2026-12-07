@@ -9,8 +9,6 @@ Kịch bản đo lường hiệu năng Ingestion bất đồng bộ tách biệt
 
 from __future__ import annotations
 
-import json
-import os
 import statistics
 import sys
 import time

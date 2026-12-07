@@ -6,9 +6,6 @@ Implements and verifies all 20 synthetic threat, protocol, and failure scenarios
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import json
 import time
 from typing import Any, Dict
 
@@ -18,7 +15,7 @@ from starlette.testclient import TestClient
 from soar.ai_analyst import AIAnalyst
 from soar.durable_queue import durable_queue
 from soar.normalizer import compute_record_fingerprint, normalize_wazuh_dataset_record
-from soar.rule_engine import RuleDecision, RuleEngine
+from soar.rule_engine import RuleEngine
 from soar.schemas import NormalizedAlert
 from soc_dashboard import webhook_guard
 from soc_dashboard.server import app

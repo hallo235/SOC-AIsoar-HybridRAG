@@ -33,11 +33,9 @@ import hashlib
 import json
 import os
 import sys
-import threading
-import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
@@ -47,23 +45,14 @@ os.environ["SOAR_QUEUE_ALLOW_IN_MEMORY"] = "true"
 from soar.ai_cache import AICache
 from soar.hybrid_rag import EvidenceItem, pack_context_for_token_budget
 from soar.llm_providers.base import (
-    BaseLLMProvider,
-    LLMResponse,
-    ModelCapabilities,
-    ProviderType,
     TaskType,
-    TokenUsage,
 )
-from soar.llm_providers.mock_provider import MockLLMProvider
-from soar.model_router import DEFAULT_TASK_POLICIES, ModelRouter, TaskRoutingPolicy
+from soar.model_router import DEFAULT_TASK_POLICIES, ModelRouter
 from soar.prompts.templates import (
-    FAST_TRIAGE_JSON_SCHEMA,
-    INVESTIGATION_JSON_SCHEMA,
     SHARED_SYSTEM_POLICY,
     build_compact_investigation_prompt,
     build_fast_triage_prompt,
 )
-from soar.schemas import NormalizedAlert
 from soar.token_budget import BudgetConfig, TokenBudgetManager
 
 

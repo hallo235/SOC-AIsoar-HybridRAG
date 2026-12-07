@@ -10,8 +10,6 @@ Evaluates:
 
 from __future__ import annotations
 
-import concurrent.futures
-import json
 import os
 import statistics
 import sys
@@ -21,7 +19,7 @@ import tracemalloc
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

@@ -9,7 +9,6 @@ Exits with 0 on success, or 1 if structural compliance violations are detected.
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 

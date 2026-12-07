@@ -9,7 +9,7 @@ from collections import Counter
 from datetime import datetime
 from urllib.parse import urlparse
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import yaml
 

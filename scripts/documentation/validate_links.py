@@ -14,7 +14,6 @@ Exits with 0 on canonical pass, or 1 if broken links are detected in canonical d
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import sys
 from pathlib import Path

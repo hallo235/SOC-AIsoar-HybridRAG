@@ -4,7 +4,6 @@ Hermetic: chỉ đọc file trong repo (playbooks/, soar/knowledge_data/, data/e
 """
 import importlib.util
 import math
-from collections import Counter
 from pathlib import Path
 
 import pytest

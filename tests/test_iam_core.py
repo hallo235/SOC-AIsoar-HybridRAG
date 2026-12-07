@@ -4,14 +4,13 @@ Bộ kiểm thử toàn diện cho hệ thống Quản lý Danh tính và Phân 
 Kiểm thử Password Hashing (Argon2id), Auth Service, Brute-force lockout, Sessions, RBAC và Audit Logger.
 """
 
-import os
 from contextlib import contextmanager
 from datetime import timedelta
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from soar.iam.models import Base, User, Role, Permission, Session, IAMAuditLog, utc_now
+from soar.iam.models import Base, User, Session, utc_now
 from soar.iam.password_service import PasswordService
 from soar.iam.auth_service import AuthService
 from soar.iam.rbac_service import RBACService

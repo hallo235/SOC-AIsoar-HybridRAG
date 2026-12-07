@@ -19,37 +19,26 @@ from __future__ import annotations
 import pytest
 
 from soar.analyst_schemas import (
-    AnalystResult,
     AnalystVerdict,
     EvidenceCategory,
-    GovernedRecommendation,
 )
 from soar.attack_classifier import AttackClassification
 from soar.hybrid_rag import (
     EvidenceItem,
     RetrieverReport,
-    detect_prompt_injection,
     fuse_evidence,
 )
 from soar.investigation_planner import (
     HypothesisStatus,
-    InvestigationHypothesis,
     investigation_planner,
 )
 from soar.knowledge_taxonomy import (
     CURATED_KNOWLEDGE_BASE,
-    KnowledgeCatalog,
-    KnowledgeDomain,
-    KnowledgeLifecycleStatus,
-    TrustLevel,
     knowledge_catalog,
 )
 from soar.playbook_catalog import (
     CRITICAL_RESPONSE_PLAYBOOKS,
-    GovernedPlaybook,
-    IncidentCategory,
     PlaybookImprovementProposal,
-    PlaybookLifecycleState,
     playbook_proposal_manager,
 )
 from soar.recommendation_engine import recommendation_engine

@@ -29,7 +29,6 @@ import json
 import os
 import sys
 import time
-import uuid
 from pathlib import Path
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -43,7 +42,7 @@ os.environ["SOC_IAM_STRICT"] = "true"
 from starlette.testclient import TestClient
 from soc_dashboard.server import app
 from soar.iam.bootstrap import bootstrap_iam
-from soar.iam.db import get_iam_db, engine
+from soar.iam.db import get_iam_db
 from soar.iam.models import User
 from soar.iam.rbac_service import RBACService
 from soar.iam.password_service import PasswordService

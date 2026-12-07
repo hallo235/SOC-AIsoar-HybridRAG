@@ -13,17 +13,15 @@ Evaluates AI Analyst confidence predictions against ground-truth labels across:
 from __future__ import annotations
 
 import json
-import math
 import statistics
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from soar.ai_analyst import AIAnalyst, AnalystResult
 from soar.hybrid_rag import hybrid_rag_retriever
-from soar.schemas import NormalizedAlert
 
 
 def load_all_eval_samples() -> List[Dict[str, Any]]:

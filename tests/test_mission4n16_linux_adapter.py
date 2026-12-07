@@ -16,10 +16,9 @@ Validates:
 5. Replay fixture queueing and acknowledgment lifecycle.
 """
 
-import pytest
 from soar.adapters.base import ConnectionState
 from soar.adapters.linux_adapter import LinuxAdapter
-from soar.canonical_event import NormalizationStatus, SeverityLevel, SourceType
+from soar.canonical_event import NormalizationStatus, SeverityLevel
 
 
 class TestLinuxAdapter:

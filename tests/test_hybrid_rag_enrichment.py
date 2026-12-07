@@ -4,7 +4,6 @@ Kiểm thử mở rộng cho Hybrid RAG: Tra cứu MITRE ATT&CK cho RCE và SSRF
 xác minh nguồn gốc (provenance), và cơ chế suy thoái mềm dẻo (Graceful Degradation).
 """
 
-import pytest
 from soar.knowledge_retriever import knowledge_retriever, WAF_ATTACK_MITRE_MAPPING
 from soar.schemas import NormalizedAlert
 

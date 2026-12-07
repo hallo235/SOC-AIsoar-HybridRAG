@@ -21,10 +21,9 @@ import time
 import uuid
 from typing import Any, Dict
 
-import pytest
 
 from soar.case_management import SOC1CaseManager
-from soar.durable_queue import DurableEventQueue, QueueItem
+from soar.durable_queue import DurableEventQueue
 from soar.orchestrator import SOAROrchestrator
 from soar.recommendation import RecommendationStore
 from soar.schemas import NormalizedAlert

@@ -15,7 +15,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse
 
 from soar.iam.auth_service import AuthService
-from soar.iam.authorization_service import AuthorizationService, AuthorizationResult
+from soar.iam.authorization_service import AuthorizationService
 from soar.iam.db import get_iam_db
 from soar.iam.models import Session, User
 from soar.iam.rbac_service import RBACService

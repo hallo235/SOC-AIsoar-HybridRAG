@@ -6,7 +6,7 @@ import json
 import logging
 import os
 import random
-import socket
+import socket  # noqa: F401  (re-exported)
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -16,7 +16,6 @@ from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
-from starlette.endpoints import WebSocketEndpoint
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -24,12 +23,11 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from .core import MockPipeline, safe_preview, validate_mapping
+from .core import MockPipeline, safe_preview
 from soc_knowledge.catalog import source_catalog
 from soc_knowledge.dry_run import run_knowledge_dry_run
 from soar.orchestrator import SOAROrchestrator
-from soar.rule_engine import RuleEngine
-from soar.approval_store import (SYSTEM_REQUESTER, ApprovalStore, effective_approval_status, is_self_approval,
+from soar.approval_store import (effective_approval_status, is_self_approval,
                                  open_for_human_request)
 from soar.iam.bootstrap import bootstrap_iam
 from soc_dashboard.iam_guard import require_permission, require_auth, require_ui_auth, get_current_user

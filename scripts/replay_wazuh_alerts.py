@@ -26,7 +26,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 # Ensure UTF-8 output on Windows consoles
 if sys.platform == "win32":
@@ -44,16 +44,13 @@ from starlette.testclient import TestClient
 from soar.durable_queue import durable_queue
 from soar.evaluation.evaluator import DetectionEvaluator, DetectionMetrics
 from soar.evaluation.ground_truth import (
-    GroundTruthRegistry,
-    GroundTruthSidecar,
     assert_ground_truth_isolation,
     evaluation_ground_truth_registry,
     split_ground_truth,
 )
 from soar.iam.bootstrap import bootstrap_iam
-from soar.iam.db import SessionFactory, get_iam_db
+from soar.iam.db import get_iam_db
 from soar.iam.rbac_service import RBACService
-from soar.persistence.models import SoarIngestQueue, SoarRecommendation
 from soar.worker import SoarEventWorker
 from soc_dashboard.server import app
 from _test_env_guard import ephemeral_credentials, require_isolated_database  # noqa: E402  (4N.38 CRED-01)

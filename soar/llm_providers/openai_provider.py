@@ -9,7 +9,7 @@ This stub exists only for architectural reference and to reject accidental opera
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from .base import (
     BaseLLMProvider,
@@ -17,7 +17,7 @@ from .base import (
     ModelCapabilities,
     ProviderHealth,
     ProviderType,
-    TokenUsage,
+    TokenUsage,  # noqa: F401  (re-exported)
 )
 
 logger = logging.getLogger("soar.llm.openai")

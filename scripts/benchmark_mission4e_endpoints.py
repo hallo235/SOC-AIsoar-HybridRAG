@@ -6,7 +6,6 @@ Benchmark real latency (P50, P90, P95, P99) of Mission 4E operational endpoints.
 import os
 import sys
 import time
-import statistics
 from pathlib import Path
 
 # Setup path

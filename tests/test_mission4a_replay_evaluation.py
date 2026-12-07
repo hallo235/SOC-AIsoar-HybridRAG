@@ -14,10 +14,8 @@ Validates:
 from __future__ import annotations
 
 import json
-import os
 import tarfile
 from pathlib import Path
-from typing import Any, Dict
 
 import pytest
 from starlette.testclient import TestClient
@@ -25,9 +23,6 @@ from starlette.testclient import TestClient
 from soar.durable_queue import durable_queue
 from soar.evaluation.evaluator import (
     DetectionEvaluator,
-    DetectionMetrics,
-    EvaluationSample,
-    is_operational_positive,
 )
 from soar.evaluation.ground_truth import (
     GroundTruthRegistry,

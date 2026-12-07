@@ -22,7 +22,6 @@ from scripts.evaluate_rag_strategies import evaluate_dataset_on_strategy
 from soar.ai_cache import AICache
 from soar.ai_analyst import AIAnalyst, AnalystResult, BoundedAIAgentContract
 from soar.hybrid_rag import hybrid_rag_retriever
-from soar.prompts.templates import PROMPT_VERSION, SHARED_SYSTEM_POLICY
 
 
 # ============================================================================

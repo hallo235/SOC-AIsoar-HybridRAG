@@ -14,7 +14,7 @@ from __future__ import annotations
 import time
 import pytest
 
-from soar.ai_cache import AICache, CacheEntry
+from soar.ai_cache import AICache
 
 
 @pytest.fixture

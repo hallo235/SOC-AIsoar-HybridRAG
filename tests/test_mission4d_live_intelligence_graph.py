@@ -28,8 +28,7 @@ import json
 import os
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from datetime import datetime, timezone
 
 import pytest
 from starlette.testclient import TestClient
@@ -40,22 +39,17 @@ from soar.ai_analyst import (
     BoundedAIAgentContract,
 )
 from soar.entity_extractor import (
-    EntityCanonicalizer,
-    ExtractedEntity,
     KnowledgeGraphImmutabilityError,
     SecurityKnowledgeGraph,
     extract_and_resolve_entities,
     operational_security_graph,
 )
 from soar.iam.bootstrap import bootstrap_iam
-from soar.iam.db import SessionFactory, get_iam_db
+from soar.iam.db import get_iam_db
 from soar.iam.rbac_service import RBACService
 from soar.knowledge_retriever import knowledge_retriever
-from soar.orchestrator import SOAROrchestrator
 from soar.schemas import NormalizedAlert
-from soar.workflow import WORKFLOW_STATES, WorkflowStateMachine
 from soc_dashboard.server import app
-import soc_dashboard.webhook_guard as wg
 
 
 @pytest.fixture(scope="module")

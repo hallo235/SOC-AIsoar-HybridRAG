@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

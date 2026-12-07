@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from typing import Any, Dict, Optional
 
 from .schemas import redact_sensitive_dict

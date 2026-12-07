@@ -11,9 +11,8 @@ import hashlib
 import hmac
 import json
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
-import pytest
 from starlette.testclient import TestClient
 
 from soar.edr import EndpointInventory, MockWazuhApi, ResponseGateway, ResponseState
@@ -152,7 +151,7 @@ def test_webhook_accepts_real_body_as_response_telemetry(monkeypatch):
     monkeypatch.delenv("SOAR_WEBHOOK_TOKEN", raising=False)
     monkeypatch.delenv("SOAR_WEBHOOK_HMAC_V2_REQUIRED", raising=False)
     monkeypatch.delenv("SOAR_ASYNC_INGESTION", raising=False)
-    from soc_dashboard.server import app, service
+    from soc_dashboard.server import app
     body = json.dumps({"source": "wazuh", "source_mode": "live",
                        "alert": {**copy.deepcopy(FAILED_100150), "id": f"ar02-{time.time_ns()}"}}).encode()
     sig = hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()

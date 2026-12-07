@@ -8,14 +8,11 @@ Mission 4N.25 Verification Test Suite:
 """
 
 import pytest
-from typing import Dict, Any
 
 from soar.investigation_planner import (
     InvestigationPlanner,
     InvestigationLimits,
     HypothesisStatus,
-    EvidenceCategory,
-    InvestigationHypothesis,
 )
 from soar.tool_registry import (
     BoundedToolRegistry,

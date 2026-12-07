@@ -13,7 +13,6 @@ Kiểm thử toàn diện cho Dedicated Worker Pipeline (Mission 3):
 
 from __future__ import annotations
 
-import json
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -22,13 +21,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from starlette.testclient import TestClient
 
-from soar.durable_queue import DurableEventQueue, QueueItem, durable_queue
+from soar.durable_queue import durable_queue
 from soar.iam.db import SessionFactory, engine
 from soar.iam.models import Base
-from soar.orchestrator import OrchestrationResult, SOAROrchestrator
 from soar.persistence.models import SoarIngestQueue
 from soar.worker import SoarEventWorker
-from soc_dashboard.server import app, service
+from soc_dashboard.server import app
 
 
 @pytest.fixture(autouse=True)

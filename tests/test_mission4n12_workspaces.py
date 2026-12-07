@@ -16,7 +16,6 @@ import pytest
 from starlette.testclient import TestClient
 
 from soc_dashboard.server import app
-from soar.iam.bootstrap import bootstrap_iam
 from soar.iam.db import get_iam_db
 from soar.iam.models import User
 from soar.iam.password_service import PasswordService

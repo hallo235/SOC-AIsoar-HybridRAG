@@ -11,7 +11,6 @@ Validates:
 5. Inbound prompt injection defense and payload immutability.
 """
 
-import copy
 import pytest
 
 from soar.canonical_event import CanonicalSecurityEvent, SeverityLevel

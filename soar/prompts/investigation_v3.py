@@ -15,7 +15,7 @@ nơi lọc evidence_refs / MITRE / playbook; LLM không thực thi gì (executed
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 from .templates import sanitize_untrusted_text
 

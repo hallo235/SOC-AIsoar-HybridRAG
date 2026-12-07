@@ -6,9 +6,6 @@
 # Requirements
 
 import argparse
-import pandas as pd
-from pandas.io.json import json_normalize
-import json
 
 # Initial description
 text = 'This script allows you merge two JSON files'

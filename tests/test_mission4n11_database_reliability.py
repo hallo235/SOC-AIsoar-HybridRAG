@@ -18,8 +18,6 @@ Verifies:
 
 from __future__ import annotations
 
-import os
-import sys
 import time
 import uuid
 import threading
@@ -27,7 +25,7 @@ import pytest
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from sqlalchemy import text, select
 
-from soar.iam.db import SessionFactory, engine, _IS_SQLITE
+from soar.iam.db import SessionFactory, engine
 from soar.durable_queue import DurableEventQueue, compute_payload_fingerprint
 from soar.persistence.models import Base, SoarIngestQueue
 

@@ -15,13 +15,12 @@ user.* / role.assign / playbook.enable|disable permissions). Nothing here execut
 
 from __future__ import annotations
 
-import argparse
 import getpass
 import sys
 import urllib.parse
 from typing import Any, Dict, List
 
-from soar.cli_api import ApiError, client_from_args, emit_json, paint, status_text, table, truncate
+from soar.cli_api import ApiError, client_from_args, emit_json, status_text, table, truncate
 from soar.cli_console import _api_parent  # shared --url/--ca-file/--json options
 
 MIN_REASON = 5

@@ -18,7 +18,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from iam_test_support import TEST_IAM_USERS
-from soar.agents import PROFILES, AgentAccessError, AgentRuntime, Identity, entitled_profiles, resolve_profile
+from soar.agents import PROFILES, AgentRuntime, Identity, entitled_profiles, resolve_profile
 from soar.agents.runtime import plan_request
 from soar.agents.tools import TOOLS, Ports, check_permission, run_tool
 from soc_dashboard.server import app, service

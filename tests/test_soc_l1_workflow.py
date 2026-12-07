@@ -10,7 +10,6 @@ Regression tests cho Mission 2 (SOC L1 workflow & operational readiness):
 """
 
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest

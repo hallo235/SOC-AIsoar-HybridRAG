@@ -24,7 +24,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 # Ensure isolated in-memory test queue to avoid modifying production data
 os.environ["SOAR_QUEUE_ALLOW_IN_MEMORY"] = "true"

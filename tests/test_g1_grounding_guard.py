@@ -359,7 +359,6 @@ def test_agent_guard_failure_fails_closed(agent_env, monkeypatch):
 
 
 def test_agent_guarded_answer_is_not_persisted_and_metrics_are_stored(agent_env):
-    from soar.agents.store import AgentStore
     out, rt = agent_env("SOC_ANALYST_L1", f"Lateral movement tới host {FAKE_HOST}.")
     sess = rt.store.get_session(out["session_id"], "u-g1-SOC_ANALYST_L1")
     last = sess["messages"][-1]

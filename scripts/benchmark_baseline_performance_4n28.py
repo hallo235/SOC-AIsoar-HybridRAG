@@ -13,7 +13,6 @@ Measures P50, P95, P99 latency and resource utilization across:
 from __future__ import annotations
 
 import json
-import math
 import os
 import platform
 import sys

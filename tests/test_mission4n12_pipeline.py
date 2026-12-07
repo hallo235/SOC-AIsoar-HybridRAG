@@ -27,19 +27,13 @@ from pathlib import Path
 import pytest
 
 from soar.canonical_event import (
-    CanonicalSecurityEvent,
-    SeverityLevel,
     NormalizationStatus,
-    SourceType,
     utc_now_iso,
 )
 from soar.durable_queue import (
     DurableEventQueue,
-    QueueItem,
-    compute_payload_fingerprint,
 )
 from soar.orchestrator import SOAROrchestrator, OrchestrationResult
-from soar.worker import SoarEventWorker
 from soar.adapters.wazuh_adapter import WazuhAdapter
 from soar.adapters.waf_adapter import WAFAdapter
 from soar.adapters.endpoint_adapter import EndpointAdapter

@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from soar.canonical_event import CanonicalSecurityEvent
 from soar.durable_queue import DurableEventQueue
 from soar.iam.db import engine
-from soar.persistence.models import Base, SoarAlert
+from soar.persistence.models import Base
 from soar.persistence.store import PostgresRecommendationStore
 from soar.schemas import NormalizedAlert
 

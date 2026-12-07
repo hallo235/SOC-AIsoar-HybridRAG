@@ -15,7 +15,6 @@ from __future__ import annotations
 import logging
 import ntpath  # Windows agents send C:\...\x.exe; posix basename would keep the whole path on Ubuntu
 import os
-import re
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -25,7 +24,6 @@ from soar.canonical_event import (
     SeverityLevel,
     SourceType,
     parse_to_utc_iso,
-    validate_ip,
     validate_port,
 )
 from soar.adapters.base import (

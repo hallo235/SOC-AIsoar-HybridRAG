@@ -13,11 +13,9 @@ Measures:
 
 from __future__ import annotations
 
-import argparse
 import json
 import logging
 import multiprocessing
-import os
 import signal
 import statistics
 import subprocess
@@ -26,7 +24,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from dotenv import load_dotenv
 
@@ -39,9 +37,9 @@ sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env", override=False)
 
 from soar.durable_queue import durable_queue
-from soar.iam.db import SessionFactory, engine
+from soar.iam.db import SessionFactory
 from soar.persistence.models import SoarIngestQueue
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 
 logging.basicConfig(
     level=logging.INFO,

@@ -19,11 +19,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import time
 import uuid
-from typing import Any, Dict
 
 from soar.durable_queue import DurableEventQueue
 from soar.recommendation import RecommendationStore
-from soc_dashboard.server import app, service
+from soc_dashboard.server import app
 from starlette.testclient import TestClient
 
 

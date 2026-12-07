@@ -7,9 +7,7 @@ tối ưu cho SOC Level 1 Analyst thao tác trực tiếp trên Dashboard.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from .schemas import NormalizedAlert, utc_now_iso

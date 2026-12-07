@@ -37,10 +37,9 @@ from starlette.testclient import TestClient
 from soc_dashboard.server import app
 from soar.durable_queue import durable_queue
 from soar.iam.db import SessionFactory, get_iam_db
-from soar.iam.models import User
 from soar.iam.rbac_service import RBACService
 from soar.iam.bootstrap import bootstrap_iam
-from soar.persistence.models import SoarAuditLog, SoarCase, SoarIngestQueue, SoarRecommendation
+from soar.persistence.models import SoarAuditLog
 from soar.worker import SoarEventWorker
 from sqlalchemy import select
 

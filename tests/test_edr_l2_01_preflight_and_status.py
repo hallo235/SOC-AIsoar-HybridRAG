@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 
 import soar.edr.live_bridge as lb
-from soar.edr import MockWazuhApi
 from tests.test_edr_live01_bridge import (AGENT, DC01, GATEWAY_IP, _auth, _escalate_and_approve, _live_case,  # noqa: F401
                                           client, live_env)
 

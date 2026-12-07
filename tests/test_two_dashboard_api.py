@@ -1,6 +1,5 @@
 import json
 import hashlib
-from pathlib import Path
 from unittest.mock import patch
 
 from starlette.testclient import TestClient

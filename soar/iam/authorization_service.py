@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 
 from sqlalchemy.orm import Session as DBSession
 
 from soar.iam.audit_logger import IAMAuditLogger
 from soar.iam.models import BreakGlassSession, User, UserScope, utc_now
-from soar.iam.permission_catalog import ALL_PERMISSION_CODES, expand_permissions
+from soar.iam.permission_catalog import expand_permissions
 from soar.iam.rbac_service import RBACService
 
 logger = logging.getLogger("soar.iam.authorization")

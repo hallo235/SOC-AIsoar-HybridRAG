@@ -10,12 +10,9 @@ Covers:
 - Area E: AI/RAG Resilience, Gemini Outage Fallback, Chroma/Neo4j Degradation, Prompt Injection Quarantining
 """
 
-import hashlib
-import json
 import os
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
 import pytest
@@ -26,16 +23,13 @@ from soar.ai_analyst import AIAnalyst
 from soar.durable_queue import durable_queue
 from soar.hybrid_rag import (
     HybridRAGRetriever,
-    RetrieverReport,
 )
-from soar.iam.auth_service import AuthService
 from soar.iam.bootstrap import bootstrap_iam
-from soar.iam.db import SessionFactory, engine
-from soar.iam.models import Base, Session as IAMSession, User
+from soar.iam.db import SessionFactory
+from soar.iam.models import Base, User
 from soar.iam.password_service import PasswordService
 from soar.orchestrator import SOAROrchestrator
-from soar.persistence.models import SoarIngestQueue, SoarRecommendation
-from soar.worker import SoarEventWorker
+from soar.persistence.models import SoarIngestQueue
 from soc_dashboard.server import app
 
 

@@ -7,26 +7,23 @@ Kiểm thử toàn diện cho Phase 2 & Phase 3:
 4. Endpoint Simulation đa kịch bản Web/WAF (/api/v1/alerts/simulate).
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 import pytest
 from starlette.testclient import TestClient
 from iam_test_support import login_client
 
 from soar.schemas import NormalizedAlert
-from soar.knowledge_retriever import Neo4jKnowledgeRetriever, knowledge_retriever, WAF_ATTACK_MITRE_MAPPING
+from soar.knowledge_retriever import Neo4jKnowledgeRetriever
 from soar.playbook_engine import (
     SQLInjectionPlaybook,
     PathTraversalPlaybook,
     CommandInjectionPlaybook,
     XSSAttackPlaybook,
-    WebBruteForcePlaybook,
     WebshellExecutionPlaybook,
     GenericIncidentPlaybook,
     PlaybookEngine,
-    playbook_engine,
 )
 from soar.rule_engine import RuleEngine
-from soar.orchestrator import SOAROrchestrator
 from soar.recommendation.store import RecommendationStore
 from soc_dashboard.server import app, service
 

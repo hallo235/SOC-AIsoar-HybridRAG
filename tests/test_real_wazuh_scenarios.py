@@ -15,10 +15,7 @@ Kiểm thử 12 kịch bản thực tế của hệ thống AI-SOAR theo Mục 7
 12. Playbook fallback handling
 """
 
-import json
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict
 from unittest.mock import MagicMock
 
 import pytest
@@ -27,7 +24,7 @@ from starlette.testclient import TestClient
 from soar.ai_analyst import AIAnalyst
 from soar.analyst_schemas import AnalystResult
 from soar.orchestrator import SOAROrchestrator
-from soar.playbook_engine import PlaybookEngine, playbook_engine
+from soar.playbook_engine import PlaybookEngine
 from soar.recommendation.store import RecommendationStore
 from soc_dashboard.server import app
 

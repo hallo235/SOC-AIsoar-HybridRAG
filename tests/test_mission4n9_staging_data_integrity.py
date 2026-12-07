@@ -11,12 +11,7 @@ Tests:
 6. Execution mode in all synthetic scenarios is strictly advisory ('advisory_only' / executed: false).
 """
 
-import os
-from pathlib import Path
-import pytest
-from starlette.testclient import TestClient
 
-from soc_dashboard.server import app, service
 from scripts.seed_mission4n8_1_synthetic_dataset import SYNTHETIC_SCENARIOS, seed_synthetic_dataset
 
 

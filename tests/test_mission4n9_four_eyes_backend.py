@@ -16,8 +16,7 @@ from starlette.testclient import TestClient
 
 from soc_dashboard.server import app, service
 from soar.iam.db import get_iam_db
-from soar.iam.models import User, IAMAuditLog
-from soar.approval_store import ApprovalRecord
+from soar.iam.models import User
 from iam_test_support import TEST_IAM_USERS
 
 

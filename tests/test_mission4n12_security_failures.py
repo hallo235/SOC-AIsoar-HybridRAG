@@ -21,22 +21,17 @@ Covers 17 comprehensive failure, adversarial, and edge-case scenarios:
 17. Database connection disruption handling
 """
 
-import json
 import pytest
-from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from soar.canonical_event import (
     CanonicalSecurityEvent,
     SourceType,
-    EventSourceType,
     NormalizationStatus,
-    SeverityLevel,
 )
 from soar.adapters.wazuh_adapter import WazuhAdapter
-from soar.adapters.waf_adapter import WAFAdapter
 from soar.adapters.endpoint_adapter import EndpointAdapter
-from soar.durable_queue import DurableEventQueue, QueueItem
+from soar.durable_queue import DurableEventQueue
 from soar.orchestrator import SOAROrchestrator
 from soar.ai_analyst import BoundedAIAgentContract, AgentPolicyViolationError
 from soar.hybrid_rag import detect_prompt_injection

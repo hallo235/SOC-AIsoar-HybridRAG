@@ -17,7 +17,7 @@ import time
 import uuid
 import ctypes
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 # Enforce isolated in-memory queue to guarantee zero production table modifications
 os.environ["SOAR_QUEUE_ALLOW_IN_MEMORY"] = "true"

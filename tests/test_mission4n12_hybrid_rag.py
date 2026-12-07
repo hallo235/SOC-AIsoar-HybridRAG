@@ -11,26 +11,18 @@ Validates:
 5. Graceful degradation when Neo4j or ChromaDB is offline.
 """
 
-import copy
 import json
 from pathlib import Path
 import pytest
 
 from soar.canonical_event import (
     CanonicalSecurityEvent,
-    SeverityLevel,
-    SourceType,
-    utc_now_iso,
 )
 from soar.entity_extractor import (
-    EntityCanonicalizer,
-    ExtractedEntity,
     KnowledgeGraphImmutabilityError,
     SecurityKnowledgeGraph,
     OperationalSecurityGraph,
     extract_and_resolve_entities,
-    security_knowledge_graph,
-    operational_security_graph,
 )
 from soar.hybrid_rag import (
     HybridRAGRetriever,

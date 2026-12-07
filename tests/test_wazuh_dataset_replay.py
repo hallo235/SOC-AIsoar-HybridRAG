@@ -16,13 +16,8 @@ Bao gồm 12 tiêu chí kiểm thử của Phase 6:
 12. Thống kê số bản ghi đọc được, bị loại, trùng lặp và recommendation tạo ra nhất quán.
 """
 
-import io
-import json
-import os
-import tempfile
 import zipfile
 from pathlib import Path
-from typing import Any, Dict
 
 import pytest
 from starlette.testclient import TestClient
@@ -31,14 +26,10 @@ from soar.dataset_loader import (
     compute_dataset_statistics,
     find_default_dataset_zip,
     load_dataset,
-    stream_records_from_zip,
 )
-from soar.normalizer import compute_record_fingerprint, normalize_wazuh_dataset_record
 from soar.orchestrator import SOAROrchestrator
 from soar.recommendation.store import RecommendationStore
-from soar.rule_engine import RuleEngine
-from soar.schemas import NormalizedAlert
-from soc_dashboard.server import app, service
+from soc_dashboard.server import app
 from iam_test_support import login_client  # strict IAM (production mode) needs a session
 
 

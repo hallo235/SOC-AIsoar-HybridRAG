@@ -10,7 +10,6 @@ End-to-End Verification Suite for Token Optimization & Model Routing across 15 O
 
 from __future__ import annotations
 
-import pytest
 from scripts.benchmark_token_optimization import run_comprehensive_benchmark
 
 

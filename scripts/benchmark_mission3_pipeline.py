@@ -17,10 +17,9 @@ Measures:
 import os
 import sys
 import time
-import uuid
 import tracemalloc
 import statistics
-from typing import Dict, List, Any, Tuple
+from typing import List
 from dataclasses import dataclass
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -30,7 +29,7 @@ from sqlalchemy import text
 from soc_dashboard.server import app
 from soar.durable_queue import durable_queue
 from soar.worker import SoarEventWorker
-from soar.iam.db import engine, SessionFactory
+from soar.iam.db import SessionFactory
 from scripts.stress_load_test import generate_alert_payload, clean_queue_db
 import soc_dashboard.webhook_guard as wg
 

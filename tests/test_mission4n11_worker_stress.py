@@ -25,22 +25,16 @@ Verifies:
 
 from __future__ import annotations
 
-import os
-import sys
 import time
 import uuid
 import pytest
-from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
-from sqlalchemy import select, text
+from sqlalchemy import text
 
 from soar.durable_queue import (
     DurableEventQueue,
-    QueueItem,
-    compute_payload_fingerprint,
-    utc_now_iso,
 )
-from soar.persistence.models import Base, SoarIngestQueue
+from soar.persistence.models import Base
 from soar.iam.db import SessionFactory, engine
 
 

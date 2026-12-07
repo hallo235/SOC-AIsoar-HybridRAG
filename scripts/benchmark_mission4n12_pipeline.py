@@ -20,7 +20,6 @@ import sys
 import time
 import tracemalloc
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
@@ -29,13 +28,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ["SOAR_QUEUE_ALLOW_IN_MEMORY"] = "true"
 
-from soar.canonical_event import CanonicalSecurityEvent, SourceType
 from soar.adapters.wazuh_adapter import WazuhAdapter
 from soar.adapters.waf_adapter import WAFAdapter
 from soar.adapters.endpoint_adapter import EndpointAdapter
 from soar.durable_queue import DurableEventQueue
 from soar.orchestrator import SOAROrchestrator
-from soar.worker import SoarEventWorker
 
 OUTPUT_DIR = ROOT / "artifacts" / "mission_4n12" / "benchmarks"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

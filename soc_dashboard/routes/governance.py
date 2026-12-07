@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 from starlette.exceptions import HTTPException
 from starlette.requests import Request

@@ -22,7 +22,6 @@ import os
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
 
 import pytest
 from starlette.testclient import TestClient
@@ -33,26 +32,18 @@ from soar.ai_analyst import (
     BoundedAIAgentContract,
 )
 from soar.correlation import (
-    BruteForceCorrelator,
     DistributedBruteForceCorrelator,
     brute_force_correlator,
 )
 from soar.entity_extractor import (
-    EntityCanonicalizer,
-    ExtractedEntity,
     KnowledgeGraphImmutabilityError,
     OperationalSecurityGraph,
     SecurityKnowledgeGraph,
     extract_and_resolve_entities,
 )
-from soar.iam.bootstrap import bootstrap_iam
-from soar.iam.db import SessionFactory, engine, get_iam_db
 from soar.orchestrator import SOAROrchestrator
-from soar.persistence.models import SoarAuthFailureEvent
 from soar.schemas import NormalizedAlert
-from soar.workflow import WORKFLOW_STATES, WorkflowStateMachine
-from soc_dashboard.server import app, service
-import soc_dashboard.webhook_guard as wg
+from soc_dashboard.server import app
 
 
 @pytest.fixture(autouse=True)

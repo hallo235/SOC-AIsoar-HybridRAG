@@ -6,7 +6,6 @@ Independent Benchmark & Cache Correctness Audit for Mission 4J.
 import os
 import sys
 import time
-import statistics
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent

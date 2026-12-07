@@ -11,7 +11,7 @@ import abc
 import enum
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional
 
 
 class ProviderType(str, enum.Enum):

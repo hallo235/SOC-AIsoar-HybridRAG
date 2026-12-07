@@ -29,16 +29,14 @@ from soar.iam.db import get_iam_db, engine as iam_engine
 from sqlalchemy import text
 from soar.knowledge_retriever import knowledge_retriever
 from soar.hybrid_rag import (
-    build_retrieval_query,
     fuse_evidence,
-    get_default_index,
     retrieve_log_evidence,
     retrieve_vector_evidence,
 )
 from soar.attack_classifier import classify_alert
 from soar.investigation_planner import investigation_planner
 from soar.recommendation_engine import recommendation_engine
-from soar.approval_store import ApprovalStore, ApprovalRecord
+from soar.approval_store import ApprovalStore
 
 
 def calculate_percentiles(latencies: List[float]) -> Dict[str, float]:

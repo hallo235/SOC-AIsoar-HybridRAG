@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from soar.schemas import NormalizedAlert
-from soar.ai_analyst import AIAnalyst, AnalystResult, classify_llm_error
+from soar.ai_analyst import AIAnalyst, classify_llm_error
 from soar.hybrid_rag import hybrid_rag_retriever, retrieve_vector_evidence
 from soar.token_budget import TokenBudgetManager, RateLimitExceededError
 

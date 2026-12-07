@@ -14,10 +14,9 @@ from __future__ import annotations
 
 import enum
 import hashlib
-import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 def utc_now_iso() -> str:

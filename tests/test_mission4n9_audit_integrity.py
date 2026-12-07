@@ -19,7 +19,7 @@ from starlette.testclient import TestClient
 
 from soc_dashboard.server import app
 from soar.iam.db import get_iam_db
-from soar.iam.models import User, Session, IAMAuditLog, utc_now
+from soar.iam.models import User
 from iam_test_support import TEST_IAM_USERS
 
 

@@ -12,19 +12,14 @@ Verifies:
 
 from __future__ import annotations
 
-import os
 import time
 import uuid
 import pytest
-from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
-from sqlalchemy import select, text, delete
+from sqlalchemy import select, text
 
 from soar.durable_queue import (
     DurableEventQueue,
-    QueueItem,
-    compute_payload_fingerprint,
-    utc_now_iso,
 )
 from soar.persistence.models import Base, SoarIngestQueue
 from soar.iam.db import SessionFactory, engine

@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from soar.ai_analyst import AIAnalyst, _valid_waf_ids, classify_llm_error, list_playbooks_for_llm
-from soar.attack_classifier import classify_alert, detect_alert_domain
+from soar.attack_classifier import classify_alert
 from soar.ingestion import normalize_wazuh_alert
 from soar.llm_data_policy import apply_outbound_policy, redact_secrets
 from soar.prompts.investigation_v3 import build_alert_view, normalize_verdict

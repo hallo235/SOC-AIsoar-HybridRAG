@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from .ground_truth import GroundTruthRegistry, GroundTruthSidecar, evaluation_ground_truth_registry
+from .ground_truth import GroundTruthRegistry, GroundTruthSidecar, evaluation_ground_truth_registry  # noqa: F401  (re-exported)
 
 
 def utc_now_iso() -> str:

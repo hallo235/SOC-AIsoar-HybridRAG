@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 CONFIG_FILE_PATH = Path(__file__).resolve().parent.parent / "data" / "soar_config.json"
 logger = logging.getLogger(__name__)

@@ -17,20 +17,18 @@ across Recall@K, Precision@K, MRR, NDCG@K, coverage, and latency.
 
 from __future__ import annotations
 
-import copy
 import json
 import math
 import statistics
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Set, Tuple
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from soar.hybrid_rag import (
-    HybridRAGRetriever,
     hybrid_rag_retriever,
     retrieve_log_evidence,
     retrieve_vector_evidence,
@@ -38,7 +36,6 @@ from soar.hybrid_rag import (
     fuse_evidence,
     classify_alert,
     build_retrieval_query,
-    EvidenceItem,
     HybridRAGResult,
 )
 

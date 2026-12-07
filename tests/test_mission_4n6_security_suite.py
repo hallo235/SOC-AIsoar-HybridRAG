@@ -5,24 +5,16 @@ Bao gồm 50 kịch bản kiểm thử độc lập cho 5 vai trò hệ thống 
 """
 
 import os
-import json
 import pytest
-from datetime import datetime, timezone, timedelta
+from datetime import timedelta
 from starlette.testclient import TestClient
 
 from soc_dashboard.server import app
-from soar.iam.authorization_service import AuthorizationService, AuthorizationResult
-from soar.governance.playbook_service import PlaybookGovernanceService
-from soar.governance.knowledge_service import KnowledgeGovernanceService
-from soar.governance.break_glass_service import BreakGlassService
+from soar.iam.authorization_service import AuthorizationService
 from soar.iam.db import get_iam_db
 from soar.iam.models import (
-    IAMAuditLog,
-    PlaybookDefinition,
-    PlaybookVersion,
     Session,
     User,
-    UserRole,
     UserScope,
     utc_now,
 )

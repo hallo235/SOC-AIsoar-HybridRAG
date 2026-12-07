@@ -17,11 +17,10 @@ from __future__ import annotations
 
 import base64
 import ipaddress
-import json
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence
 
 from .correlation import brute_force_correlator
 from .schemas import NormalizedAlert

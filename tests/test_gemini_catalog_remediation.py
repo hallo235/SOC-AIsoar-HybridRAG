@@ -13,17 +13,12 @@ Comprehensive verification suite testing:
 
 from __future__ import annotations
 
-import time
-from typing import Any, Dict
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from soar.llm_providers.base import (
-    ModelCapabilities,
     ModelLifecycleState,
-    ModelPricing,
-    ProviderHealth,
     ProviderHealthState,
     ProviderType,
     TaskType,
@@ -31,21 +26,15 @@ from soar.llm_providers.base import (
 )
 from soar.llm_providers.gemini_provider import (
     GEMINI_MODEL_CATALOG,
-    MODEL_ALIASES,
     GeminiProvider,
 )
-from soar.llm_providers.mock_provider import MockLLMProvider
 from soar.model_router import (
-    DEFAULT_TASK_POLICIES,
     ModelRouter,
 )
 from soar.token_budget import (
     BudgetConfig,
-    CircuitBreakerTrippedError,
     RateLimitExceededError,
-    TokenBudgetExceededError,
     TokenBudgetManager,
-    TokenUsageRecord,
 )
 
 

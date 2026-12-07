@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy.orm import Session as DBSession
 
 from soar.iam.audit_logger import IAMAuditLogger
-from soar.iam.models import BreakGlassSession, Session, User, utc_now
+from soar.iam.models import BreakGlassSession, Session, User, utc_now  # noqa: F401  (re-exported)
 
 logger = logging.getLogger("soar.governance.break_glass")
 

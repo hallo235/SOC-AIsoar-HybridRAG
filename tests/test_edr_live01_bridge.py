@@ -5,7 +5,6 @@ enabled; results 651/652 are folded into the persisted execution. MockWazuhApi o
 
 from __future__ import annotations
 
-import copy
 import os
 import uuid
 

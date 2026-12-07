@@ -17,7 +17,6 @@ from soar.iam.audit_logger import IAMAuditLogger
 from soar.iam.models import (
     PlaybookActivation,
     PlaybookDefinition,
-    PlaybookExecutionHistory,
     PlaybookVersion,
     utc_now,
 )

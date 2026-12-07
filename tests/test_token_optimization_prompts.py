@@ -10,10 +10,8 @@ Verification suite for Token-Optimized Prompt Architecture and Structured Schema
 from __future__ import annotations
 
 import json
-import pytest
 
 from soar.prompts.templates import (
-    FAST_TRIAGE_JSON_SCHEMA,
     INVESTIGATION_JSON_SCHEMA,
     SHARED_SYSTEM_POLICY,
     build_compact_investigation_prompt,

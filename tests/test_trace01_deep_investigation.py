@@ -9,7 +9,7 @@ documentation address ranges (RFC 5737) are used; every test uses its own date, 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import pytest
 

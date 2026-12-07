@@ -14,9 +14,6 @@ Covers:
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import json
 import os
 import time
 import uuid
@@ -27,13 +24,10 @@ from starlette.testclient import TestClient
 
 from iam_test_support import TEST_IAM_USERS
 from soar.attack_classifier import classify_alert
-from soar.context_engine import ContextEngine
-from soar.durable_queue import durable_queue
-from soar.entity_extractor import extract_and_resolve_entities, operational_security_graph
 from soar.hybrid_rag import EvidenceItem, HybridRAGRetriever, RetrieverReport, fuse_evidence
 from soar.orchestrator import SOAROrchestrator
 from soar.schemas import NormalizedAlert
-from soc_dashboard.server import app, service
+from soc_dashboard.server import app
 
 
 @pytest.fixture(scope="module")

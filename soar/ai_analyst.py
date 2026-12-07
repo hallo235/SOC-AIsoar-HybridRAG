@@ -7,7 +7,7 @@ import os
 import random
 import re
 import time
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -19,8 +19,8 @@ from .ai_cache import AICache, ai_cache
 from .token_budget import (
     TokenBudgetManager,
     token_budget_manager,
-    TokenBudgetExceededError,
-    CircuitBreakerTrippedError,
+    TokenBudgetExceededError,  # noqa: F401  (re-exported)
+    CircuitBreakerTrippedError,  # noqa: F401  (re-exported)
 )
 from .llm_providers.base import TaskType
 from .prompts.templates import (
@@ -43,7 +43,6 @@ from .investigation_planner import (
     InvestigationPlanner,
     investigation_planner,
     InvestigationLimits,
-    EvidenceCategory,
 )
 from .tool_registry import (
     AgentPolicyViolationError,

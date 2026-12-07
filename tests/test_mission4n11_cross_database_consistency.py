@@ -18,23 +18,18 @@ Verifies:
 
 from __future__ import annotations
 
-import os
-import sys
 import time
 import uuid
 import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from sqlalchemy import select, text
 
 from soar.iam.db import SessionFactory, engine
 from soar.persistence.models import (
     Base,
-    SoarAlert,
-    SoarRecommendation,
     SoarApproval,
-    SoarIngestQueue,
 )
-from soar.durable_queue import DurableEventQueue, compute_payload_fingerprint
+from soar.durable_queue import DurableEventQueue
 from soar.orchestrator import SOAROrchestrator
 
 

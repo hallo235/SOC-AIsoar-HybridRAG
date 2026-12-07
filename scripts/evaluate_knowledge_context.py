@@ -114,7 +114,6 @@ def _split(partition: Any) -> str:
 
 
 def evaluate(index, *, label_blind: bool, variant: str = "current") -> Dict[str, Any]:
-    from soar import hybrid_rag as hr
     from soar.attack_classifier import classify_alert
     from soar.hybrid_rag import HybridRAGRetriever, build_retrieval_query, retrieve_vector_evidence
 

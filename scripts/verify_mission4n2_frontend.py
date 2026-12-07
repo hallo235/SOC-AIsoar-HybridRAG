@@ -20,9 +20,8 @@ Audits:
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict
 
 WEB_DIR = Path(r"soc_dashboard/web").resolve()
 SOC1_HTML = WEB_DIR / "soc1.html"

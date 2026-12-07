@@ -1,5 +1,4 @@
 import sqlite3
-import json
 
 def audit_chromadb():
     conn = sqlite3.connect('chroma_db/chroma.sqlite3')

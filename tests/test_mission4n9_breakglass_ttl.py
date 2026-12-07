@@ -15,7 +15,7 @@ Tests:
 """
 
 import os
-from datetime import datetime, timezone, timedelta
+from datetime import timedelta
 import pytest
 from starlette.testclient import TestClient
 

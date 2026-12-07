@@ -9,7 +9,6 @@ Verification suite for Token-Aware Context Compression in Hybrid RAG:
 
 from __future__ import annotations
 
-import pytest
 
 from soar.hybrid_rag import EvidenceItem, pack_context_for_token_budget
 

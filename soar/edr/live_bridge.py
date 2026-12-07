@@ -31,7 +31,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from .ar_telemetry import BLOCK_FAILED, BLOCK_REPORTED, UNBLOCKED, ArEvent
 from .inventory import EndpointInventory
-from .response_gateway import ResponseGateway, ResponsePolicyError, ResponseState
+from .response_gateway import ResponseGateway, ResponsePolicyError
 from .wazuh_client import WazuhApiError, WazuhHttpClient
 
 logger = logging.getLogger("soar.edr.live_bridge")

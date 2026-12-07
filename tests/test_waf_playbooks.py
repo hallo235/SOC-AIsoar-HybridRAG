@@ -8,7 +8,6 @@ Kiểm thử chuyên sâu cho toàn bộ 10 WAF Playbooks và Playbook Engine:
 """
 
 from pathlib import Path
-import pytest
 import yaml
 
 from soar.schemas import NormalizedAlert

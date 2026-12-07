@@ -6,7 +6,6 @@ Mission 3: Complete 13-step SOC L1 End-to-End Pipeline Verification
 import os
 import sys
 import uuid
-import json
 
 # Force UTF-8 on stdout for Windows consoles
 if hasattr(sys.stdout, "reconfigure"):

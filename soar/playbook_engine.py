@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import abc
 import re
-import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional
 from pathlib import Path
 
 from .schemas import NormalizedAlert
-from .context_engine import ContextResult, ContextEvidence
+from .context_engine import ContextResult
 
 
 def utc_now_iso() -> str:
