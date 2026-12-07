@@ -3136,9 +3136,10 @@ Its open sessions end now and it cannot sign in until an administrator unlocks i
     const wsl = $('wsl');
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const token = getToken();
-    // Cookie HttpOnly được gửi tự động khi bắt tay WebSocket cùng origin; chỉ gắn token khi có (tránh chuỗi "null").
-    const tokenQs = token ? `&token=${encodeURIComponent(token)}` : '';
-    const ws = new WebSocket(`${protocol}//${location.host}/ws/events?since=${appState.wsCursor}${tokenQs}`);
+    // WS-TOKEN-01: the per-tab session token goes in the handshake header (Sec-WebSocket-Protocol), never in the URL —
+    // uvicorn/nginx log request URLs. Without a tab token the same-origin HttpOnly cookie authenticates the handshake.
+    const protocols = token && /^[A-Za-z0-9._~-]+$/.test(token) ? ['soc.v1', 'soc.token.' + token] : undefined;
+    const ws = new WebSocket(`${protocol}//${location.host}/ws/events?since=${appState.wsCursor}`, protocols);
     appState.ws = ws;
 
     ws.addEventListener('open', () => {

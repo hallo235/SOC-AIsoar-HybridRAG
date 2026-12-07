@@ -40,6 +40,8 @@ from soc_dashboard.routes.incidents import get_incident_routes
 from soc_dashboard.routes.agent_routes import get_agent_routes
 
 logger = logging.getLogger("soc_dashboard")
+WS_PROTOCOL = "soc.v1"                  # WS-TOKEN-01: selected subprotocol of /ws/events
+WS_TOKEN_PROTOCOL_PREFIX = "soc.token."  # the session token travels in the handshake header, not the URL
 
 MAX_LIST_LIMIT = 500
 SUMMARY_EXCLUDED_FIELDS = (
@@ -937,8 +939,15 @@ class DashboardService:
 
         # Xác thực WebSocket Token nếu có cấu hình IAM Strict hoặc có token
         from soc_dashboard.iam_guard import is_iam_strict
+        # WS-TOKEN-01 (2026-12-07): the console sends its per-tab session token as a WebSocket subprotocol
+        # ("soc.token.<token>"), never in the URL — uvicorn and nginx write request URLs (with the query) to their
+        # access logs, which leaked bearer tokens into journald. The query parameter stays accepted for older clients.
+        offered = [p.strip() for p in websocket.headers.get("sec-websocket-protocol", "").split(",") if p.strip()]
+        proto_token = next((p[len(WS_TOKEN_PROTOCOL_PREFIX):] for p in offered
+                            if p.startswith(WS_TOKEN_PROTOCOL_PREFIX)), None)
         raw_token = (
-            websocket.query_params.get("token")
+            proto_token
+            or websocket.query_params.get("token")
             or websocket.cookies.get("soc_session_token")
         )
         if not raw_token:
@@ -963,7 +972,8 @@ class DashboardService:
         except ValueError:
             await websocket.close(code=1008)
             return
-        await websocket.accept()
+        # a browser that offered subprotocols closes the socket unless the server selects one of them
+        await websocket.accept(subprotocol=WS_PROTOCOL if WS_PROTOCOL in offered else None)
         queue: asyncio.Queue[Dict[str, Any]] = asyncio.Queue(maxsize=100)
         self.events.subscribers.add(queue)
         try:
