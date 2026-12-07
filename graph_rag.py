@@ -1,9 +1,18 @@
 # graph_rag.py
+"""
+Graph RAG (Neo4j) + vector context cho chế độ hỏi đáp (Streamlit) và ContextEngine.
+
+An toàn (xem soar/cypher_guard.py):
+- Cypher do LLM sinh ra phải qua read-only guard, rồi được thực thi trong transaction READ.
+- Khi Cypher lỗi/bị chặn: trả về rỗng + thông báo lỗi rõ ràng. KHÔNG fallback sang node ngẫu nhiên.
+- LLM được khởi tạo lười (lazy) để import module không cần API key.
+- Vector context giữ provenance (source, doc_id) cho từng chunk.
+"""
 import os
+from typing import Any, Dict, List, Optional, Tuple
+
 from dotenv import load_dotenv
-from neo4j import GraphDatabase
-from langchain_chroma import Chroma
-from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
+from pydantic import SecretStr
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 
@@ -11,13 +20,108 @@ load_dotenv()
 
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 NEO4J_URI = os.getenv("NEO4J_URI")
-NEO4J_USER = os.getenv("NEO4J_USER")
+NEO4J_USER = os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME")
 NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
-DB_DIR = "./chroma_db"
+NEO4J_DATABASE = os.getenv("NEO4J_DATABASE") or None
+DB_DIR = os.getenv("CHROMA_DB_DIR", "./chroma_db")
+EMBEDDING_MODELS = list(dict.fromkeys(m for m in [os.getenv("EMBEDDING_MODEL"), "models/gemini-embedding-001"] if m))
+CYPHER_TIMEOUT_S = 5.0
 
-primary_llm = ChatGoogleGenerativeAI(model=os.getenv("GEMINI_MODEL", "models/gemini-2.5-flash"), temperature=0.1, max_retries=1, timeout=5.0)
-fallback_llm_1 = ChatGoogleGenerativeAI(model="models/gemini-2.5-flash", temperature=0.1, max_retries=1, timeout=5.0)
-llm = primary_llm.with_fallbacks([fallback_llm_1])
+_llm = None
+
+
+def get_llm():
+    """Khởi tạo LLM khi cần (lazy)."""
+    global _llm
+    if _llm is None:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        from soar.gemini_models import Workload, fallback_for, resolve
+        model = resolve(Workload.CYPHER)  # Cypher output is still validated read-only by soar/cypher_guard.py
+        timeout = float(os.getenv("SOAR_GEMINI_CYPHER_TIMEOUT_SECONDS", "30") or 30)
+        primary = ChatGoogleGenerativeAI(model=model, temperature=0.1, max_retries=1, timeout=timeout)
+        fb = fallback_for(model, Workload.CYPHER)
+        _llm = primary.with_fallbacks([ChatGoogleGenerativeAI(model=fb, temperature=0.1, max_retries=1, timeout=timeout)]) if fb else primary
+    return _llm
+
+
+def run_read_only_cypher(raw_cypher: str, params: Optional[Dict[str, Any]] = None) -> Tuple[str, List[str], Optional[str]]:
+    """
+    Kiểm tra và thực thi Cypher ở chế độ chỉ-đọc (guard tĩnh + READ transaction + timeout).
+    `params` được truyền như tham số Cypher ($name) — KHÔNG bao giờ nối chuỗi dữ liệu vào câu truy vấn.
+    Returns (cypher_đã_kiểm_tra, records_as_str, error_or_None).
+    """
+    # Import lười để tránh vòng import soar/__init__ -> context_engine -> graph_rag.
+    from soar.cypher_guard import UnsafeCypherError, guard_cypher
+    try:
+        guarded = guard_cypher(raw_cypher)
+    except UnsafeCypherError as exc:
+        return raw_cypher, [], f"Cypher bị chặn bởi read-only guard: {exc}"
+    if not all((NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD)):
+        return guarded.query, [], "Neo4j chưa được cấu hình (NEO4J_URI/USER/PASSWORD)."
+
+    from neo4j import GraphDatabase, Query
+    driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
+    try:
+        with driver.session(database=NEO4J_DATABASE, default_access_mode="READ") as session:
+            def _work(tx):
+                return [str(rec.data()) for rec in tx.run(Query(guarded.query, timeout=CYPHER_TIMEOUT_S), **(params or {}))]
+            return guarded.query, session.execute_read(_work), None
+    except Exception as exc:
+        return guarded.query, [], f"Lỗi thực thi Cypher (read-only): {type(exc).__name__}: {exc}"
+    finally:
+        driver.close()
+
+
+# ── Truy vấn ngữ cảnh theo indicator bằng TEMPLATE tham số hóa (không dùng LLM) ─────────────────
+# Dùng cho enrichment tự động của alert (ContextEngine): giá trị lấy từ alert (có thể do attacker kiểm soát) chỉ đi vào
+# tham số $value, không bao giờ vào văn bản Cypher hay prompt LLM. Schema: xem cypher prompt bên dưới.
+INDICATOR_QUERY_TEMPLATES: Dict[str, str] = {
+    "ip": (
+        "MATCH (ip:IPAddress {ip: $value})<-[:FROM_IP|TO_IP|ON_IP]-(e) "
+        "OPTIONAL MATCH (p:Process)-[:TRIGGERED]->(e) "
+        "OPTIONAL MATCH (h:Host)-[:RUNS]->(p) "
+        "OPTIONAL MATCH (e)-[:TO_PORT|ON_PORT]->(pt:Port) "
+        "RETURN labels(e)[0] AS event_type, e.timestamp AS timestamp, e.direction AS direction, "
+        "p.name AS process, h.name AS host, pt.number AS port, e.source AS source LIMIT 20"
+    ),
+    "process": (
+        "MATCH (p:Process {name: $value}) "
+        "OPTIONAL MATCH (h:Host)-[:RUNS]->(p) "
+        "OPTIONAL MATCH (p)-[:ASSOCIATED_WITH_ATTACK]->(t:Technique) "
+        "RETURN p.name AS process, p.pid AS pid, p.path AS path, h.name AS host, "
+        "collect(DISTINCT t.id) AS techniques, p.source AS source LIMIT 20"
+    ),
+}
+_IP_VALUE_RE = __import__("re").compile(r"^[0-9A-Fa-f:.]{2,45}$")
+
+
+def _valid_indicator(entity_type: str, value: str) -> bool:
+    if not value or len(value) > 256 or any(ord(c) < 32 for c in value):
+        return False
+    if entity_type == "ip":
+        return bool(_IP_VALUE_RE.match(value))
+    return True
+
+
+def query_indicator_context(entity_type: str, value: str) -> Tuple[str, str, List[str]]:
+    """
+    Tra ngữ cảnh đồ thị cho một indicator bằng template cố định + tham số. Không gọi LLM, không gọi embedding.
+    Cùng dạng kết quả với query_graph_rag: (answer, cypher, graph_data). answer bắt đầu bằng "[LỖI" khi lỗi.
+    """
+    template = INDICATOR_QUERY_TEMPLATES.get(entity_type)
+    if template is None:
+        return f"Không có template truy vấn cho indicator '{entity_type}'.", "", []
+    if not _valid_indicator(entity_type, str(value)):
+        return f"Giá trị indicator '{entity_type}' không hợp lệ cho truy vấn; bỏ qua.", template, []
+    query, rows, error = run_read_only_cypher(template, {"value": str(value)})
+    if error:
+        return f"[LỖI GRAPH RAG - truy vấn mẫu]: {error}", query, []
+    return f"{len(rows)} bản ghi từ template '{entity_type}' (parameterized, read-only)", query, rows
+
+
+def _generate_cypher(prompt_template: str, user_question: str) -> str:
+    chain = ChatPromptTemplate.from_template(prompt_template) | get_llm() | StrOutputParser()
+    return chain.invoke({"question": user_question}).strip()
 
 
 def query_graph_database(user_question):
@@ -56,49 +160,47 @@ def query_graph_database(user_question):
 
     Cypher Query:"""
 
-    prompt = ChatPromptTemplate.from_template(cypher_prompt_template)
-    chain = prompt | llm | StrOutputParser()
-
-    cypher_query = chain.invoke({"question": user_question}).strip()
-    print(f"\n[*] Cypher Query sinh bởi Gemini: \n    {cypher_query}")
-
-    graph_context = []
-    driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
-    try:
-        with driver.session() as session:
-            result = session.run(cypher_query)
-            for record in result:
-                graph_context.append(str(record.data()))
-    except Exception as e:
-        print(f"[!] Lỗi khi chạy Cypher trên Neo4j: {e}")
-        with driver.session() as session:
-            backup_result = session.run("MATCH (p:Process) RETURN p.name, p.pid LIMIT 5")
-            graph_context = [str(rec.data()) for rec in backup_result]
-    finally:
-        driver.close()
-
+    cypher_query = _generate_cypher(cypher_prompt_template, user_question)
+    checked_query, graph_context, error = run_read_only_cypher(cypher_query)
+    print(f"\n[*] Cypher Query (đã kiểm tra read-only): \n    {checked_query}")
+    if error:
+        return f"[LỖI GRAPH RAG]: {error}"
     return "\n".join(graph_context) if graph_context else "Không tìm thấy dữ liệu tương ứng trong Graph DB."
 
 
-def query_vector_database(user_question):
+def query_vector_documents(user_question: str, k: int = 2) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """Semantic retrieval trên ChromaDB, trả về từng chunk kèm provenance."""
     if not os.path.exists(DB_DIR):
-        return "Chưa cấu hình cơ sở dữ liệu Vector (ChromaDB)."
-
-    try:
-        embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-2", google_api_key=GOOGLE_API_KEY)
-        vectorstore = Chroma(persist_directory=DB_DIR, embedding_function=embeddings)
-        retriever = vectorstore.as_retriever(search_kwargs={"k": 2})
-        docs = retriever.invoke(user_question)
-        return "\n\n".join(doc.page_content for doc in docs)
-    except Exception:
+        return [], "Chưa cấu hình cơ sở dữ liệu Vector (ChromaDB)."
+    from langchain_chroma import Chroma
+    from langchain_google_genai import GoogleGenerativeAIEmbeddings
+    last_error = None
+    for model in EMBEDDING_MODELS:
         try:
-            embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001", google_api_key=GOOGLE_API_KEY)
-            vectorstore = Chroma(persist_directory=DB_DIR, embedding_function=embeddings)
-            retriever = vectorstore.as_retriever(search_kwargs={"k": 2})
-            docs = retriever.invoke(user_question)
-            return "\n\n".join(doc.page_content for doc in docs)
-        except Exception as fallback_error:
-            return f"[CẢNH BÁO] Lỗi kết nối Embedding: {fallback_error}"
+            embeddings = GoogleGenerativeAIEmbeddings(model=model, api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None)
+            store = Chroma(persist_directory=DB_DIR, embedding_function=embeddings)
+            hits = store.similarity_search_with_score(user_question, k=k)
+            return [
+                {
+                    "content": doc.page_content,
+                    "source": (doc.metadata or {}).get("source", "unknown"),
+                    "doc_id": getattr(doc, "id", None),
+                    "metadata": dict(doc.metadata or {}),
+                    "distance": float(score),
+                    "embedding_model": model,
+                }
+                for doc, score in hits
+            ], None
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
+    return [], f"Lỗi kết nối Embedding: {last_error}"
+
+
+def query_vector_database(user_question):
+    docs, error = query_vector_documents(user_question)
+    if error:
+        return f"[CẢNH BÁO] {error}"
+    return "\n\n".join(f"[source={d['source']} doc_id={d['doc_id']}]\n{d['content']}" for d in docs)
 
 
 def hybrid_graph_rag_chatbot(question):
@@ -125,7 +227,7 @@ def hybrid_graph_rag_chatbot(question):
     Trả lời:"""
 
     prompt = ChatPromptTemplate.from_template(final_prompt_template)
-    final_chain = prompt | llm | StrOutputParser()
+    final_chain = prompt | get_llm() | StrOutputParser()
 
     return final_chain.invoke({
         "graph_context": graph_context,
@@ -136,13 +238,13 @@ def hybrid_graph_rag_chatbot(question):
 
 def query_graph_rag(user_question: str) -> tuple[str, str, list[str]]:
     """
-    Wrapper gọn cho UI: thực thi Hybrid Graph RAG và trả về tuple.
+    Wrapper gọn cho UI/ContextEngine: thực thi Hybrid Graph RAG và trả về tuple.
 
     Returns
     -------
     (answer: str, cypher: str, graph_data: list[str])
+    Khi lỗi: answer bắt đầu bằng "[LỖI" và graph_data rỗng (không có node thay thế).
     """
-    # --- 1. Sinh Cypher và truy vấn Neo4j ---
     cypher_prompt_template = """Bạn là một chuyên gia cơ sở dữ liệu Neo4j chuyên phân tích log an toàn thông tin.
     Nhiệm vụ của bạn là dịch câu hỏi của người dùng thành một câu truy vấn Cypher duy nhất dựa trên Schema sau:
 
@@ -191,28 +293,14 @@ def query_graph_rag(user_question: str) -> tuple[str, str, list[str]]:
     Cypher Query:"""
 
     try:
-        cypher_prompt = ChatPromptTemplate.from_template(cypher_prompt_template)
-        cypher_chain = cypher_prompt | llm | StrOutputParser()
-        cypher_query = cypher_chain.invoke({"question": user_question}).strip()
+        cypher_query = _generate_cypher(cypher_prompt_template, user_question)
     except Exception as e:
         return f"[LỖI GRAPH RAG - sinh Cypher]: {e}", "", []
 
-    graph_data: list[str] = []
-    driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
-    try:
-        with driver.session() as session:
-            result = session.run(cypher_query)
-            for record in result:
-                graph_data.append(str(record.data()))
-    except Exception as e:
-        try:
-            with driver.session() as session:
-                backup = session.run("MATCH (p:Process) RETURN p.name, p.pid LIMIT 5")
-                graph_data = [str(rec.data()) for rec in backup]
-        except Exception:
-            graph_data = [f"[Lỗi Neo4j]: {e}"]
-    finally:
-        driver.close()
+    cypher_query, graph_data, graph_error = run_read_only_cypher(cypher_query)
+    if graph_error:
+        # Không fallback sang node ngẫu nhiên: báo lỗi rõ để ContextEngine đánh dấu ERROR.
+        return f"[LỖI GRAPH RAG - truy vấn đồ thị]: {graph_error}", cypher_query, []
 
     graph_context = "\n".join(graph_data) if graph_data else "Không tìm thấy dữ liệu tương ứng trong Graph DB."
 
@@ -239,7 +327,7 @@ def query_graph_rag(user_question: str) -> tuple[str, str, list[str]]:
 
     try:
         final_prompt = ChatPromptTemplate.from_template(final_template)
-        final_chain = final_prompt | llm | StrOutputParser()
+        final_chain = final_prompt | get_llm() | StrOutputParser()
         answer = final_chain.invoke({
             "graph_context": graph_context,
             "vector_context": vector_context,

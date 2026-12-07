@@ -1,0 +1,18 @@
+# playbooks/lab/manifest.yaml — playbooks for the SOC infrastructure lab scenarios (LAB-01, 2026-11-29)
+# Written from the partner's detection contract (detection_catalog.yaml). Advisory only: SOAR proposes, a human
+# approves (Four-Eyes) and a human carries out the action outside SOAR. An administrator can disable any of them in
+# the playbook registry (ADR-40).
+version: "1.0"
+category: "SOC lab network / identity response"
+lifecycle_state: "APPROVED"
+safety_policy:
+  mode: "ADVISORY"
+  allow_auto_execution: false
+  require_human_approval: true
+playbooks:
+  - {id: "LAB-WAF-BLOCK", name: "WAF block companion (403 / anomaly score)", file: "lab_waf_block_companion.yaml", severity: "MEDIUM"}
+  - {id: "NET-001", name: "Port scan / reconnaissance from an external source", file: "net_001_port_scan.yaml", severity: "MEDIUM"}
+  - {id: "NET-002", name: "Inter-zone firewall policy violation", file: "net_002_zone_policy_violation.yaml", severity: "HIGH"}
+  - {id: "AD-001", name: "SMB / domain logon brute force against the domain controller", file: "ad_001_smb_brute_force.yaml", severity: "HIGH"}
+  - {id: "AD-002", name: "New Active Directory user created", file: "ad_002_user_created.yaml", severity: "HIGH"}
+  - {id: "AD-003", name: "Member added to a privileged Active Directory group", file: "ad_003_privileged_group_change.yaml", severity: "CRITICAL"}

@@ -713,12 +713,43 @@ class MockPipeline:
         self.index_runs[run_id] = result
         return result
 
+    @staticmethod
+    def _default_knowledge_chunks() -> List[Dict[str, Any]]:
+        return [
+            {
+                "chunk_id": "kb-sqli-001",
+                "source": "mitre-attack/T1190-sqli.md",
+                "content": "SQL Injection (T1190) occurs when untrusted user input is directly concatenated into SQL queries (e.g. UNION SELECT, OR 1=1). Mitigation includes parameterized queries, input validation, and WAF rules (Rule 92213).",
+            },
+            {
+                "chunk_id": "kb-bruteforce-002",
+                "source": "mitre-attack/T1110-bruteforce.md",
+                "content": "Brute Force (T1110) involves automated attempts to guess user credentials across SSH, RDP, or web logins (Event ID 4625, Wazuh rule 5710). Detection correlates multiple authentication failures within a sliding time window.",
+            },
+            {
+                "chunk_id": "kb-powershell-003",
+                "source": "mitre-attack/T1059.001-powershell.md",
+                "content": "PowerShell Command Execution (T1059.001) is used by adversaries for execution and defense evasion using encoded commands (-enc, -encodedcommand, IEX, downloadstring). Look for suspicious parent-child processes.",
+            },
+            {
+                "chunk_id": "kb-kerberoasting-004",
+                "source": "mitre-attack/T1558.003-kerberoasting.md",
+                "content": "Kerberoasting (T1558.003) targets Service Principal Names (SPNs) by requesting Kerberos TGS tickets (Event ID 4769 with encryption type 0x17) and cracking them offline.",
+            },
+            {
+                "chunk_id": "kb-ransomware-005",
+                "source": "mitre-attack/T1486-data-encrypted.md",
+                "content": "Data Encrypted for Impact (T1486): Adversaries encrypt data on target systems to interrupt availability. Advisory response recommends isolating host and stopping malicious processes with senior analyst approval.",
+            },
+        ]
+
     def test_retrieval(self, question: str) -> Dict[str, Any]:
         normalized = question.casefold()
         terms = {term for term in re.findall(r"[a-z0-9_.-]+", normalized) if len(term) > 2}
         graph_hits = self.graph.retrieve({"description": question, "host": question, "ip": question, "process": question}, limit=5)
         doc_hits = []
-        for document in self.documents:
+        docs_to_search = self.documents if self.documents else self._default_knowledge_chunks()
+        for document in docs_to_search:
             content = document["content"].casefold()
             score = sum(1 for term in terms if term in content)
             if score:

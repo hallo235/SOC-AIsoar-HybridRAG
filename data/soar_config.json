@@ -11,7 +11,7 @@
     "deduplication_window_seconds": 300
   },
   "agent": {
-    "model": "models/gemini-3.5-flash",
+    "model": "models/gemini-3.5-flash-lite",
     "fallback_model": "models/gemini-3.1-flash-lite",
     "temperature": 0.1,
     "advisory_only_mode": true,

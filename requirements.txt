@@ -1,14 +1,35 @@
-langchain
-langchain-community
-langchain-text-splitters
-langchain-google-genai
-chromadb
-pypdf
-docx2txt
-neo4j
-python-dotenv
-streamlit
-starlette
-uvicorn
-python-multipart
-PyYAML
+# SOC-AIsoar-HybridRAG — runtime dependencies
+# Khoảng version = bản đã chạy bộ test đầy đủ (Mission 4N.32, 2026-11-22) tới trước major kế tiếp.
+# Gemini là provider LLM vận hành duy nhất: KHÔNG thêm openai / tiktoken (đã gỡ ở 4N.32, có test chặn tái xuất hiện).
+
+# LLM + RAG
+langchain>=1.3.15,<2
+langchain-community>=0.4.2,<0.5
+langchain-text-splitters>=1.1.2,<2
+langchain-google-genai>=4.3.3,<5
+chromadb>=1.5.9,<2
+# HEALTH-01: base_rag.py, app.py, ingest_log_chroma.py, scripts/ingest_knowledge.py và graph_rag.query_vector_documents
+# import langchain_chroma; thiếu dòng này thì cài sạch (Docker/.venv) không có gói và retrieval ngữ nghĩa luôn lỗi.
+langchain-chroma>=1.1.0,<2
+neo4j>=6.2.0,<7
+
+# Document loaders (knowledge ingestion)
+pypdf>=6.15.0,<7
+docx2txt>=0.9,<1
+
+# Web / API
+starlette>=1.3.1,<2
+uvicorn>=0.52.2,<1
+python-multipart>=0.0.32,<0.1
+streamlit>=1.61.1,<2
+
+# Persistence
+SQLAlchemy>=2.0.52,<2.1
+alembic>=1.20.1,<2
+psycopg[binary]>=3.3.8,<4
+
+# Security / config
+argon2-cffi>=25.1.0,<26
+bcrypt>=5.0.0,<6
+python-dotenv>=1.2.2,<2
+PyYAML>=6.0.3,<7

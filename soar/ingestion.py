@@ -28,6 +28,7 @@ def normalize_wazuh_alert(
     is_mock: bool = False,
     trace_id: Optional[str] = None,
     correlation_id: Optional[str] = None,
+    source_mode: Optional[str] = None,
 ) -> NormalizedAlert:
     try:
         normalized = NormalizedAlert.from_raw_alert(
@@ -36,6 +37,7 @@ def normalize_wazuh_alert(
             is_mock=is_mock,
             trace_id=trace_id or _ensure_trace_id(source, str(raw_alert.get("id") or raw_alert.get("alert_id") or raw_alert.get("event_id") or "unknown"), raw_alert),
             correlation_id=correlation_id,
+            source_mode=source_mode,
         )
         return normalized
     except Exception as exc:  # pragma: no cover - surfaced via caller
@@ -48,7 +50,15 @@ def ingest_wazuh_alert(
     source: str = "wazuh",
     is_mock: bool = False,
     seen_alerts: Optional[Set[str]] = None,
+    default_trace_id: Optional[str] = None,
+    default_correlation_id: Optional[str] = None,
+    source_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """
+    Chuẩn hóa một alert Wazuh. `default_trace_id`/`default_correlation_id` chỉ dùng khi alert không tự mang
+    trace_id/correlation_id (ADR-29: webhook truyền header X-Correlation-ID qua đây thay vì sửa alert gốc).
+    `source_mode` (đã được webhook xác định) ghi đè nhãn suy ra từ alert; None = hành vi cũ.
+    """
     result: Dict[str, Any] = {
         "status": "error",
         "is_duplicate": False,
@@ -76,9 +86,10 @@ def ingest_wazuh_alert(
 
     try:
         alert_id = str(raw_alert.get("id") or raw_alert.get("alert_id") or raw_alert.get("event_id") or "unknown")
-        trace_id = _ensure_trace_id(source, alert_id, raw_alert)
-        correlation_id = trace_id
-        normalized = normalize_wazuh_alert(raw_alert, source=source, is_mock=is_mock, trace_id=trace_id, correlation_id=correlation_id)
+        trace_id = raw_alert.get("trace_id") or default_trace_id or _ensure_trace_id(source, alert_id, raw_alert)
+        correlation_id = raw_alert.get("correlation_id") or default_correlation_id or trace_id
+        normalized = normalize_wazuh_alert(raw_alert, source=source, is_mock=is_mock, trace_id=trace_id,
+                                           correlation_id=correlation_id, source_mode=source_mode)
         workflow = WorkflowStateMachine(trace_id=normalized.trace_id, event_id=normalized.event_id, source=source, is_mock=is_mock)
         workflow.mark_received({"source": source, "raw_alert_id": alert_id})
         workflow.mark_normalized({"alert_id": normalized.alert_id, "rule_id": normalized.rule_id})

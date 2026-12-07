@@ -1,0 +1,15 @@
+playbook_id: "AD-003"
+name: "Member added to a privileged Active Directory group"
+purpose: "Rule 100304 (S8, level 12): 4728/4732/4756 on Domain/Enterprise/Schema Admins or Administrators. Highest priority."
+severity: "CRITICAL"
+trigger_conditions: {rule_ids: ["100304"], groups: ["privilege_escalation", "group_changed"]}
+analysis_steps:
+  - {step_id: "S1", name: "Read the group (win.eventdata.targetUserName) and the actor (win.eventdata.subjectUserName)"}
+  - {step_id: "S2", name: "Verify immediately with the owner of the actor account and a change ticket; privileged changes without a ticket are incidents"}
+  - {step_id: "S3", name: "Correlate with S7 failures and S8 user creation in the minutes before (compromised-account chain)"}
+recommended_actions:
+  - {action: "VERIFY_ACCOUNT", target: "win.eventdata.subjectUserName", description: "Immediate verification of the actor"}
+  - {action: "REMOVE_FROM_GROUP", target: "added member", description: "Only if not authorised"}
+  - {action: "DISABLE_ACCOUNT", target: "win.eventdata.subjectUserName", description: "If the actor account is compromised"}
+escalation_conditions: ["no authorisation found", "chain S7 -> S8 user creation -> privileged group"]
+closure_criteria: ["change authorised, or reverted and the actor contained after approval"]

@@ -18,7 +18,7 @@ VALID_ALERT = SimpleNamespace(
 
 
 def test_valid_alert_returns_evidence_from_graph_rag():
-    with patch("soar.context_engine.query_graph_rag") as mock_query:
+    with patch("soar.context_engine.lookup_indicator") as mock_query:
         mock_query.return_value = (
             "related evidence found",
             "MATCH (p:Process) RETURN p.name, p.pid LIMIT 1",
@@ -36,7 +36,7 @@ def test_valid_alert_returns_evidence_from_graph_rag():
 
 
 def test_no_evidence_is_recorded_as_not_found():
-    with patch("soar.context_engine.query_graph_rag") as mock_query:
+    with patch("soar.context_engine.lookup_indicator") as mock_query:
         mock_query.return_value = ("No data", "MATCH () RETURN 1", [])
 
         result = ContextEngine().enrich(VALID_ALERT)
@@ -47,7 +47,7 @@ def test_no_evidence_is_recorded_as_not_found():
 
 
 def test_empty_graph_data_is_handled_gracefully():
-    with patch("soar.context_engine.query_graph_rag") as mock_query:
+    with patch("soar.context_engine.lookup_indicator") as mock_query:
         mock_query.return_value = ("No graph result", "MATCH () RETURN 1", [])
 
         result = ContextEngine().enrich(VALID_ALERT)
@@ -57,7 +57,7 @@ def test_empty_graph_data_is_handled_gracefully():
 
 
 def test_graph_rag_exception_is_normalized():
-    with patch("soar.context_engine.query_graph_rag", side_effect=RuntimeError("neo4j unavailable")):
+    with patch("soar.context_engine.lookup_indicator", side_effect=RuntimeError("neo4j unavailable")):
         result = ContextEngine().enrich(VALID_ALERT)
 
     assert result.status == "ERROR"
@@ -78,7 +78,7 @@ def test_missing_optional_indicator_fields_do_not_break_pipeline():
         timestamp="2026-10-11T12:00:00Z",
     )
 
-    with patch("soar.context_engine.query_graph_rag") as mock_query:
+    with patch("soar.context_engine.lookup_indicator") as mock_query:
         mock_query.return_value = (
             "related evidence found",
             "MATCH (r:Rule) RETURN r.id",
@@ -93,7 +93,7 @@ def test_missing_optional_indicator_fields_do_not_break_pipeline():
 
 
 def test_trace_ids_are_preserved():
-    with patch("soar.context_engine.query_graph_rag") as mock_query:
+    with patch("soar.context_engine.lookup_indicator") as mock_query:
         mock_query.return_value = (
             "related evidence found",
             "MATCH (p:Process) RETURN p.name",
@@ -107,7 +107,7 @@ def test_trace_ids_are_preserved():
 
 
 def test_evidence_does_not_include_unverified_material():
-    with patch("soar.context_engine.query_graph_rag") as mock_query:
+    with patch("soar.context_engine.lookup_indicator") as mock_query:
         mock_query.return_value = (
             "related evidence found",
             "MATCH (p:Process) RETURN p.name",
@@ -130,7 +130,7 @@ def test_invalid_alert_does_not_crash_context_engine():
 
 
 def test_graph_rag_output_style_is_compatible_with_repo():
-    with patch("soar.context_engine.query_graph_rag") as mock_query:
+    with patch("soar.context_engine.lookup_indicator") as mock_query:
         mock_query.return_value = (
             "answer text",
             "MATCH (p:Process) RETURN p.name LIMIT 1",

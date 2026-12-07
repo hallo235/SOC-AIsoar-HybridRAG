@@ -17,3 +17,41 @@ chroma_db/
 
 # Local SOAR alert records
 data/recommendations.db
+data/iam.db
+data/iam.db-shm
+data/iam.db-wal
+# Secrets & local configuration (never commit) — .env.example is the only tracked template
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+service-account*.json
+
+# Test / tool caches
+.pytest_cache/
+
+# Local service logs
+.service-logs/
+
+# Mission 4N.32 — không bao giờ commit (repo public)
+# Profile trình duyệt dùng khi chụp màn hình: chứa Cookies / Login Data / Local State
+data/edge_profile_*/
+# Dump CSDL staging/benchmark: chứa dữ liệu vận hành và hash mật khẩu IAM
+artifacts/**/backups/
+artifacts/**/*.sql
+*.dump
+# Thư mục nháp cục bộ
+scratch/
+
+# Release preparation 2026-11-28 (generated / local-only; never pushed to the public repository)
+dist/
+logs/
+*.log
+artifacts/
+reports/
+# History of prior missions; contains infrastructure identifiers. Already-tracked files stay tracked.
+docs/archive/

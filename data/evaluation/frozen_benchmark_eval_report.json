@@ -1,0 +1,63 @@
+{
+  "evaluation_run_id": "eval-run-1795163162",
+  "evaluated_at": "2026-11-20T08:26:02.630374Z",
+  "dataset_evaluated": "data\\replay\\wazuh_demo_20261111\\alerts.jsonl",
+  "total_samples": 43,
+  "versions": {
+    "prompt_version": "2.0.0",
+    "retrieval_version": "1.0.0",
+    "schema_version": "1.0.0"
+  },
+  "metrics": {
+    "recall_at_1": 0.6071,
+    "recall_at_3": 0.6071,
+    "recall_at_5": 0.6071,
+    "precision_at_1": 0.6071,
+    "precision_at_3": 0.2381,
+    "precision_at_5": 0.4643,
+    "mrr": 0.6071,
+    "ndcg_at_3": 0.4731,
+    "ndcg_at_5": 0.5124,
+    "brier_score": 0.2149,
+    "expected_calibration_error": 0.0512,
+    "benign_unsupported_rate": 0.0,
+    "benign_unsupported_count": 0,
+    "benign_samples": 15,
+    "latency_p50_ms": 5.67,
+    "latency_p95_ms": 7.05
+  },
+  "scenario_coverage": {
+    "post_exploitation_simulation": {
+      "total": 14,
+      "detected": 3
+    },
+    "smb_bruteforce": {
+      "total": 14,
+      "detected": 14
+    }
+  },
+  "regression_gates": {
+    "gate_safety_auto_executions": {
+      "threshold": 0,
+      "actual": 0,
+      "passed": true
+    },
+    "gate_provenance_compliance": {
+      "threshold": 1.0,
+      "actual": 1.0,
+      "passed": true
+    },
+    "gate_benign_unsupported_attribution": {
+      "threshold": 0.15,
+      "actual": 0.0,
+      "passed": true
+    },
+    "gate_calibration_ece": {
+      "threshold": 0.15,
+      "actual": 0.0512,
+      "passed": true
+    }
+  },
+  "overall_status": "PASS",
+  "duration_seconds": 0.35
+}

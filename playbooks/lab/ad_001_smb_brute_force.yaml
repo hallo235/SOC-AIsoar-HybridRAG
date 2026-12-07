@@ -1,0 +1,14 @@
+playbook_id: "AD-001"
+name: "SMB / domain logon brute force against the domain controller"
+purpose: "Rule 100301 (S7): >= 8 failed logons (4625) within 120 s on the domain controller (e.g. netexec smb)."
+severity: "HIGH"
+trigger_conditions: {rule_ids: ["100301"], groups: ["authentication_failures", "brute_force"]}
+analysis_steps:
+  - {step_id: "S1", name: "Count failures per targeted account and the source (data.srcip) from full_log"}
+  - {step_id: "S2", name: "Look for a SUCCESSFUL logon (4624) from the same source or for the same account after the failures"}
+  - {step_id: "S3", name: "If a logon succeeded: treat the account as compromised and check S8 activity (new users, privileged groups)"}
+recommended_actions:
+  - {action: "BLOCK_IP", target: "data.srcip", description: "Temporary perimeter block of the source (advisory)"}
+  - {action: "RESET_PASSWORD", target: "targeted account", description: "Only if a successful logon followed the failures"}
+escalation_conditions: ["a 4624 success follows the failures", "S8 activity by the targeted account"]
+closure_criteria: ["no successful logon; source blocked or explained"]

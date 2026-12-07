@@ -6,6 +6,7 @@ Wazuh Alert Simulator -> Webhook Ingestion -> Normalization & Idempotency
 """
 
 import json
+import os
 import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -15,6 +16,7 @@ from soar.recommendation.store import RecommendationStore
 from soar.orchestrator import SOAROrchestrator
 from soar.simulator.wazuh_simulator import build_wazuh_alert
 from soc_dashboard.server import DashboardService, app, service as global_service
+from iam_test_support import login_client  # strict IAM (production mode) needs a session
 
 
 @pytest.fixture
@@ -117,6 +119,7 @@ def test_recommendation_queried_via_api(isolated_env):
              to_dict=lambda: {"status": "SUCCESS"}
          )):
         with TestClient(app) as client:
+            login_client(client, "soc_l2")
             # 1. Ingest
             create_resp = client.post("/api/webhook/wazuh", json=alert_payload)
             assert create_resp.status_code == 202
@@ -231,8 +234,11 @@ def test_recommendation_survives_restarting_store(isolated_env):
 # -------------------------------------------------------------------------
 # Test Case 7: Controlled fallback when Neo4j and Gemini fail / offline
 # -------------------------------------------------------------------------
-def test_controlled_fallback_when_live_enrichment_fails(isolated_env):
+def test_controlled_fallback_when_live_enrichment_fails(isolated_env, mock_neo4j_driver):
     service, _, _ = isolated_env
+    # Neo4j "unreachable" được mô phỏng bằng driver giả (trước đây test này tạo driver thật tới Neo4j cloud).
+    from neo4j.exceptions import ServiceUnavailable
+    mock_neo4j_driver(error=ServiceUnavailable("mock: Neo4j Aura unreachable"))
     alert_payload = build_wazuh_alert("sqli", event_id="sqli-fallback-007")
     alert_payload["source_mode"] = "live"
     service.orchestrator.live_enrichment_enabled = True
@@ -243,8 +249,10 @@ def test_controlled_fallback_when_live_enrichment_fails(isolated_env):
          patch("soar.context_engine.ContextEngine.enrich", side_effect=ConnectionError("Neo4j Aura unreachable")), \
          patch("soar.ai_analyst.AIAnalyst.analyze", side_effect=TimeoutError("Gemini API call timed out")):
         get_config.return_value.neo4j_kb.live_traversal_enabled = True
-        with TestClient(app) as client:
-            resp = client.post("/api/webhook/wazuh", json=alert_payload)
+        # 4N.40: "live" chỉ được chấp nhận từ request đã xác thực (provenance) -> test cấu hình token webhook.
+        with patch.dict(os.environ, {"SOAR_WEBHOOK_TOKEN": "phase1-live-token"}), TestClient(app) as client:
+            resp = client.post("/api/webhook/wazuh", json=alert_payload,
+                               headers={"X-SOAR-Webhook-Token": "phase1-live-token"})
 
     # Hệ thống KHÔNG được làm mất alert, vẫn phải phản hồi và tạo recommendation dựa trên Rule Engine
     assert resp.status_code == 202
@@ -306,6 +314,7 @@ def test_recommendation_status_lifecycle(isolated_env):
              to_dict=lambda: {"status": "SUCCESS"}
          )):
         with TestClient(app) as client:
+            login_client(client, "soc_l2")
             resp = client.post("/api/webhook/wazuh", json=alert_payload)
             rec_id = resp.json()["recommendation"]["recommendation_id"]
 
@@ -317,7 +326,7 @@ def test_recommendation_status_lifecycle(isolated_env):
             assert patch_resp.status_code == 200
             updated = patch_resp.json()
             assert updated["status"] == "ACKNOWLEDGED"
-            assert updated["analyst_review"]["reviewed_by"] == "analyst_alice"
+            assert updated["analyst_review"]["reviewed_by"] == "soc_l2"  # F-04: authenticated identity, not the body value
             assert updated["analyst_review"]["decision_note"] == "Bắt đầu điều tra"
 
             # Cập nhật thành RESOLVED

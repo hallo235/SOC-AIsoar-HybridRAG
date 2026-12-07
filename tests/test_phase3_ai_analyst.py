@@ -74,7 +74,7 @@ def test_ai_analyst_builds_structured_result_from_model_json():
         "uncertainties": ["Exact source of the user activity is not confirmed."],
         "missing_information": ["No endpoint telemetry was provided."],
         "limitations": ["This is a human-readable inference based only on alert evidence."],
-        "model_metadata": {"provider": "gemini", "model": "models/gemini-3.5-flash", "analysis_mode": "evidence-grounded", "evidence_count": 2},
+        "model_metadata": {"provider": "gemini", "model": "models/gemini-3.8-flash", "analysis_mode": "evidence-grounded", "evidence_count": 2},
     }
 
     result = AIAnalyst(client=FakeClient(payload)).analyze(make_alert(), make_context())
@@ -97,7 +97,7 @@ def test_ai_analyst_filters_invalid_evidence_refs():
         "uncertainties": [],
         "missing_information": [],
         "limitations": [],
-        "model_metadata": {"provider": "gemini", "model": "models/gemini-3.5-flash", "analysis_mode": "evidence-grounded", "evidence_count": 1},
+        "model_metadata": {"provider": "gemini", "model": "models/gemini-3.8-flash", "analysis_mode": "evidence-grounded", "evidence_count": 1},
     }
 
     result = AIAnalyst(client=FakeClient(payload)).analyze(make_alert(), make_context())
@@ -136,10 +136,41 @@ def test_live_gemini_client_requires_explicit_opt_in(monkeypatch):
     client_factory.assert_not_called()
 
 
-@pytest.mark.skipif(not os.getenv("RUN_GEMINI_INTEGRATION"), reason="Gemini integration test disabled unless RUN_GEMINI_INTEGRATION is set")
+@pytest.mark.live_gemini  # chỉ chạy khi SOAR_LIVE_TESTS=1 + SOAR_LIVE_TEST_CONFIRM=TEST_ENVIRONMENT_ONLY + API key (tests/conftest.py)
 def test_live_gemini_integration_smoke():
     analyst = AIAnalyst(enable_live=True)
     result = analyst.analyze(make_alert(), make_context())
 
     assert result.status in {"SUCCESS", "PARTIAL", "ERROR"}
     assert result.model_metadata["provider"] == "gemini"
+
+
+# ── Mission 4N.32: ngưỡng abstention tất định ở backend ─────────────────────────
+
+def _payload_with_confidence(conf):
+    return {
+        "alert_summary": "Repeated authentication failures against the admin account.",
+        "severity_assessment": {"level": "HIGH", "rationale": "Brute-force pattern.", "confidence": conf},
+        "classification": "TRUE_POSITIVE",
+        "observations": [{"statement": "SSH login failures were observed.", "evidence_refs": ["evidence-1"]}],
+        "inferences": [],
+        "recommendations": [],
+        "uncertainties": [], "missing_information": [], "limitations": [],
+        "model_metadata": {"provider": "gemini", "model": "models/gemini-3.8-flash", "analysis_mode": "evidence-grounded", "evidence_count": 1},
+    }
+
+
+def test_low_confidence_model_output_is_forced_to_abstain():
+    """confidence 'low' (0.40) < 0.50: backend buộc INSUFFICIENT_EVIDENCE + review, không tin vào nhãn của model."""
+    result = AIAnalyst(client=FakeClient(_payload_with_confidence("low"))).analyze(make_alert(), make_context())
+    assert result.confidence < 0.5
+    assert result.status == "INSUFFICIENT_EVIDENCE"
+    assert result.requires_human_review is True
+    assert "0.50" in (result.abstention_reason or "")
+
+
+@pytest.mark.parametrize("conf", ["medium", "high", 0.5])
+def test_confidence_at_or_above_threshold_is_not_forced_to_abstain(conf):
+    result = AIAnalyst(client=FakeClient(_payload_with_confidence(conf))).analyze(make_alert(), make_context())
+    assert result.confidence >= 0.5
+    assert result.status == "SUCCESS"

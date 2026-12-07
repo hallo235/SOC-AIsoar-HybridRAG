@@ -1,0 +1,34 @@
+[Unit]
+# Mission 4N.40 — Wazuh Indexer pull (read-only) -> durable queue. KHÔNG bật tự động: chỉ enable sau khi
+# chủ hạ tầng cấp tài khoản Indexer read-only, CA và ACL tag:soar -> tag:wazuh:9200
+# (docs/operations/DEPLOYMENT.md).
+Description=SOC-AIsoar-HybridRAG Wazuh Indexer Pull (read-only)
+After=network-online.target postgresql.service tailscaled.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=socuser
+Group=socgroup
+WorkingDirectory=/opt/soc-aisoar
+EnvironmentFile=/opt/soc-aisoar/.env
+# Thoát mã 2 khi WAZUH_PULL_ENABLED != true hoặc cấu hình sai -> không restart vô hạn
+ExecStart=/opt/soc-aisoar/.venv/bin/python -m soar.wazuh_indexer.puller
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=30s
+TimeoutStopSec=30s
+StandardOutput=journal
+StandardError=journal
+
+# Security Sandboxing (chỉ cần đọc CA + mật khẩu, ghi PostgreSQL qua socket TCP cục bộ)
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/soc-aisoar/logs
+PrivateTmp=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

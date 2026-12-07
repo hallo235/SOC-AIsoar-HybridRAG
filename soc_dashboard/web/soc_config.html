@@ -88,6 +88,7 @@
       <a href="/" class="nav-btn">01 / Dữ liệu Log</a>
       <a href="/soc1" class="nav-btn">02 / Bảng SOC1 Analyst</a>
       <a href="/config" class="nav-btn active">03 / Cấu hình SOAR</a>
+      <div id="user-profile-badge" style="display:inline-flex;align-items:center;gap:6px;margin-left:8px;"></div>
     </div>
   </header>
 
@@ -187,8 +188,10 @@
         <div class="form-group">
           <label>Mô hình AI Phân tích (LLM Model)</label>
           <select id="agent_model" class="form-control">
-            <option value="models/gemini-3.5-flash" selected>Google Gemini 3.5 Flash (Tối ưu tốc độ &amp; độ chính xác)</option>
-            <option value="models/gemini-3.1-flash-lite">Google Gemini 3.1 Flash Lite (Tiết kiệm tài nguyên)</option>
+            <option value="models/gemini-3.8-flash">Google Gemini 3.8 Flash (Stable - cần bật billing, chưa xác minh live)</option>
+            <option value="models/gemini-3.6-flash">Google Gemini 3.6 Flash (Stable)</option>
+            <option value="models/gemini-3.5-flash-lite" selected>Google Gemini 3.5 Flash-Lite (Mặc định - Stable, đã xác minh live)</option>
+            <option value="models/gemini-3.1-flash-lite">Google Gemini 3.1 Flash-Lite (Stable, ngừng 07/05/2027)</option>
           </select>
         </div>
 
@@ -270,6 +273,93 @@
         </div>
       </section>
 
+      <!-- KHỐI 5: TỐI ƯU HÓA TOKEN & ĐIỀU PHỐI MÔ HÌNH (AI TOKEN OPTIMIZATION & MODEL ROUTER) -->
+      <section class="panel" style="grid-column: 1 / -1;">
+        <div class="panel-header">
+          <h2>⚡ Điều Phối Mô Hình AI &amp; Quản Trị Hạn Mức Token (Model Routing &amp; Token Governance)</h2>
+          <span class="badge-tag b-safe">EXCLUSIVE GOOGLE GEMINI ENGINE</span>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+          <!-- Left Column: Model Routing & Ecosystem -->
+          <div>
+            <h3 style="font-size:13px; font-weight:700; color:#1e293b; margin-top:0; border-bottom:1px solid #e2e8f0; padding-bottom:4px;">🎯 Bộ Điều Phối Mô Hình Gemini (Centralized Gemini Router)</h3>
+            
+            <div class="form-group">
+              <label>Nhà Cung Cấp Độc Quyền (Exclusive Provider)</label>
+              <select id="router_primary_provider" class="form-control" onchange="updateRouterSettings()">
+                <option value="gemini" selected>Google Gemini (3.5 Flash-Lite, 3.1 Flash-Lite, 3.8 Flash)</option>
+                <option value="mock">Deterministic Mock (Testing &amp; Offline Mode)</option>
+              </select>
+            </div>
+
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-label">Bật Chuyển Vùng Suy Giảm An Toàn (Gemini → Deterministic AI_DEGRADED)</div>
+                <div class="toggle-desc">Tự động chuyển sang chế độ phân tích xác thực ngoại tuyến (AI_DEGRADED) khi Gemini gặp lỗi mạng, rate limit (429) hoặc cạn kiệt Quota. Tuyệt đối không gọi OpenAI.</div>
+              </div>
+              <input type="checkbox" id="router_fallback_enabled" checked style="width:18px;height:18px;" onchange="updateRouterSettings()">
+            </div>
+
+            <div class="form-group" style="margin-top:12px;">
+              <label>Trạng Thái Sức Khỏe Nhà Cung Cấp (Real-Time Provider Health)</label>
+              <div id="provider-health-container" style="display:flex; gap:10px; margin-top:4px;">
+                <span class="badge-tag" style="background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;padding:4px 8px;">Đang kiểm tra...</span>
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-top:12px;">
+              <label>Phiên Bản Prompt &amp; Schema Cấu Hình (Prompt Governance)</label>
+              <div style="display:flex; gap:12px;">
+                <input type="text" id="prompt_version" class="form-control" value="v2.0.0 (Compact System Policy &amp; Untrusted Data Boundary)" readonly style="background:#f8fafc; font-size:11px;">
+                <input type="text" id="schema_version" class="form-control" value="Schema 1.0.0 (17 fields strict JSON)" readonly style="background:#f8fafc; font-size:11px; width:220px;">
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Token Budget Governance & Caching -->
+          <div>
+            <h3 style="font-size:13px; font-weight:700; color:#1e293b; margin-top:0; border-bottom:1px solid #e2e8f0; padding-bottom:4px;">💰 Hạn Mức Token &amp; Bộ Nhớ Đệm Điều Tra (Token Budget &amp; Cache)</h3>
+            
+            <div class="form-row">
+              <div class="form-group">
+                <label>Max Input Tokens / Yêu Cầu</label>
+                <input type="number" id="budget_max_input" class="form-control" value="4000" min="500" max="100000">
+                <small>Ngưỡng cảnh báo và cắt tỉa bối cảnh đầu vào.</small>
+              </div>
+              <div class="form-group">
+                <label>Max Output Tokens / Yêu Cầu</label>
+                <input type="number" id="budget_max_output" class="form-control" value="1500" min="200" max="8000">
+                <small>Giới hạn token phản hồi có cấu trúc JSON.</small>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>Max Tokens / Hồ Sơ Điều Tra</label>
+                <input type="number" id="budget_max_investigation" class="form-control" value="10000" min="1000" max="50000">
+                <small>Ngân sách tối đa cho một vụ việc.</small>
+              </div>
+              <div class="form-group">
+                <label>Ngắt Mạch Tự Động (Circuit Breaker)</label>
+                <input type="number" id="budget_consecutive_errors" class="form-control" value="5" min="2" max="20">
+                <small>Số lỗi liên tiếp kích hoạt ngắt mạch an toàn.</small>
+              </div>
+            </div>
+
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:4px; padding:10px; margin-top:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                  <strong style="font-size:12px; color:#1e293b;">⚡ AI Investigation Cache (Content-Addressed)</strong>
+                  <div id="cache-stats-summary" style="font-size:11px; color:#64748b; margin-top:2px;">Hits: 0 &middot; Misses: 0 &middot; Tokens đã tiết kiệm: 0</div>
+                </div>
+                <button type="button" class="btn-test" style="border-color:#b91c1c; color:#b91c1c; font-size:11px;" onclick="clearAiCache()">🗑️ Xóa Cache AI</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
     </div>
 
     <!-- ACTIONS BAR -->
@@ -283,8 +373,32 @@
   </main>
 
   <script>
+    function getToken() {
+      var match = document.cookie.match(new RegExp('(^| )soc_session_token=([^;]+)'));
+      if (match) return match[2];
+      return sessionStorage.getItem('soc_token') || '';
+    }
+
+    function apiFetch(url, options) {
+      options = options || {};
+      var headers = Object.assign({}, options.headers || {});
+      var tok = getToken();
+      if (tok && !headers['Authorization']) {
+        headers['Authorization'] = 'Bearer ' + tok;
+      }
+      options.headers = headers;
+      options.credentials = options.credentials || 'same-origin';
+      return fetch(url, options).then(function(res) {
+        if (res.status === 401) {
+          window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname);
+          return Promise.reject(new Error('Phiên đăng nhập hết hạn. Đang chuyển hướng...'));
+        }
+        return res;
+      });
+    }
+
     function loadConfig() {
-      fetch('/api/soar/config')
+      apiFetch('/api/soar/config')
         .then(function(res) { return res.json(); })
         .then(function(data) {
           if (data.wazuh) {
@@ -294,7 +408,7 @@
             document.getElementById('wazuh_enabled').checked = data.wazuh.webhook_enabled !== false;
           }
           if (data.agent) {
-            document.getElementById('agent_model').value = data.agent.model || 'models/gemini-3.5-flash';
+            document.getElementById('agent_model').value = data.agent.model || 'models/gemini-3.5-flash-lite';
             document.getElementById('agent_temp').value = data.agent.temperature || 0.1;
             document.getElementById('agent_evidence').value = data.agent.max_evidence_refs || 5;
             document.getElementById('hitl_required').checked = data.agent.human_in_the_loop_required !== false;
@@ -336,13 +450,25 @@
       btn.disabled = true;
       btn.textContent = 'Đang lưu...';
 
-      fetch('/api/soar/config', {
+      apiFetch('/api/soar/config', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(payload)
       })
       .then(function(r){ return r.json(); })
       .then(function(d){
+        var budgetPayload = {
+          max_input_tokens_per_request: parseInt(document.getElementById('budget_max_input').value, 10),
+          max_output_tokens_per_request: parseInt(document.getElementById('budget_max_output').value, 10),
+          max_tokens_per_investigation: parseInt(document.getElementById('budget_max_investigation').value, 10),
+          consecutive_error_threshold: parseInt(document.getElementById('budget_consecutive_errors').value, 10)
+        };
+        apiFetch('/api/ai/token-budget', {
+          method: 'PUT',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(budgetPayload)
+        }).catch(function(){});
+
         btn.disabled = false;
         btn.textContent = '💾 Lưu Cấu Hình SOAR';
         document.getElementById('save-status').textContent = '✓ Đã cập nhật cấu hình SOAR thành công!';
@@ -355,24 +481,146 @@
       });
     }
 
+    function loadAiRouterAndBudget() {
+      // 1. Load Model Routing
+      apiFetch('/api/ai/model-routing')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (data.primary_provider) {
+            document.getElementById('router_primary_provider').value = data.primary_provider;
+          }
+          if (typeof data.enable_fallback === 'boolean') {
+            document.getElementById('router_fallback_enabled').checked = data.enable_fallback;
+          }
+        }).catch(function(e){});
+
+      // 2. Load Token Budget Config
+      apiFetch('/api/ai/token-budget')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (data.config) {
+            document.getElementById('budget_max_input').value = data.config.max_input_tokens_per_request || 4000;
+            document.getElementById('budget_max_output').value = data.config.max_output_tokens_per_request || 1500;
+            document.getElementById('budget_max_investigation').value = data.config.max_tokens_per_investigation || 10000;
+            document.getElementById('budget_consecutive_errors').value = data.config.consecutive_error_threshold || 5;
+          }
+        }).catch(function(e){});
+
+      // 3. Load Cache Stats
+      apiFetch('/api/ai/cache-stats')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (data.cache_metrics) {
+            var m = data.cache_metrics;
+            document.getElementById('cache-stats-summary').textContent = 
+              'Entries: ' + m.cache_entries + ' · Hits: ' + m.hits + ' (' + m.hit_rate_pct + '%) · Misses: ' + m.misses + ' · Saved Tokens: ' + (m.saved_tokens_total || 0).toLocaleString();
+          }
+          if (data.prompt_version) {
+            document.getElementById('prompt_version').value = data.prompt_version + ' (Compact Policy & Security Invariants)';
+          }
+          if (data.schema_version) {
+            document.getElementById('schema_version').value = 'Schema ' + data.schema_version + ' (17 fields strict JSON)';
+          }
+        }).catch(function(e){});
+
+      // 4. Load Providers Health
+      apiFetch('/api/ai/providers/health')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          var container = document.getElementById('provider-health-container');
+          if (container && data.providers) {
+            var html = '';
+            for (var p in data.providers) {
+              var pdata = data.providers[p];
+              var color = pdata.is_healthy ? '#059669' : '#dc2626';
+              var bg = pdata.is_healthy ? '#ecfdf5' : '#fef2f2';
+              var border = pdata.is_healthy ? '#a7f3d0' : '#fecaca';
+              var label = p.toUpperCase() + ': ' + (pdata.is_healthy ? 'ONLINE (' + (pdata.status_detail || 'Ready') + ')' : 'OFFLINE');
+              html += '<span class="badge-tag" style="background:' + bg + ';color:' + color + ';border:1px solid ' + border + ';padding:4px 8px;font-size:10px;font-weight:700;">' + label + '</span>';
+            }
+            container.innerHTML = html;
+          }
+        }).catch(function(e){});
+    }
+
+    function updateRouterSettings() {
+      var primary = document.getElementById('router_primary_provider').value;
+      var fb = document.getElementById('router_fallback_enabled').checked;
+      apiFetch('/api/ai/model-routing', {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          primary_provider: primary,
+          enable_fallback: fb
+        })
+      }).then(function(r){ return r.json(); })
+      .then(function(d){
+        document.getElementById('save-status').textContent = '✓ Đã cập nhật Model Router!';
+        setTimeout(function(){ document.getElementById('save-status').textContent = 'Sẵn sàng'; }, 3000);
+      }).catch(function(err){
+        alert('Lỗi cập nhật Model Router: ' + err.message);
+      });
+    }
+
+    function clearAiCache() {
+      if (!confirm('Bạn có chắc muốn xóa toàn bộ bộ nhớ đệm điều tra AI (AI Cache)?')) return;
+      apiFetch('/api/ai/cache/clear', { method: 'POST' })
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+          alert('✓ Đã xóa sạch AI Investigation Cache thành công!');
+          loadAiRouterAndBudget();
+        }).catch(function(err){
+          alert('Lỗi xóa cache: ' + err.message);
+        });
+    }
+
+    function escHtml(s) {
+      if (s == null) return '';
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     function testNeo4jLive() {
       var txt = document.getElementById('neo4j-status-text');
       txt.textContent = 'Đang kiểm tra kết nối Neo4j...';
-      fetch('/api/graph/check-live', {method: 'POST'})
+      apiFetch('/api/graph/check-live', {method: 'POST'})
         .then(function(r){ return r.json(); })
         .then(function(d){
           if(d.connected) {
             txt.innerHTML = '<span style="color:#15803d; font-weight:bold;">✓ Kết nối OK! (' + (d.counts ? d.counts.nodes : 0) + ' nodes, ' + (d.counts ? d.counts.relationships : 0) + ' quan hệ)</span>';
           } else {
-            txt.innerHTML = '<span style="color:#b91c1c;">✗ Không kết nối được: ' + (d.detail || 'Lỗi') + '</span>';
+            txt.innerHTML = '<span style="color:#b91c1c;">✗ Không kết nối được: ' + escHtml(d.detail || 'Lỗi') + '</span>';
           }
         })
         .catch(function(err){
-          txt.innerHTML = '<span style="color:#b91c1c;">Lỗi: ' + err.message + '</span>';
+          txt.innerHTML = '<span style="color:#b91c1c;">Lỗi: ' + escHtml(err.message) + '</span>';
         });
     }
 
+    function initUser() {
+      function getCookie(name) {
+        var match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+        return match ? match[2] : null;
+      }
+      var tok = getCookie('soc_session_token') || sessionStorage.getItem('soc_token') || '';
+      var u = JSON.parse(sessionStorage.getItem('soc_user') || '{}');
+      var r = JSON.parse(sessionStorage.getItem('soc_roles') || '[]');
+      var pb = document.getElementById('user-profile-badge');
+      if (pb && u.username) {
+        var nameSafe = escHtml(u.display_name || u.username);
+        var rolesSafe = escHtml(r.join(', ') || 'Analyst');
+        pb.innerHTML = '<span style="font-size:10px;color:#142722;background:rgba(20,39,34,0.06);padding:3px 7px;border-radius:3px;border:1px solid #d9e2dc;">👤 <strong>' + nameSafe + '</strong> <small style="color:#7c3aed;">[' + rolesSafe + ']</small></span>' +
+          '<a href="http://127.0.0.1:8501/?token=' + encodeURIComponent(tok) + '" target="_blank" class="nav-btn" style="color:#7c3aed;border-color:#7c3aed;font-weight:bold;">🖥️ SOC L1 Console &rarr;</a>' +
+          '<a href="/logout" class="nav-btn" style="color:#c95b47;">🚪 Đăng xuất</a>';
+      }
+    }
+    initUser();
     loadConfig();
+    loadAiRouterAndBudget();
   </script>
 </body>
 </html>

@@ -1,0 +1,494 @@
+{
+  "summary": {
+    "evaluation_duration_seconds": 0.0,
+    "critical_playbooks_total": 8,
+    "incident_categories_covered": 7,
+    "schema_compliance_pct": 100.0,
+    "advisory_invariant_pct": 100.0,
+    "four_eyes_safeguards_verified": true,
+    "ai_proposal_workflow_verified": true,
+    "status": "PLAYBOOK_GOVERNANCE_VERIFIED"
+  },
+  "playbook_catalog": [
+    {
+      "playbook_id": "WAF-001",
+      "name": "SQL Injection Incident Triage & Advisory Defense",
+      "description": "Comprehensive response to SQL injection attempts against web applications.",
+      "category": "SQL_INJECTION",
+      "mitre_techniques": [
+        "T1190"
+      ],
+      "applicable_severity": [
+        "HIGH",
+        "CRITICAL"
+      ],
+      "trigger_conditions": [
+        "ModSecurity CRS Rule 942xxx",
+        "URI contains 'UNION SELECT' or 'OR 1=1'"
+      ],
+      "required_evidence": [
+        "src_ip",
+        "url_path",
+        "http_method",
+        "rule_id",
+        "response_code"
+      ],
+      "false_positive_exclusions": [
+        "Authorized vulnerability scanner with approved change ticket",
+        "Internal QA fuzzer"
+      ],
+      "investigation_steps": [
+        {
+          "step": 1,
+          "name": "Extract HTTP Request Parameters",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 2,
+          "name": "Check Backend Database Response Status",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 3,
+          "name": "Correlate Client IP with Scanner Exception List",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 4,
+          "name": "Inspect Database Error Logs for SQL Syntax Failures",
+          "type": "READ_ONLY"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "PROPOSE_FIREWALL_IP_BLOCK",
+          "scope": "WAF Edge ACL",
+          "risk": "MEDIUM",
+          "requires_approval": true,
+          "executed": false
+        }
+      ],
+      "approval_policy": "FOUR_EYES",
+      "expected_outcome": "Mitigate active SQL injection without impacting benign traffic",
+      "risk_level": "MEDIUM",
+      "version": "1.0.0",
+      "owner": "SOAR_ADMINISTRATOR",
+      "reviewer": null,
+      "status": "ACTIVE",
+      "last_tested": "2026-11-20T08:47:45Z",
+      "last_updated": "2026-11-20T08:47:45Z",
+      "content_hash": "f319f94f42df75d56cf610e270214d35b7f8daf8075f6721bc27f9e47c8ed292"
+    },
+    {
+      "playbook_id": "WAF-002",
+      "name": "XSS Behavioral Containment & Session Revocation",
+      "description": "Response to cross-site scripting attacks targeting web application users.",
+      "category": "WEB_EXPLOITATION",
+      "mitre_techniques": [
+        "T1190",
+        "T1059.007"
+      ],
+      "applicable_severity": [
+        "MEDIUM",
+        "HIGH"
+      ],
+      "trigger_conditions": [
+        "ModSecurity CRS Rule 941xxx",
+        "Payload contains <script> or onerror="
+      ],
+      "required_evidence": [
+        "src_ip",
+        "url_path",
+        "user_agent"
+      ],
+      "false_positive_exclusions": [
+        "Developer portal documentation syntax",
+        "Markdown previewer"
+      ],
+      "investigation_steps": [
+        {
+          "step": 1,
+          "name": "Inspect Stored vs Reflected Context",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 2,
+          "name": "Check Affected User Session Tokens",
+          "type": "READ_ONLY"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "PROPOSE_SESSION_REVOCATION",
+          "scope": "Target User",
+          "risk": "LOW",
+          "requires_approval": true,
+          "executed": false
+        }
+      ],
+      "approval_policy": "FOUR_EYES",
+      "expected_outcome": "Neutralize malicious script payload and invalidate compromised sessions",
+      "risk_level": "LOW",
+      "version": "1.0.0",
+      "owner": "SOAR_ADMINISTRATOR",
+      "reviewer": null,
+      "status": "ACTIVE",
+      "last_tested": "2026-11-20T08:47:45Z",
+      "last_updated": "2026-11-20T08:47:45Z",
+      "content_hash": "c17b95a6895e2823a6e200286d283e2d1d24c6e3be28361be0382e762e0829e2"
+    },
+    {
+      "playbook_id": "WAF-003",
+      "name": "Remote Code Execution (RCE) Containment & Triage",
+      "description": "Emergency triage for remote code execution exploit attempts via web parameters.",
+      "category": "REMOTE_CODE_EXECUTION",
+      "mitre_techniques": [
+        "T1190",
+        "T1059"
+      ],
+      "applicable_severity": [
+        "CRITICAL"
+      ],
+      "trigger_conditions": [
+        "ModSecurity CRS 932xxx",
+        "Shell command separators (;|&`) in HTTP input"
+      ],
+      "required_evidence": [
+        "src_ip",
+        "url_path",
+        "command_line",
+        "process"
+      ],
+      "false_positive_exclusions": [
+        "Administrative CLI web management console"
+      ],
+      "investigation_steps": [
+        {
+          "step": 1,
+          "name": "Check Web Server Child Process Tree",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 2,
+          "name": "Inspect Outbound Network Connections from Web Host",
+          "type": "READ_ONLY"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "PROPOSE_CONTAINMENT_ISOLATION",
+          "scope": "Affected Web Node",
+          "risk": "HIGH",
+          "requires_approval": true,
+          "executed": false
+        }
+      ],
+      "approval_policy": "FOUR_EYES",
+      "expected_outcome": "Halt unauthorized shell execution on web application servers",
+      "risk_level": "HIGH",
+      "version": "1.0.0",
+      "owner": "SOAR_ADMINISTRATOR",
+      "reviewer": null,
+      "status": "ACTIVE",
+      "last_tested": "2026-11-20T08:47:45Z",
+      "last_updated": "2026-11-20T08:47:45Z",
+      "content_hash": "8cc8128bc97bf7b27a06fd673f6dcd51238d1b37029fffc79b4197020813e367"
+    },
+    {
+      "playbook_id": "AUTH-001",
+      "name": "Distributed Brute-Force & Password Spraying Triage",
+      "description": "Response to high-volume authentication failures and credential spraying.",
+      "category": "BRUTE_FORCE",
+      "mitre_techniques": [
+        "T1110.001",
+        "T1110.003"
+      ],
+      "applicable_severity": [
+        "MEDIUM",
+        "HIGH"
+      ],
+      "trigger_conditions": [
+        "Windows Event 4625 spike",
+        "Failed logins > 10 in 60 seconds"
+      ],
+      "required_evidence": [
+        "src_ip",
+        "user",
+        "logon_type",
+        "failure_reason"
+      ],
+      "false_positive_exclusions": [
+        "Service account password sync delay",
+        "Scheduled task failure"
+      ],
+      "investigation_steps": [
+        {
+          "step": 1,
+          "name": "Aggregate Failed Attempts by Source IP and User",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 2,
+          "name": "Check for Successful Logon Immediately Following Failures",
+          "type": "READ_ONLY"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "PROPOSE_IP_RATE_LIMIT_AND_ACCOUNT_LOCK",
+          "scope": "Source IP and Target Account",
+          "risk": "LOW",
+          "requires_approval": true,
+          "executed": false
+        }
+      ],
+      "approval_policy": "FOUR_EYES",
+      "expected_outcome": "Halt automated brute-force attacks without locking critical services",
+      "risk_level": "LOW",
+      "version": "2.0.0",
+      "owner": "SOAR_ADMINISTRATOR",
+      "reviewer": null,
+      "status": "ACTIVE",
+      "last_tested": "2026-11-20T08:47:45Z",
+      "last_updated": "2026-11-20T08:47:45Z",
+      "content_hash": "af936e17090e9ad77331a85037f0aadda897677eeeec98326ab43a8c82ef9c15"
+    },
+    {
+      "playbook_id": "EDR-001",
+      "name": "Suspicious LOLBIN Process Tree Triage",
+      "description": "Investigation of living-off-the-land binaries (powershell, certutil, mshta).",
+      "category": "SUSPICIOUS_PROCESS",
+      "mitre_techniques": [
+        "T1059.001",
+        "T1105",
+        "T1027"
+      ],
+      "applicable_severity": [
+        "HIGH",
+        "CRITICAL"
+      ],
+      "trigger_conditions": [
+        "PowerShell with -enc or -ep bypass",
+        "certutil -urlcache download"
+      ],
+      "required_evidence": [
+        "process",
+        "parent_process",
+        "command_line",
+        "user",
+        "host"
+      ],
+      "false_positive_exclusions": [
+        "SCCM Deployment",
+        "Group Policy refresh (gpupdate.exe)",
+        "Backup script"
+      ],
+      "investigation_steps": [
+        {
+          "step": 1,
+          "name": "Decode Encoded Command-Line Arguments",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 2,
+          "name": "Inspect Parent Process Lineage",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 3,
+          "name": "Verify User Account Maintenance Authorization",
+          "type": "READ_ONLY"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "PROPOSE_HOST_ISOLATION",
+          "scope": "Target Host",
+          "risk": "HIGH",
+          "requires_approval": true,
+          "executed": false
+        }
+      ],
+      "approval_policy": "FOUR_EYES",
+      "expected_outcome": "Contain unauthorized script execution and preserve forensic memory",
+      "risk_level": "HIGH",
+      "version": "1.2.0",
+      "owner": "SOAR_ADMINISTRATOR",
+      "reviewer": null,
+      "status": "ACTIVE",
+      "last_tested": "2026-11-20T08:47:45Z",
+      "last_updated": "2026-11-20T08:47:45Z",
+      "content_hash": "5bfada3b447598db648c700a60c085d22dfd92ec19b946de9158a08e9f5e1973"
+    },
+    {
+      "playbook_id": "IR-RANSOM-001",
+      "name": "Ransomware Outbreak Emergency Containment",
+      "description": "Emergency containment for rapid file encryption and shadow copy deletion.",
+      "category": "RANSOMWARE",
+      "mitre_techniques": [
+        "T1486",
+        "T1490"
+      ],
+      "applicable_severity": [
+        "CRITICAL"
+      ],
+      "trigger_conditions": [
+        "Mass file renaming (.locked, .enc)",
+        "vssadmin delete shadows execution"
+      ],
+      "required_evidence": [
+        "host",
+        "process",
+        "file_path",
+        "command_line"
+      ],
+      "false_positive_exclusions": [
+        "Legitimate storage volume resize"
+      ],
+      "investigation_steps": [
+        {
+          "step": 1,
+          "name": "Identify Active Encryption Process IDs",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 2,
+          "name": "Check Shared Network Drives for File Renaming",
+          "type": "READ_ONLY"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "PROPOSE_EMERGENCY_NETWORK_ISOLATION",
+          "scope": "Infected Subnet",
+          "risk": "CRITICAL",
+          "requires_approval": true,
+          "executed": false
+        }
+      ],
+      "approval_policy": "FOUR_EYES",
+      "expected_outcome": "Halt encryption propagation across enterprise network shares",
+      "risk_level": "CRITICAL",
+      "version": "1.0.0",
+      "owner": "SOAR_ADMINISTRATOR",
+      "reviewer": null,
+      "status": "ACTIVE",
+      "last_tested": "2026-11-20T08:47:45Z",
+      "last_updated": "2026-11-20T08:47:45Z",
+      "content_hash": "6136f4eb566c4dc6bad5e08f26c957503a4fdd19c52fa6abd7a3a3ac988f70bf"
+    },
+    {
+      "playbook_id": "NET-001",
+      "name": "DNS Tunneling & C2 Beaconing Triage",
+      "description": "Investigation of high-entropy DNS query anomalies and periodic beaconing.",
+      "category": "C2_COMMUNICATION",
+      "mitre_techniques": [
+        "T1071.004",
+        "T1568.002"
+      ],
+      "applicable_severity": [
+        "HIGH"
+      ],
+      "trigger_conditions": [
+        "High volume of high-entropy TXT/A queries to unclassified apex domains"
+      ],
+      "required_evidence": [
+        "src_ip",
+        "query_domain",
+        "query_type",
+        "query_count"
+      ],
+      "false_positive_exclusions": [
+        "Security vendor threat feed telemetry lookup (e.g. spamhaus)"
+      ],
+      "investigation_steps": [
+        {
+          "step": 1,
+          "name": "Calculate Shannon Entropy of Query Subdomains",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 2,
+          "name": "Correlate Requesting Endpoint Process",
+          "type": "READ_ONLY"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "PROPOSE_DNS_SINKHOLE",
+          "scope": "Target Apex Domain",
+          "risk": "MEDIUM",
+          "requires_approval": true,
+          "executed": false
+        }
+      ],
+      "approval_policy": "FOUR_EYES",
+      "expected_outcome": "Sever adversary command-and-control communication channels",
+      "risk_level": "MEDIUM",
+      "version": "0.9.0-rc1",
+      "owner": "SOAR_ADMINISTRATOR",
+      "reviewer": null,
+      "status": "DRAFT",
+      "last_tested": "2026-11-20T08:47:45Z",
+      "last_updated": "2026-11-20T08:47:45Z",
+      "content_hash": "0e73670b30816aeef6c08b81ecf4e4324816453141772555ef78c7c4a0fda4a4"
+    },
+    {
+      "playbook_id": "WAF-008",
+      "name": "Automated Vulnerability Scanner Triage & Suppression",
+      "description": "Handling automated reconnaissance probes from Nessus, Acunetix, or Nikto.",
+      "category": "WEB_EXPLOITATION",
+      "mitre_techniques": [
+        "T1046",
+        "T1595.002"
+      ],
+      "applicable_severity": [
+        "LOW",
+        "MEDIUM"
+      ],
+      "trigger_conditions": [
+        "User-Agent matches known scanner",
+        "Rapid sequential probing of common paths"
+      ],
+      "required_evidence": [
+        "src_ip",
+        "user_agent",
+        "url_path"
+      ],
+      "false_positive_exclusions": [
+        "Authorized scheduled pentest with active ticket"
+      ],
+      "investigation_steps": [
+        {
+          "step": 1,
+          "name": "Verify Source IP against Authorized Enterprise Scanners",
+          "type": "READ_ONLY"
+        },
+        {
+          "step": 2,
+          "name": "Confirm Zero Exploitation Success in HTTP 200 Logs",
+          "type": "READ_ONLY"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "ADD_SCANNER_WHITELIST_OR_RATE_LIMIT",
+          "scope": "Scanner IP",
+          "risk": "LOW",
+          "requires_approval": false,
+          "executed": false
+        }
+      ],
+      "approval_policy": "NONE",
+      "expected_outcome": "Suppress noise from legitimate security scanners",
+      "risk_level": "LOW",
+      "version": "1.0.0",
+      "owner": "SOAR_ADMINISTRATOR",
+      "reviewer": null,
+      "status": "ACTIVE",
+      "last_tested": "2026-11-20T08:47:45Z",
+      "last_updated": "2026-11-20T08:47:45Z",
+      "content_hash": "24439ad8843de46d7fc8d474f4d541678c996fba32bfb477a20889406d81c758"
+    }
+  ]
+}

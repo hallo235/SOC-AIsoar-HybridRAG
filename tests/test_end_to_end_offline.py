@@ -42,7 +42,7 @@ def test_end_to_end_offline_pipeline_preserves_ids_and_evidence():
     alert = ingest_result["normalized_alert"]
     assert alert is not None
 
-    with patch("soar.context_engine.query_graph_rag") as mock_query:
+    with patch("soar.context_engine.lookup_indicator") as mock_query:
         mock_query.return_value = (
             "related evidence found",
             "MATCH (p:Process) RETURN p.name LIMIT 1",
@@ -77,7 +77,7 @@ def test_end_to_end_offline_pipeline_preserves_ids_and_evidence():
         "uncertainties": ["Exact actor is not confirmed."],
         "missing_information": [],
         "limitations": ["This analysis is based only on provided evidence."],
-        "model_metadata": {"provider": "gemini", "model": "models/gemini-3.5-flash", "analysis_mode": "evidence-grounded", "evidence_count": 2},
+        "model_metadata": {"provider": "gemini", "model": "models/gemini-3.8-flash", "analysis_mode": "evidence-grounded", "evidence_count": 2},
     }
 
     analysis = AIAnalyst(client=FakeClient(payload)).analyze(alert, context)
