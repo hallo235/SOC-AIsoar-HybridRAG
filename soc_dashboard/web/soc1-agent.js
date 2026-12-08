@@ -611,5 +611,23 @@
   }
   window.socAgentFollowAlert = () => { followPickedAlert(); renderCtx(); };
 
+  /* ASK-AGENT-01 (ADR-73): "Hỏi trợ lý về alert này" opens the panel bound to that alert and waits for the analyst's
+     own question. A conversation about another alert is put away (kept in Lịch sử); one about this alert continues. */
+  window.socAgentFocus = function(alertId) {
+    if (!st.profile) return 'NO_AGENT';
+    if (!(st.profile.context_policy && st.profile.context_policy.alerts)) return 'NO_ALERT_CONTEXT';
+    if (st.busy) return 'BUSY';
+    if (st.pendingHandoff || (st.sessionId && st.sessionAlertId !== alertId)) {
+      if (st.sessionId) st.savedFrom = st.sessionAlertId;
+      st.sessionId = null; st.sessionAlertId = null; st.pendingHandoff = null;
+      const chat = chatBox(); chat.innerHTML = ''; delete chat.dataset.session;
+    }
+    st.lastPicked = alertId; st.useContext = true; st.tab = 'chat';
+    render(); toggle(true);
+    const input = document.getElementById('agent-input');
+    if (input) input.focus();  // the context line above the input names the alert
+    return true;
+  };
+
   C.onViewChange(() => { followPickedAlert(); renderCtx(); });
 })();

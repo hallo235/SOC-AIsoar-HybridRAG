@@ -71,7 +71,9 @@ def test_four_distinct_profiles_with_their_own_tools_and_policies():
     assert set(PROFILES) == {"soc_l1", "soc_l2", "admin", "soar_dev"}
     tools = {p: PROFILES[p].tools for p in PROFILES}
     assert "incident.correlate" in tools["soc_l2"] and "incident.correlate" not in tools["soc_l1"]
-    assert "iam.users" in tools["admin"] and not tools["admin"] & {"alert.get", "alert.related"}
+    # ADR-73: the admin agent reads the alert in context (read-only tools, own permission checks), nothing L2-only
+    assert "iam.users" in tools["admin"] and tools["admin"] & {"alert.get", "alert.related"} == {"alert.get", "alert.related"}
+    assert "incident.correlate" not in tools["admin"] and "investigation.trace" not in tools["admin"]
     assert "playbooks.registry" in tools["soar_dev"] and "iam.users" not in tools["soar_dev"]
     assert len({PROFILES[p].system_instruction for p in PROFILES}) == 4
     assert all(PROFILES[p].evaluation_criteria for p in PROFILES)
@@ -199,8 +201,10 @@ def test_l2_hunt_and_response_plan():
 def test_admin_overview_reads_live_governance_data(test_iam_accounts):
     out = _runtime().handle(_ident("SOAR_ADMINISTRATOR"), "Tổng quan quản trị",
                             context={"alert_id": "anything"})
-    assert out["agent"]["profile"] == "admin" and out["task"]["alert_id"] is None, "admin agent ignores alert context"
+    assert out["agent"]["profile"] == "admin"
     tools = {c["tool"]: c["status"] for c in out["tool_calls"]}
+    # ADR-73: an alert in context does not hijack a governance question
+    assert out["analysis"]["task"] == "overview" and "alert.get" not in tools, out["task"]
     assert tools.get("system.health") == "SUCCESS" and tools.get("audit.recent") == "SUCCESS"
     assert any("Four-Eyes" in f["text"] or "phê duyệt" in f["text"].lower() for f in out["analysis"]["findings"])
     users = _runtime().handle(_ident("SOAR_ADMINISTRATOR"), "Danh sách người dùng và quyền")

@@ -875,3 +875,20 @@ approving sends no block.
 widen `SOAR_EDR_RULE_IDS` by hand per rule (rejected: does not change the proposal, misses new rules).
 **Consequences:** more BLOCK proposals during an attack (one per HIGH alert of the source); the investigation plan of
 AGENT-03 still follows the block. Tests: `tests/test_block_first01_policy.py` (8).
+
+## ADR-73 — Every role can ask its assistant about the alert on screen; admin agent reads alert context (2026-12-08, owner)
+**Context:** owner: "thêm vào tất cả các vai trò 1 nút truy vấn với Agent, thì sẽ chọn được alert nào được chọn làm
+ngữ cảnh". The L1/L2 assistants used an alert only through the Actions shortcuts or the last pick; the administrator's
+assistant (ADR-48/ADR-38) had `context_policy.alerts = False` and silently dropped the alert id, so the same button would
+have answered without the alert. The owner chose to open read-only alert context to the admin agent.
+**Decision:** a "Hỏi trợ lý về alert này" button in the analyst actions of every workspace, shown only when `/auth/me`
+grants `agent.chat` and `alert.view`; it opens the role's assistant bound to that alert (a conversation about another
+alert is kept in Lịch sử) and sends nothing. The admin profile gets `alerts: True`, the read-only tools `alert.get`,
+`alert.related`, `knowledge.search` and the task `alert_review` (L1 triage evidence rules, no handoff draft). Each tool
+keeps its own permission check: SUPER_ADMIN reads the alert, SOAR_ADMINISTRATOR (no `alert.view`) is refused
+(`AGENT_TOOL_DENIED`, `INSUFFICIENT_DATA`). A governance question with an alert in context still runs its governance task.
+**Alternatives:** keep the admin agent alert-blind and explain on click (rejected by the owner); give SOAR_ADMINISTRATOR
+`alert.view` (rejected: widens the role, ADR-38 — not needed for SUPER_ADMIN).
+**Consequences:** code-only; no schema, env or API contract change; executed stays false and the admin agent cannot
+send an escalation. Tests: `tests/test_adr73_admin_alert_context.py`, `tests/test_ask_agent01_button.py`,
+`tests/test_agent_core.py` (policy assertions updated); browser `D:/soar-tools/qa_ui/ask_agent_btn_v1.py`.

@@ -829,6 +829,11 @@ def _queue_health_finding(qh: Optional[Dict[str, Any]], ref: str, f: Findings, r
 # ── Admin ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def analyze_admin(task: str, results: Dict[str, Dict[str, Any]], message: str) -> Dict[str, Any]:
+    if task == "alert_review":  # ADR-73: read-only view of the alert in context, same evidence rules as L1 triage
+        out = analyze_l1("triage", results, message)
+        out["task"] = "alert_review"
+        out.pop("handoff_draft", None)  # the admin agent hands nothing to L2: escalation stays an L1 decision
+        return out
     f = Findings()
     gaps = _tool_gaps(results, f)
     if task == "top_sources":

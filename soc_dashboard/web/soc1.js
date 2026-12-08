@@ -1111,6 +1111,21 @@
       alert(isVi() ? 'Trợ lý AI chưa sẵn sàng cho vai trò này (hoặc đang trả lời câu trước).' : 'The assistant is not available for this role (or still answering).');
     }
   };
+  /* ASK-AGENT-01 (owner 2026-12-08, ADR-73): every role can open its assistant with THIS alert as the context and type
+     its own question (nothing is sent automatically). Shown only when /auth/me grants agent.chat and alert.view. */
+  function askAgentBtnHtml(rec) {
+    const p = myPerms();
+    if (!rec.alert_id || !p.includes('agent.chat') || !p.includes('alert.view')) return '';
+    return `<button class="btn btn-sm" data-ask-agent onclick="askAgentAbout(${jsArg(rec.alert_id)})">${isVi() ? 'Hỏi trợ lý về alert này' : 'Ask the assistant about this alert'}</button>`;
+  }
+  window.askAgentAbout = function(alertId) {
+    const r = window.socAgentFocus ? window.socAgentFocus(alertId) : 'NO_AGENT';
+    if (r === true) return;
+    const vi = isVi();
+    alert(r === 'BUSY' ? (vi ? 'Trợ lý đang trả lời câu trước — đợi xong rồi bấm lại.' : 'The assistant is still answering — try again when it is done.')
+      : r === 'NO_ALERT_CONTEXT' ? (vi ? 'Trợ lý của vai trò này không dùng alert làm ngữ cảnh.' : 'The assistant of this role does not use alert context.')
+      : (vi ? 'Trợ lý AI chưa sẵn sàng cho tài khoản này.' : 'The assistant is not available for this account.'));
+  };
   function analystActionsHtml(rec, curStatus) {
     const vi = isVi(), id = rec.recommendation_id;
     const apr = ((rec.analyst_review || {}).approval || {}).approval_id ? rec.analyst_review.approval : (rec.approval || {});  // the persisted approval carries the current requester
@@ -1134,7 +1149,7 @@
           : `<button class="btn btn-primary btn-sm" onclick="decideFromInvestigation(${jsArg(id)}, 'APPROVED')">${vi ? 'Duyệt ứng phó' : 'Approve response'}</button><button class="btn btn-sm wf-dismiss" onclick="decideFromInvestigation(${jsArg(id)}, 'REJECTED')">${vi ? 'Từ chối' : 'Reject'}</button>`)
         : '';
       const take = escalated && !pending ? `<button class="btn btn-sm" onclick="changeRecStatus(${jsArg(id)}, 'IN_REVIEW')">${vi ? 'Nhận xử lý (L2)' : 'Take case (L2)'}</button>` : '';
-      return `<div class="action-bar" data-no-i18n>${decide}${take}${note}</div>${expiredNote}${investigateBarHtml(rec)}
+      return `<div class="action-bar" data-no-i18n>${decide}${take}${note}${askAgentBtnHtml(rec)}</div>${expiredNote}${investigateBarHtml(rec)}
         <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(aprStatus || '—')}</b> · ${proposal}${apr.requested_by ? ` · ${vi ? 'yêu cầu bởi' : 'requested by'} <b>${esc(apr.requested_by)}</b>` : ''}.
         ${self ? (vi ? 'Bạn là người yêu cầu: người khác phải quyết định (Four-Eyes).' : 'You requested it: another person must decide (Four-Eyes).') : ''}
         ${pending && String(apr.action || '').toUpperCase() !== 'BLOCK' ? `<b data-not-block>${vi ? 'Đề xuất điều tra, không phải CHẶN:' : 'Investigation proposal, not a BLOCK:'}</b> ${vi ? 'duyệt chỉ ghi quyết định, KHÔNG gửi lệnh chặn.' : 'approving records the decision only and sends NO block.'}`
@@ -1151,7 +1166,7 @@
         : `<span class="action-note" data-no-i18n>${vi ? 'Đã chuyển L2 — chờ L2 quyết định. Có thể thêm ghi chú bổ sung.' : 'Escalated — waiting for the L2 decision. You can still add notes.'}</span>`)
       : closed ? '' : `<button class="btn btn-primary btn-sm" onclick="escalateRec(${jsArg(id)}, ${pending || expired ? 'true' : 'false'})">${vi ? 'Chuyển L2' : 'Escalate to L2'}</button>`;
     const ack = !escalated && !closed ? `<button class="btn btn-sm" ${curStatus === 'ACKNOWLEDGED' ? 'disabled' : ''} onclick="changeRecStatus(${jsArg(id)}, 'ACKNOWLEDGED')">${vi ? 'Nhận xử lý' : 'Acknowledge'}</button>` : '';
-    return `<div class="action-bar" data-no-i18n>${ack}${note}${esc2}</div>${expiredNote}
+    return `<div class="action-bar" data-no-i18n>${ack}${note}${esc2}${askAgentBtnHtml(rec)}</div>${expiredNote}
       <div class="action-note" data-no-i18n>${vi ? 'Đề xuất' : 'Proposal'}: <b>${esc(aprStatus || '—')}</b> · ${proposal}. ${pending && !escalated
         ? (vi ? 'Chuyển L2 sẽ gửi đề xuất này cho L2 quyết định (bạn là người yêu cầu, không tự duyệt được).' : 'Escalating sends this proposal to L2 for a decision (you become the requester and cannot approve it).')
         : (vi ? 'L2 là người quyết định và thao tác ứng phó.' : 'L2 decides and operates the response.')} <span class="adv-line">Advisory Response Containment Proposal — executed: false</span></div>`;

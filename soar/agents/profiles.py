@@ -170,9 +170,11 @@ ADMIN_PROFILE = AgentProfile(
             "chi phí Gemini.",
     system_instruction=SHARED_RULES + "\nVai trò: hỗ trợ quản trị viên. Không thay đổi người dùng, quyền hay phê "
                                       "duyệt; chỉ báo cáo và khuyến nghị thao tác cho con người.",
+    # ADR-73 (owner 2026-12-08): read-only alert context for the administrator's "Hỏi trợ lý về alert này". The alert
+    # tools keep their own permission check (alert.view / rag.query): SOAR_ADMINISTRATOR without alert.view is refused.
     tools=frozenset({"system.health", "approvals.overview", "iam.users", "audit.recent", "ai.usage", "alert.top_sources",
-                     "handoffs.inbox"}),
-    context_policy={"alerts": False, "incidents": False, "approvals_of_alert": False, "iam": True, "audit": True,
+                     "handoffs.inbox", "alert.get", "alert.related", "knowledge.search"}),
+    context_policy={"alerts": True, "incidents": False, "approvals_of_alert": False, "iam": True, "audit": True,
                     "platform": True, "engineering": False},
     tasks=(
         TaskTemplate("health", "Sức khoẻ hệ thống", ("sức khoẻ", "sức khỏe", "health", "hàng đợi", "queue", "dlq",
@@ -194,8 +196,10 @@ ADMIN_PROFILE = AgentProfile(
                      ("alert.top_sources",)),
         TaskTemplate("overview", "Tổng quan quản trị", ("tổng quan", "overview", "tình hình", "báo cáo"),
                      ("system.health", "approvals.overview", "audit.recent", "ai.usage", "handoffs.inbox")),
+        TaskTemplate("alert_review", "Xem alert đang chọn", ("alert này", "alert đang chọn", "this alert"),
+                     ("alert.get", "alert.related", "knowledge.search"), needs_alert=True),
     ),
-    default_task="overview", alert_task=None,
+    default_task="overview", alert_task="alert_review",
     evaluation_criteria=("numbers come from live stores", "governance gaps named", "no change performed by the agent"),
     examples=("Tổng quan quản trị hôm nay", "Có phê duyệt nào sắp hết hạn?", "Có truy cập bị từ chối gần đây không?",
               "Chi phí Gemini 7 ngày qua"),
