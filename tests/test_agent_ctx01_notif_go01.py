@@ -109,3 +109,15 @@ def test_explicit_pick_reveals_but_realtime_render_does_not():
     assert "appState.revealSelected = false;" in render
     assert "ensureRecListed(" in _fn(src, "window.openNotif = function")
     assert "C.onViewChange(() => { followPickedAlert(); renderCtx(); });" in AGENT_JS
+
+
+def test_bell_lands_on_alert_header_even_when_that_alert_is_open():
+    """Owner 2026-12-08: clicking any bell item lands on that alert (header on screen) for L1, L2 and admin; only
+    the bell forces it — realtime renders and re-renders after a decision keep the reading position."""
+    src = console_script()
+    render = _fn(src, "function renderInvestigationWorkspace")
+    assert render.index("const jump = appState.jumpToHead === true; appState.jumpToHead = false;") < render.index("if (!rec)")
+    assert "const sameRec = ws.dataset.recId === rec.recommendation_id && !jump;" in render
+    assert "appState.jumpToHead = true;" in _fn(src, "window.openNotif = function")
+    assert "appState.jumpToHead = true;" in _fn(src, "window.openHandoffNotif = function")
+    assert "jumpToHead" not in _fn(src, "window.selectAndInvestigate = function")

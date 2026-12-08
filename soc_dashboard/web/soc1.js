@@ -1553,6 +1553,7 @@
   }
 
   function renderInvestigationWorkspace() {
+    const jump = appState.jumpToHead === true; appState.jumpToHead = false;  // one-shot, consumed by this render
     const listContainer = $('inv-switcher-items');
     if (listContainer) {
       const listBox = listContainer.parentElement;
@@ -1653,7 +1654,8 @@
 
     const ICON_BRAIN = '<svg class="soc-icon" viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>';
     // UI-STEADY-01: same alert re-rendered (new alert arrived, status changed) → keep scroll and open/closed sections
-    const sameRec = ws.dataset.recId === rec.recommendation_id;
+    // NOTIF-GO-01: opening from the bell always lands on the alert header, even when that alert is already open
+    const sameRec = ws.dataset.recId === rec.recommendation_id && !jump;
     const keepTop = sameRec ? ws.scrollTop : 0;
     const keepWin = sameRec ? window.scrollY : null;
     const keepOpen = sameRec ? [...ws.querySelectorAll('details')].map(d => d.open) : null;
@@ -1832,6 +1834,10 @@
       if (keepWin != null) window.scrollTo(window.scrollX, keepWin);
     } else {
       ws.scrollTop = 0;  // another alert opens at its header
+      if (jump) {        // narrow screens scroll the page itself: bring the header on screen
+        const top = ws.getBoundingClientRect().top;
+        if (top < 0 || top > window.innerHeight - 120) window.scrollTo(window.scrollX, Math.max(0, window.scrollY + top - 80));
+      }
     }
   }
 
@@ -3095,7 +3101,7 @@ Its open sessions end now and it cannot sign in until an administrator unlocks i
   window.openHandoffNotif = function(alertId) {
     closeNotifPanel();
     const rec = (appState.recommendations || []).find(r => r.alert_id === alertId);
-    if (rec) window.selectAndInvestigate(rec.recommendation_id);
+    if (rec) { appState.jumpToHead = true; window.selectAndInvestigate(rec.recommendation_id); }
     const panel = document.getElementById('agent-panel');
     if (panel && panel.hidden) { const t = document.getElementById('agent-toggle'); if (t) t.click(); }
     setTimeout(() => { const b = document.querySelector('#agent-panel .agent-tabs button[data-tab="handoffs"]'); if (b) b.click(); }, 300);
@@ -3162,6 +3168,7 @@ Its open sessions end now and it cannot sign in until an administrator unlocks i
   window.openNotif = function(recId) {
     closeNotifPanel();
     const l2 = appState.l2Inbox || { escalated: [] };
+    appState.jumpToHead = true;
     ensureRecListed((l2.escalated || []).find(r => r.recommendation_id === recId) || (appState.notifs || []).map(n => n.rec).find(r => r && r.recommendation_id === recId));
     window.selectAndInvestigate(recId);
   };
