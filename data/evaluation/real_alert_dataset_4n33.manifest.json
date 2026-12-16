@@ -1,0 +1,109 @@
+{
+ "dataset": "real_alert_dataset_4n33",
+ "generated_at": "2026-11-22T11:17:37.891143+00:00",
+ "sha256": "30b3d198ea0f65f523b7a6e0fdfa0f27ca526f46d6718c71fd8e47d81c7bc06f",
+ "total": 51,
+ "by_split": {
+  "development": 20,
+  "blind_holdout": 18,
+  "validation": 5,
+  "unlabeled_eval": 8
+ },
+ "by_split_and_label": {
+  "development|BENIGN": 4,
+  "blind_holdout|BENIGN": 8,
+  "blind_holdout|TRUE_POSITIVE": 10,
+  "validation|BENIGN": 3,
+  "development|TRUE_POSITIVE": 16,
+  "validation|TRUE_POSITIVE": 2,
+  "unlabeled_eval|UNLABELED": 8
+ },
+ "by_source_type": {
+  "sysmon": 17,
+  "powershell": 2,
+  "windows_security": 24,
+  "waf_modsecurity": 7,
+  "wazuh": 1
+ },
+ "label_review": {
+  "CONSISTENT": 37,
+  "DISPUTED": 6,
+  "NOT_APPLICABLE": 8
+ },
+ "disputed_alerts": [
+  {
+   "alert_id": "1794330703.54321",
+   "rule_id": "60160",
+   "original": "BENIGN",
+   "reviewed": "TRUE_POSITIVE",
+   "reason": "memberSid là SID của tài khoản mô phỏng lab-backdoor; summary.md quy định 'events of the simulated account lab-backdoor' = true_positive."
+  },
+  {
+   "alert_id": "1794330703.70121",
+   "rule_id": "60170",
+   "original": "BENIGN",
+   "reviewed": "TRUE_POSITIVE",
+   "reason": "memberSid là SID của tài khoản mô phỏng lab-backdoor; summary.md quy định 'events of the simulated account lab-backdoor' = true_positive."
+  },
+  {
+   "alert_id": "1794330711.93810",
+   "rule_id": "92057",
+   "original": "BENIGN",
+   "reviewed": "TRUE_POSITIVE",
+   "reason": "parentCommandLine là simulate-windows-events.ps1 (kịch bản post_exploitation_simulation); cùng lệnh EncodedCommand với alert 100210 được gán true_positive."
+  },
+  {
+   "alert_id": "1794330716.118938",
+   "rule_id": "60170",
+   "original": "BENIGN",
+   "reviewed": "TRUE_POSITIVE",
+   "reason": "memberSid là SID của tài khoản mô phỏng lab-backdoor; summary.md quy định 'events of the simulated account lab-backdoor' = true_positive."
+  },
+  {
+   "alert_id": "1794330716.121952",
+   "rule_id": "60160",
+   "original": "BENIGN",
+   "reviewed": "TRUE_POSITIVE",
+   "reason": "memberSid là SID của tài khoản mô phỏng lab-backdoor; summary.md quy định 'events of the simulated account lab-backdoor' = true_positive."
+  },
+  {
+   "alert_id": "1794330716.125127",
+   "rule_id": "60154",
+   "original": "BENIGN",
+   "reviewed": "TRUE_POSITIVE",
+   "reason": "memberSid là SID của tài khoản mô phỏng lab-backdoor; summary.md quy định 'events of the simulated account lab-backdoor' = true_positive."
+  }
+ ],
+ "groups": {
+  "lab:rule:92004": "development",
+  "lab:rule:92213": "blind_holdout",
+  "lab:rule:100213": "blind_holdout",
+  "lab:rule:100211": "blind_holdout",
+  "lab:rule:60160": "validation",
+  "lab:rule:100202": "development",
+  "lab:rule:60109": "blind_holdout",
+  "lab:rule:60110": "validation",
+  "lab:rule:60170": "blind_holdout",
+  "lab:rule:100203": "development",
+  "lab:rule:92057": "blind_holdout",
+  "lab:rule:100212": "validation",
+  "lab:rule:60154": "development",
+  "lab:rule:60111": "blind_holdout",
+  "lab:rule:100200": "development",
+  "lab:rule:100201": "development",
+  "lab:rule:92052": "development",
+  "lab:rule:92201": "blind_holdout",
+  "lab:rule:92043": "validation",
+  "waf:rule:100201": "unlabeled_eval",
+  "waf:rule:100202": "unlabeled_eval",
+  "waf:rule:100203": "unlabeled_eval",
+  "waf:rule:100204": "unlabeled_eval",
+  "waf:rule:100206": "unlabeled_eval",
+  "waf:rule:100210": "unlabeled_eval",
+  "waf:rule:100220": "unlabeled_eval",
+  "waf:rule:31106": "unlabeled_eval"
+ },
+ "group_leakage_across_splits": {},
+ "ground_truth_in_raw_alert": false,
+ "pseudonymised": "lab VM hostnames replaced by lab-* names for the public release (2026-11-28)"
+}

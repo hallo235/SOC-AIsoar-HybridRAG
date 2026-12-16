@@ -43,7 +43,7 @@ def test_offline_evaluation_uses_wazuh_context_engine_and_reports_grounding():
         "record_external_id": "T1234",
         "content_sha256": "a" * 64,
     }
-    with patch("soar.context_engine.query_graph_rag", return_value=("mock answer", "MATCH (:Technique)", [str(knowledge_record)])) as retrieve:
+    with patch("soar.context_engine.lookup_indicator", return_value=("mock answer", "MATCH (:Technique)", [str(knowledge_record)])) as retrieve:
         report = run_offline_alert_evaluation(
             [alert],
             context_engine=ContextEngine(source="mock_offline_graph"),
@@ -81,7 +81,7 @@ def test_offline_evaluation_never_overstates_evidence_without_provenance():
         "data": {"srcip": "192.0.2.101"},
     }
     evidence = {"evidence_id": "evidence-unverified", "evidence_class": "VERIFIED_KNOWLEDGE_FACT"}
-    with patch("soar.context_engine.query_graph_rag", return_value=("mock", "MATCH ()", [str(evidence)])):
+    with patch("soar.context_engine.lookup_indicator", return_value=("mock", "MATCH ()", [str(evidence)])):
         report = run_offline_alert_evaluation(
             [alert], context_engine=ContextEngine(), analyst=MockOfflineAnalyst(), expectations={}
         )

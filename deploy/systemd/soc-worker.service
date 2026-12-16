@@ -1,0 +1,29 @@
+# LEGACY (Mission 4N.23). Bộ unit chuẩn: deploy/ubuntu/soar-worker.service (Mission 4N.32).
+[Unit]
+Description=SOC-AIsoar-HybridRAG Asynchronous Ingestion & Investigation Worker
+After=network.target postgresql.service soc-api.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=socuser
+Group=socgroup
+WorkingDirectory=/opt/soc-aisoar
+EnvironmentFile=/opt/soc-aisoar/.env
+ExecStart=/opt/soc-aisoar/.venv/bin/python -m soar.worker --poll-interval 0.05 --lease-seconds 30 --require-db
+Restart=always
+RestartSec=5s
+LimitNOFILE=65535
+TimeoutStopSec=30s
+StandardOutput=journal
+StandardError=journal
+
+# Security Sandboxing
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/soc-aisoar/data /opt/soc-aisoar/reports /opt/soc-aisoar/logs /opt/soc-aisoar/chroma_db
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

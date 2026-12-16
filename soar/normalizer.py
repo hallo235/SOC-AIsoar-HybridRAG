@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from typing import Any, Dict, Optional
 
 from .schemas import redact_sensitive_dict
+from .typing_utils import dict_or
 
 MAX_LOG_SNIPPET_LENGTH = 4096
 
@@ -54,9 +54,9 @@ def normalize_wazuh_dataset_record(
     if not timestamp:
         raise ValueError("Alert record is missing required 'timestamp'")
 
-    data = raw_record.get("data") if isinstance(raw_record.get("data"), dict) else {}
-    agent = raw_record.get("agent") if isinstance(raw_record.get("agent"), dict) else {}
-    decoder = raw_record.get("decoder") if isinstance(raw_record.get("decoder"), dict) else {}
+    data = dict_or(raw_record.get("data"))
+    agent = dict_or(raw_record.get("agent"))
+    decoder = dict_or(raw_record.get("decoder"))
 
     # Trích xuất alert_id ổn định
     alert_id = raw_record.get("id") or raw_record.get("alert_id") or raw_record.get("event_id")
@@ -67,8 +67,18 @@ def normalize_wazuh_dataset_record(
     else:
         alert_id = str(alert_id)
 
+    win_data = dict_or(data.get("win"))
+    win_ev = dict_or(win_data.get("eventdata"))
+
     # Trích xuất IP nguồn và đích
-    src_ip = data.get("srcip") or agent.get("ip") or "unknown"
+    # agent.ip là IP của máy được giám sát, KHÔNG phải IP tấn công -> không dùng làm fallback.
+    src_ip = data.get("srcip") or data.get("src_ip")
+    if (not src_ip or src_ip == "unknown") and win_ev:
+        candidate_ip = win_ev.get("ipAddress")
+        if candidate_ip and str(candidate_ip).strip() not in ("-", "", "127.0.0.1", "::1") and str(candidate_ip) != agent.get("ip"):
+            src_ip = candidate_ip
+    if not src_ip:
+        src_ip = "unknown"
     location = raw_record.get("location") or agent.get("name") or "unknown"
 
     # Trích xuất HTTP method
@@ -107,6 +117,8 @@ def normalize_wazuh_dataset_record(
 
     # Redact dữ liệu nhạy cảm
     cleaned_raw = redact_sensitive_dict(raw_record)
+    if isinstance(cleaned_raw, dict):
+        cleaned_raw.pop("ground_truth", None)
 
     # Đóng gói payload chuẩn hóa cho SOAR pipeline
     normalized_payload: Dict[str, Any] = {
@@ -140,6 +152,11 @@ def normalize_wazuh_dataset_record(
             "modsec_action": data.get("modsec_action"),
             "method": http_method,
             "status": http_status,
+            "win": win_data,
+            "parent_process": win_ev.get("parentImage") or data.get("parent_process"),
+            "command_line": win_ev.get("commandLine") or data.get("command_line"),
+            "target_filename": win_ev.get("targetFilename") or data.get("target_filename"),
+            "windows_event_id": str(win_data.get("system", {}).get("eventID")) if isinstance(win_data.get("system"), dict) and win_data.get("system", {}).get("eventID") is not None else None,
         },
         "location": str(location),
         "host": str(location),

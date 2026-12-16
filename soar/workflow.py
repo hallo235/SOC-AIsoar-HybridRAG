@@ -8,20 +8,26 @@ WORKFLOW_STATES = (
     "RECEIVED",
     "NORMALIZED",
     "ENRICHED",
+    "RETRIEVED",
+    "INVESTIGATING",
     "ANALYZING",
     "ANALYZED",
     "RECOMMENDED",
-    "IN_PROGRESS",
-    "RESOLVED",
+    "RECOMMENDATION_CREATED",
     "PENDING_APPROVAL",
+    "PENDING_HUMAN_APPROVAL",
     "APPROVED",
     "REJECTED",
+    "EXECUTION_PENDING",
+    "NOT_EXECUTED",
     "EXECUTING",
     "SUCCEEDED",
+    "COMPLETED",
     "FAILED",
     "ESCALATED",
+    "IN_PROGRESS",
+    "RESOLVED",
     "CASE_INITIALIZED",
-    "RECOMMENDATION_CREATED",
 )
 
 
@@ -64,6 +70,12 @@ class WorkflowStateMachine:
     def mark_enriched(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
         return self.add_event("ENRICHED", "SUCCESS", details)
 
+    def mark_retrieved(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
+        return self.add_event("RETRIEVED", "SUCCESS", details)
+
+    def mark_investigating(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
+        return self.add_event("INVESTIGATING", "IN_PROGRESS", details)
+
     def mark_analyzing(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
         return self.add_event("ANALYZING", "IN_PROGRESS", details)
 
@@ -72,6 +84,27 @@ class WorkflowStateMachine:
 
     def mark_recommended(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
         return self.add_event("RECOMMENDED", "SUCCESS", details)
+
+    def mark_recommendation_created(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
+        return self.add_event("RECOMMENDATION_CREATED", "SUCCESS", details)
+
+    def mark_pending_human_approval(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
+        return self.add_event("PENDING_HUMAN_APPROVAL", "PENDING", details)
+
+    def mark_approved(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
+        return self.add_event("APPROVED", "APPROVED", details)
+
+    def mark_rejected(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
+        return self.add_event("REJECTED", "REJECTED", details)
+
+    def mark_execution_pending(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
+        return self.add_event("EXECUTION_PENDING", "PENDING", details)
+
+    def mark_not_executed(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
+        return self.add_event("NOT_EXECUTED", "NOT_EXECUTED", details)
+
+    def mark_completed(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
+        return self.add_event("COMPLETED", "SUCCESS", details)
 
     def mark_in_progress(self, details: Optional[Dict[str, Any]] = None) -> WorkflowEvent:
         return self.add_event("IN_PROGRESS", "IN_PROGRESS", details)

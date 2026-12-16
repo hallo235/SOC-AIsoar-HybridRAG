@@ -3,11 +3,21 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import os
 
 from graph_rag import query_graph_rag
+from graph_rag import query_indicator_context as lookup_indicator
 
 from .schemas import NormalizedAlert
+from .typing_utils import dict_or
+
+# Chế độ tra ngữ cảnh đồ thị cho alert:
+#   "template"   (mặc định) — Cypher tham số hóa cố định, KHÔNG gọi LLM/embedding (0 lượt Gemini).
+#   "llm_cypher" (opt-in)   — luồng cũ: LLM sinh Cypher từ câu hỏi chứa dữ liệu alert + LLM viết câu trả lời
+#                             (2 lượt Gemini + 1 embedding/alert; câu trả lời không được dùng). Chỉ bật có chủ đích.
+CONTEXT_ENGINE_MODES = ("template", "llm_cypher")
 
 
 def utc_now_iso() -> str:
@@ -50,6 +60,8 @@ class ContextResult:
     evidence: List[ContextEvidence] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
     limitations: List[str] = field(default_factory=list)
+    # G-1: Hybrid RAG allowlist of MITRE IDs backed by verified evidence (None = no fusion result available)
+    supported_mitre_ids: Optional[List[str]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -123,7 +135,7 @@ def _coerce_alert(alert: Any) -> Optional[NormalizedAlert]:
             source=str(payload.get("source") or getattr(alert, "source", None) or "unknown"),
             source_type=str(payload.get("source_type") or getattr(alert, "source_type", None) or "unknown"),
             source_alert_id=str(payload.get("source_alert_id") or getattr(alert, "source_alert_id", None) or payload.get("alert_id") or payload.get("id") or getattr(alert, "id", None) or "unknown"),
-            original_source=payload.get("original_source") if isinstance(payload.get("original_source"), dict) else source_alert,
+            original_source=dict_or(payload.get("original_source"), source_alert),
             rule_id=str(payload.get("rule_id") or getattr(alert, "rule_id", None) or "unknown"),
             rule_level=str(payload.get("rule_level") or getattr(alert, "rule_level", None) or "unknown"),
             severity=str(payload.get("severity") or getattr(alert, "severity", None) or "unknown"),
@@ -134,7 +146,7 @@ def _coerce_alert(alert: Any) -> Optional[NormalizedAlert]:
             ip=str(payload.get("ip") or getattr(alert, "ip", None) or "unknown"),
             process=str(payload.get("process") or getattr(alert, "process", None) or "unknown"),
             status=str(payload.get("status") or getattr(alert, "status", None) or "NORMALIZED"),
-            raw_event=(payload.get("raw_event") if isinstance(payload.get("raw_event"), dict) else source_alert),
+            raw_event=dict_or(payload.get("raw_event"), source_alert),
         )
     except Exception:
         return None
@@ -143,8 +155,10 @@ def _coerce_alert(alert: Any) -> Optional[NormalizedAlert]:
 class ContextEngine:
     """Lightweight enrichment layer for alert context using the existing Graph RAG layer."""
 
-    def __init__(self, source: str = "graph_rag"):
+    def __init__(self, source: str = "graph_rag", mode: Optional[str] = None):
         self.source = source
+        mode = (mode or os.getenv("SOAR_CONTEXT_ENGINE_MODE", "template")).strip().lower()
+        self.mode = mode if mode in CONTEXT_ENGINE_MODES else "template"
 
     def extract_indicators(self, alert: NormalizedAlert) -> List[Tuple[str, str]]:
         indicators: List[Tuple[str, str]] = []
@@ -239,12 +253,15 @@ class ContextEngine:
             )
 
         for entity_type, entity_value in indicators:
-            question = (
-                f"Retrieve relevant Neo4j and security context for {entity_type}={entity_value} "
-                "related to this alert and list exact matching entities and relationships."
-            )
             try:
-                answer, cypher_query, graph_data = query_graph_rag(question)
+                if self.mode == "llm_cypher":
+                    question = (
+                        f"Retrieve relevant Neo4j and security context for {entity_type}={entity_value} "
+                        "related to this alert and list exact matching entities and relationships."
+                    )
+                    answer, cypher_query, graph_data = query_graph_rag(question)
+                else:
+                    answer, cypher_query, graph_data = lookup_indicator(entity_type, entity_value)
                 if isinstance(graph_data, list) and graph_data:
                     evidence.extend(self._build_evidence(entity_type, entity_value, graph_data))
                 else:

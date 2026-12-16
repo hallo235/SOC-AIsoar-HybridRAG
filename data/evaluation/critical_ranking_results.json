@@ -1,0 +1,66 @@
+{
+  "case_1_mitre_relevant_pb_irrelevant": {
+    "passed": true,
+    "top_origin": "alert_log",
+    "top_mitre": [
+      "T1059.001",
+      "T1059.001"
+    ],
+    "top_playbook": []
+  },
+  "case_2_playbook_relevant_mitre_irrelevant": {
+    "passed": true,
+    "playbooks_found": [
+      [
+        "WAF-001"
+      ],
+      [
+        "WAF-001"
+      ],
+      [
+        "WAF-001"
+      ],
+      [
+        "WAF-001"
+      ]
+    ]
+  },
+  "case_3_raw_telemetry_strongest": {
+    "passed": true,
+    "log_evidence_count": 1,
+    "log_evidence_relevance": 1.0
+  },
+  "case_4_contradictory_sources": {
+    "passed": true,
+    "conflicts": [
+      "T\u00edn hi\u1ec7u y\u1ebfu h\u01a1n g\u1ee3i \u00fd ['brute_force'] nh\u01b0ng b\u1ecb ghi \u0111\u00e8 b\u1edfi crs_rule_range=942100."
+    ]
+  },
+  "case_5_no_knowledge_entity_match": {
+    "passed": true,
+    "supported_mitre": [],
+    "max_score_external": 0.0
+  },
+  "case_6_exact_ioc_informative": {
+    "passed": true,
+    "ioc_found_in_evidence": true
+  },
+  "case_7_benign_shares_process_name": {
+    "passed": true,
+    "unsupported_attack_count": 0
+  },
+  "case_8_similar_but_incorrect_scenario": {
+    "passed": true,
+    "playbooks": [
+      [
+        "WAF-002"
+      ],
+      [
+        "WAF-002"
+      ],
+      [
+        "WAF-002"
+      ]
+    ]
+  }
+}

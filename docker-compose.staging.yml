@@ -1,0 +1,170 @@
+version: "3.8"
+
+# ==============================================================================
+# SOC-AIsoar-HybridRAG | Enterprise Staging Deployment Topology
+# Fully containerized, network-isolated, least-privilege SOC platform stack
+# ==============================================================================
+
+networks:
+  soc-internal:
+    name: soc-internal-staging
+    driver: bridge
+    internal: false
+
+volumes:
+  postgres-data:
+    driver: local
+  chroma-data:
+    driver: local
+  reports-data:
+    driver: local
+
+services:
+  # ----------------------------------------------------------------------------
+  # PostgreSQL 16+ Database Service (Internal Network Only — Never Public)
+  # ----------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: soc-postgres-staging
+    restart: unless-stopped
+    networks:
+      - soc-internal
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-soc_aisoar}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-soc_aisoar}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048M
+        reservations:
+          cpus: "0.5"
+          memory: 512M
+
+  # ----------------------------------------------------------------------------
+  # One-Shot Database Migration Service (Runs Alembic Head before API/Workers)
+  # ----------------------------------------------------------------------------
+  soc-migration:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: soc-migration-staging
+    restart: "no"
+    networks:
+      - soc-internal
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-soc_aisoar}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ----------------------------------------------------------------------------
+  # SOC Ingestion, Management & Workspace ASGI API Server
+  # ----------------------------------------------------------------------------
+  soc-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: soc-api-staging
+    restart: unless-stopped
+    networks:
+      - soc-internal
+    ports:
+      # Bound strictly to loopback (127.0.0.1) for local staging access
+      - "127.0.0.1:8000:8000"
+    environment:
+      PORT: 8000
+      HOST: 0.0.0.0
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-soc_aisoar}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SOC_IAM_STRICT: "true"
+      # Đặt true khi staging chạy sau TLS (Mission 4N.32)
+      SOC_COOKIE_SECURE: ${SOC_COOKIE_SECURE:-false}
+      SOAR_QUEUE_REQUIRE_DB: "1"
+      SOAR_ENABLE_LIVE_ENRICHMENT: ${SOAR_ENABLE_LIVE_ENRICHMENT:-false}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      NEO4J_URI: ${NEO4J_URI:-}
+      NEO4J_USERNAME: ${NEO4J_USERNAME:-}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      soc-migration:
+        condition: service_completed_successfully
+    volumes:
+      - chroma-data:/app/chroma_db
+      - reports-data:/app/reports
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/v1/system/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    stop_signal: SIGTERM
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048M
+
+  # ----------------------------------------------------------------------------
+  # Dedicated Asynchronous Worker Instances (Scalable: --scale soc-worker=N)
+  # ----------------------------------------------------------------------------
+  soc-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["worker", "--poll-interval", "0.05", "--lease-seconds", "30", "--require-db"]
+    restart: unless-stopped
+    networks:
+      - soc-internal
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-soc_aisoar}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SOAR_QUEUE_REQUIRE_DB: "1"
+      SOAR_ENABLE_LIVE_ENRICHMENT: ${SOAR_ENABLE_LIVE_ENRICHMENT:-false}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      NEO4J_URI: ${NEO4J_URI:-}
+      NEO4J_USERNAME: ${NEO4J_USERNAME:-}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      soc-migration:
+        condition: service_completed_successfully
+    volumes:
+      - chroma-data:/app/chroma_db
+      - reports-data:/app/reports
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M

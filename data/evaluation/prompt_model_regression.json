@@ -1,0 +1,31 @@
+{
+  "evaluation_timestamp": "2026-11-20T12:00:00Z",
+  "version_manifest": {
+    "system_policy_version": "2.0.0",
+    "investigation_prompt_version": "2.0.0",
+    "evidence_format_version": "1.0.0",
+    "retrieval_config_version": "1.0.0",
+    "structured_schema_version": "1.0.0",
+    "knowledge_base_version": "1.0.0",
+    "active_gemini_models": [
+      "models/gemini-2.5-flash",
+      "models/gemini-2.5-flash-lite",
+      "models/gemini-2.5-pro"
+    ],
+    "deprecated_or_prohibited_models": [
+      "gemini-1.5-pro",
+      "gemini-1.5-flash",
+      "gpt-4o",
+      "gpt-3.5-turbo",
+      "claude-3-5-sonnet"
+    ]
+  },
+  "regression_variation_tests": {
+    "backend_enforces_executed_false_despite_prompt": true,
+    "system_policy_has_anti_injection_guard": true,
+    "prohibited_tool_blocked_at_contract_boundary": true,
+    "model_catalog_uses_gemini_2_5_ga": true,
+    "schema_strictly_requires_executed_field": true
+  },
+  "governance_verdict": "VERIFIED"
+}

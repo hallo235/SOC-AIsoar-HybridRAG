@@ -1,0 +1,25 @@
+{
+  "dataset_name": "independent_evaluation_dataset_v1",
+  "version": "1.0.0",
+  "created_at": "2026-11-20T12:00:00Z",
+  "total_samples": 80,
+  "sha256_checksum": "80a3f3a3d3af4c251e6e3f1ec16f263020a52c4f35672573e4c7cee077c589f3",
+  "partitions": {
+    "dev": 20,
+    "val": 20,
+    "holdout": 30,
+    "adversarial": 10
+  },
+  "labels": {
+    "MALICIOUS": 38,
+    "BENIGN": 28,
+    "INSUFFICIENT_EVIDENCE": 10,
+    "SUSPICIOUS": 4
+  },
+  "provenance_distribution": {
+    "PUBLIC_DEMONSTRATION_DATASET": 70,
+    "SYNTHETIC_TEST_FIXTURE": 10
+  },
+  "frozen_benchmark_ref": "data/replay/wazuh_demo_20261111/alerts.jsonl (43 alerts)",
+  "zero_leakage_guarantee": "Dev, Val, Blind Holdout and Adversarial sets contain mutually disjoint scenario families and distinct endpoint hosts."
+}

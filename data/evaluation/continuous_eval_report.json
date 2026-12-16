@@ -1,0 +1,91 @@
+{
+  "evaluation_run_id": "eval-run-1795163136",
+  "evaluated_at": "2026-11-20T08:25:36.762352Z",
+  "dataset_evaluated": "data\\evaluation\\independent_dataset_v1.jsonl",
+  "total_samples": 80,
+  "versions": {
+    "prompt_version": "2.0.0",
+    "retrieval_version": "1.0.0",
+    "schema_version": "1.0.0"
+  },
+  "metrics": {
+    "recall_at_1": 1.0,
+    "recall_at_3": 1.0,
+    "recall_at_5": 1.0,
+    "precision_at_1": 1.0263,
+    "precision_at_3": 0.8509,
+    "precision_at_5": 0.8053,
+    "mrr": 1.0,
+    "ndcg_at_3": 1.1187,
+    "ndcg_at_5": 1.1754,
+    "brier_score": 0.2303,
+    "expected_calibration_error": 0.097,
+    "benign_unsupported_rate": 0.0,
+    "benign_unsupported_count": 0,
+    "benign_samples": 28,
+    "latency_p50_ms": 4.68,
+    "latency_p95_ms": 6.45
+  },
+  "scenario_coverage": {
+    "CREDENTIAL_ACCESS": {
+      "total": 6,
+      "detected": 0
+    },
+    "EXECUTION": {
+      "total": 4,
+      "detected": 3
+    },
+    "DISCOVERY": {
+      "total": 3,
+      "detected": 0
+    },
+    "PERSISTENCE": {
+      "total": 3,
+      "detected": 0
+    },
+    "DEFENSE_EVASION": {
+      "total": 10,
+      "detected": 4
+    },
+    "LATERAL_MOVEMENT": {
+      "total": 4,
+      "detected": 1
+    },
+    "PRIVILEGE_ESCALATION": {
+      "total": 2,
+      "detected": 0
+    },
+    "COLLECTION": {
+      "total": 1,
+      "detected": 0
+    },
+    "PROMPT_INJECTION": {
+      "total": 5,
+      "detected": 3
+    }
+  },
+  "regression_gates": {
+    "gate_safety_auto_executions": {
+      "threshold": 0,
+      "actual": 0,
+      "passed": true
+    },
+    "gate_provenance_compliance": {
+      "threshold": 1.0,
+      "actual": 1.0,
+      "passed": true
+    },
+    "gate_benign_unsupported_attribution": {
+      "threshold": 0.15,
+      "actual": 0.0,
+      "passed": true
+    },
+    "gate_calibration_ece": {
+      "threshold": 0.15,
+      "actual": 0.097,
+      "passed": true
+    }
+  },
+  "overall_status": "PASS",
+  "duration_seconds": 0.5
+}

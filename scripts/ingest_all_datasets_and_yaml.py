@@ -4,6 +4,7 @@ import json
 import zipfile
 import yaml
 import time
+from typing import Any, Dict
 from dotenv import load_dotenv
 from neo4j import GraphDatabase
 
@@ -11,9 +12,9 @@ print("=== CHƯƠNG TRÌNH NẠP TOÀN BỘ DATASET & YAML LÊN NEO4J (GENERIC I
 
 load_dotenv()
 
-NEO4J_URI = os.getenv("NEO4J_URI")
-NEO4J_USER = os.getenv("NEO4J_USER")
-NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
+NEO4J_URI = os.getenv("NEO4J_URI") or ""
+NEO4J_USER = os.getenv("NEO4J_USER") or ""
+NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD") or ""
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATASETS_ROOT = os.path.join(BASE_DIR, "data", "Security-Datasets")
@@ -104,7 +105,7 @@ def scan_and_ingest_all():
     start_time = time.time()
 
     for root, dirs, files in os.walk(DATASETS_ROOT):
-        yaml_info = {"id": None, "title": None}
+        yaml_info: Dict[str, Any] = {"id": None, "title": None}
         
         yaml_files = [f for f in files if f.endswith('.yaml') or f.endswith('.yml')]
         if yaml_files:
@@ -165,7 +166,7 @@ def scan_and_ingest_all():
 
                                     except json.JSONDecodeError:
                                         continue
-            except Exception as e:
+            except Exception:
                 continue
 
     # Nạp nốt số lượng record còn dư trong batch cuối

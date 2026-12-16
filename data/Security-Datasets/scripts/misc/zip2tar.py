@@ -8,7 +8,7 @@
 
 import sys
 import os
-from zipfile import ZipFile, is_zipfile
+from zipfile import ZipFile
 import tarfile
 import time
 

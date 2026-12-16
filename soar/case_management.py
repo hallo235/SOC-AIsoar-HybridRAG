@@ -1,15 +1,13 @@
 """
 soar/case_management.py
 Native SOC Level 1 Incident & Case Management Engine.
-Thay thế hoàn toàn TheHive bên ngoài bằng hệ thống quản lý Case nội bộ độc lập,
+Hệ thống quản lý Case nội bộ độc lập,
 tối ưu cho SOC Level 1 Analyst thao tác trực tiếp trên Dashboard.
 """
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from .schemas import NormalizedAlert, utc_now_iso
@@ -36,7 +34,7 @@ class SOC1CaseResult:
 class SOC1CaseManager:
     """
     Bộ quản lý hồ sơ sự cố (Case Manager) nội bộ cho SOAR Platform.
-    Không phụ thuộc vào bất kỳ dịch vụ bên ngoài nào (như TheHive).
+    Không phụ thuộc vào dịch vụ quản lý case bên ngoài.
     Tự động khởi tạo nhiệm vụ điều tra chuẩn SOC L1 và trích xuất IOCs/Observables.
     """
 
@@ -144,7 +142,7 @@ class SOC1CaseManager:
             severity=severity_num,
             details={
                 "mode": "INTERNAL_SOC1_CASE",
-                "note": "Native SOC1 Case Management active. No external TheHive dependency.",
+                "note": "Native SOC1 Case Management active.",
                 "tags": template.get("tags", ["soar", f"rule-{alert.rule_id}"]),
                 "artifacts_count": len(observables),
                 "tasks_count": len(tasks),

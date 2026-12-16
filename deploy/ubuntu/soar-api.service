@@ -1,0 +1,29 @@
+[Unit]
+Description=SOC-AIsoar-HybridRAG API Server (Starlette / Uvicorn)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=socuser
+Group=socgroup
+WorkingDirectory=/opt/soc-aisoar
+EnvironmentFile=/opt/soc-aisoar/.env
+# --proxy-headers chỉ tin X-Forwarded-For từ Nginx cục bộ (127.0.0.1); KHÔNG bao giờ dùng --forwarded-allow-ips "*"
+ExecStart=/opt/soc-aisoar/.venv/bin/uvicorn soc_dashboard.server:app --host 127.0.0.1 --port 8765 --proxy-headers --forwarded-allow-ips 127.0.0.1 --log-level info
+Restart=always
+RestartSec=5s
+LimitNOFILE=65535
+TimeoutStopSec=15s
+StandardOutput=journal
+StandardError=journal
+
+# Security Sandboxing
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/soc-aisoar/data /opt/soc-aisoar/reports /opt/soc-aisoar/logs /opt/soc-aisoar/chroma_db
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

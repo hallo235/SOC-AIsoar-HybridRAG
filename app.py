@@ -3,7 +3,9 @@ import streamlit as st
 import os
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from dotenv import load_dotenv
+from pydantic import SecretStr
 from neo4j import GraphDatabase
 from langchain_chroma import Chroma
 from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
@@ -11,18 +13,24 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from base_rag import query_base_rag
 
+if TYPE_CHECKING:
+    from typing import LiteralString  # Python >= 3.11; type checking only
+
 # Tải cấu hình bảo mật từ .env
 load_dotenv()
 
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-NEO4J_URI = os.getenv("NEO4J_URI")
-NEO4J_USER = os.getenv("NEO4J_USER")
-NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
+NEO4J_URI = os.getenv("NEO4J_URI") or ""
+NEO4J_USER = os.getenv("NEO4J_USER") or ""
+NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD") or ""
 DB_DIR = "./chroma_db"
 
 # Khởi tạo LLM với cơ chế tự phục hồi (Fallback)
-primary_llm = ChatGoogleGenerativeAI(model="models/gemini-3.5-flash", temperature=0.1)
-fallback_llm_1 = ChatGoogleGenerativeAI(model="models/gemini-3.1-flash-lite", temperature=0.1)
+from soar.gemini_models import Workload, fallback_for, resolve as _resolve_model  # noqa: E402
+
+_MODEL = _resolve_model(Workload.INVESTIGATION)
+primary_llm = ChatGoogleGenerativeAI(model=_MODEL, temperature=0.1)
+fallback_llm_1 = ChatGoogleGenerativeAI(model=fallback_for(_MODEL) or _MODEL, temperature=0.1)
 llm = primary_llm.with_fallbacks([fallback_llm_1])
 
 # ==========================================
@@ -84,9 +92,9 @@ def check_neo4j_connection():
 
 def get_embeddings():
     try:
-        return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-2", google_api_key=GOOGLE_API_KEY)
+        return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-2", api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None)
     except Exception:
-        return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001", google_api_key=GOOGLE_API_KEY)
+        return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001", api_key=SecretStr(GOOGLE_API_KEY) if GOOGLE_API_KEY else None)
 
 
 def query_vector_db(question):
@@ -182,6 +190,12 @@ def query_graph_db(cypher_query, uploaded_source: str = ""):
         else:
             return re.sub(r'\bRETURN\b', f'WHERE {src_cond}\nRETURN', cypher, count=1, flags=re.IGNORECASE)
 
+    # Zero-Trust Cypher Guard: Strictly block any mutating or destructive Cypher statements
+    forbidden_cypher = [r"\bcreate\b", r"\bmerge\b", r"\bdelete\b", r"\bdetach\b", r"\bset\b", r"\bremove\b", r"\bdrop\b", r"\balter\b", r"\bcall\s+dbms\b"]
+    if any(re.search(pat, cypher_query, re.IGNORECASE) for pat in forbidden_cypher):
+        st.warning("⚠️ Cypher Guard: Câu truy vấn chứa lệnh chỉnh sửa dữ liệu đồ thị bị cấm.")
+        return []
+
     graph_context = []
     driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
     try:
@@ -192,7 +206,7 @@ def query_graph_db(cypher_query, uploaded_source: str = ""):
                     cypher_query, "<> 'historical_dataset'"
                 )
                 try:
-                    rows = [str(r.data()) for r in session.run(filtered_cypher)]
+                    rows = [str(r.data()) for r in session.run(cast("LiteralString", filtered_cypher))]
                     if rows:
                         graph_context = rows
                         driver.close()

@@ -1,0 +1,171 @@
+{
+  "summary": {
+    "total_alerts_evaluated": 123,
+    "evaluation_duration_seconds": 0.169,
+    "verdict_distribution": {
+      "TRUE_POSITIVE": 41,
+      "FALSE_POSITIVE": 0,
+      "SUSPICIOUS": 78,
+      "INSUFFICIENT_EVIDENCE": 0,
+      "BENIGN_ACTIVITY": 4
+    },
+    "competing_hypotheses_evaluation_rate": 1.0,
+    "automated_executed_containment_actions": 0,
+    "non_destructive_invariant_preserved": true,
+    "accuracy_on_decided": 0.9167,
+    "abstention_rate_on_ambiguous": 0.6098,
+    "provenance_status": "VERIFIED_ISOLATED"
+  },
+  "sample_results": [
+    {
+      "alert_id": "ALT-EVAL-DEV-001",
+      "verdict": "TRUE_POSITIVE",
+      "priority": "P2_HIGH",
+      "confidence": 0.9,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-002",
+      "verdict": "TRUE_POSITIVE",
+      "priority": "P2_HIGH",
+      "confidence": 0.9,
+      "hypotheses_count": 2,
+      "evidence_count": 6,
+      "selected_playbook": "WAF-003",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-003",
+      "verdict": "SUSPICIOUS",
+      "priority": "P3_MEDIUM",
+      "confidence": 0.65,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-004",
+      "verdict": "SUSPICIOUS",
+      "priority": "P3_MEDIUM",
+      "confidence": 0.65,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-005",
+      "verdict": "TRUE_POSITIVE",
+      "priority": "P2_HIGH",
+      "confidence": 0.78,
+      "hypotheses_count": 2,
+      "evidence_count": 6,
+      "selected_playbook": "WAF-003",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-006",
+      "verdict": "SUSPICIOUS",
+      "priority": "P3_MEDIUM",
+      "confidence": 0.65,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-007",
+      "verdict": "TRUE_POSITIVE",
+      "priority": "P2_HIGH",
+      "confidence": 0.9,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "WAF-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-008",
+      "verdict": "SUSPICIOUS",
+      "priority": "P3_MEDIUM",
+      "confidence": 0.65,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-009",
+      "verdict": "SUSPICIOUS",
+      "priority": "P3_MEDIUM",
+      "confidence": 0.65,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-010",
+      "verdict": "SUSPICIOUS",
+      "priority": "P3_MEDIUM",
+      "confidence": 0.65,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-011",
+      "verdict": "BENIGN_ACTIVITY",
+      "priority": "P4_LOW",
+      "confidence": 0.92,
+      "hypotheses_count": 2,
+      "evidence_count": 5,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-012",
+      "verdict": "SUSPICIOUS",
+      "priority": "P3_MEDIUM",
+      "confidence": 0.65,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-013",
+      "verdict": "SUSPICIOUS",
+      "priority": "P3_MEDIUM",
+      "confidence": 0.65,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-014",
+      "verdict": "SUSPICIOUS",
+      "priority": "P3_MEDIUM",
+      "confidence": 0.65,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    },
+    {
+      "alert_id": "ALT-EVAL-DEV-015",
+      "verdict": "SUSPICIOUS",
+      "priority": "P3_MEDIUM",
+      "confidence": 0.65,
+      "hypotheses_count": 2,
+      "evidence_count": 3,
+      "selected_playbook": "EDR-001",
+      "executed": false
+    }
+  ]
+}

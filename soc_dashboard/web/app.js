@@ -1,8 +1,25 @@
 const state = { catalog: null, lastRun: null, alerts: new Map(), selectedAlertId: null, cursor: 0, reconnectTimer: null, socket: null };
 const byId = (id) => document.getElementById(id);
 
+function getToken() {
+  const match = document.cookie.match(new RegExp('(^| )soc_session_token=([^;]+)'));
+  if (match) return match[2];
+  return sessionStorage.getItem('soc_token') || '';
+}
+
 async function api(path, options = {}) {
+  const token = getToken();
+  const headers = Object.assign({}, options.headers || {});
+  if (token && !headers['Authorization']) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  options.headers = headers;
+  options.credentials = options.credentials || 'same-origin';
   const response = await fetch(path, options);
+  if (response.status === 401) {
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    return {};
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.detail || `Request failed (${response.status})`);
   return data;
@@ -336,7 +353,8 @@ async function connectEvents() {
   setSocketState('SYNCING HISTORY', false);
   try { await syncHistory(); } catch (_error) { /* The socket will retry and history sync repeats. */ }
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const socket = new WebSocket(`${protocol}//${window.location.host}/ws/events?since=${state.cursor}`);
+  const token = getToken();
+  const socket = new WebSocket(`${protocol}//${window.location.host}/ws/events?since=${state.cursor}&token=${encodeURIComponent(token)}`);
   state.socket = socket;
   socket.addEventListener('open', () => setSocketState('CONNECTED', true));
   socket.addEventListener('message', (message) => {
@@ -361,5 +379,35 @@ byId('kb-dry-run').addEventListener('click', runKnowledgeDryRun);
 byId('send-webhook').addEventListener('click', sendWebhook);
 byId('sync-alerts').addEventListener('click', () => syncHistory().catch((error) => window.alert(error.message)));
 
+function escHtml(s) {
+  if (s == null) return '';
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function initUserBar() {
+  const token = getToken();
+  const user = JSON.parse(sessionStorage.getItem('soc_user') || '{}');
+  const roles = JSON.parse(sessionStorage.getItem('soc_roles') || '[]');
+  const userEl = document.getElementById('user-profile-bar');
+  if (userEl) {
+    const displayName = escHtml(user.display_name || user.username || 'Analyst');
+    const rolesStr = escHtml(roles.join(', ') || 'USER');
+    const consoleHost = window.location.hostname || '127.0.0.1';
+    const consolePort = window.location.protocol === 'https:' ? '' : ':8501';
+    const consoleUrl = `${window.location.protocol}//${consoleHost}${consolePort}/?token=${encodeURIComponent(token)}`;
+    userEl.innerHTML = `
+      <span class="user-badge" style="font-size:11px;color:#cbd5e1;background:rgba(255,255,255,0.08);padding:4px 8px;border-radius:4px;border:1px solid rgba(255,255,255,0.15);">👤 <strong>${displayName}</strong> <small style="color:#38bdf8;">[${rolesStr}]</small></span>
+      <a href="/soc1" class="nav-tab" style="display:inline-flex;align-items:center;color:#38bdf8;border:1px solid #38bdf8;font-weight:bold;text-decoration:none;border-radius:4px;padding:4px 10px;">🖥️ SOC L1 Enterprise Console &rarr;</a>
+      <a href="/logout" class="nav-tab" style="display:inline-flex;align-items:center;color:#f87171;border:1px solid rgba(248,113,113,0.5);text-decoration:none;border-radius:4px;padding:4px 10px;">🚪 Đăng xuất</a>
+    `;
+  }
+}
+
+initUserBar();
 Promise.all([loadCatalog(), refreshGraph(), loadKnowledgeConfig(), loadKnowledgeSources()]).catch((error) => window.alert(error.message));
 connectEvents();

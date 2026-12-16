@@ -9,9 +9,9 @@ from neo4j import GraphDatabase
 # Tải cấu hình từ .env
 load_dotenv()
 
-NEO4J_URI = os.getenv("NEO4J_URI")
-NEO4J_USER = os.getenv("NEO4J_USER")
-NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
+NEO4J_URI = os.getenv("NEO4J_URI") or ""
+NEO4J_USER = os.getenv("NEO4J_USER") or ""
+NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD") or ""
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -179,7 +179,7 @@ def main():
 
         elapsed_time = round(time.time() - start_time, 2)
         print("\n=====================================================================")
-        print(f"[ THÀNH CÔNG RỰC RỠ ]")
+        print("[ THÀNH CÔNG RỰC RỠ ]")
         print(f"- Tổng số dòng log đã quét trong file: {total_lines:,} dòng.")
         print(f"- Tổng số sự kiện phù hợp đã nạp vào Database: {total_imported:,} sự kiện.")
         print(f"- Thời gian hoàn tất: {elapsed_time} giây.")

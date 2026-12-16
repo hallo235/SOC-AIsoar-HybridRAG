@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import io
 import json
-import os
 import sys
 import urllib.error
 import urllib.parse
@@ -17,21 +16,13 @@ import urllib.request
 import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set
 
 from .normalizer import normalize_wazuh_dataset_record
 
-# Đảm bảo UTF-8 cho console Windows
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
-if sys.stderr and hasattr(sys.stderr, "reconfigure"):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+from .console_io import force_utf8_console
+
+force_utf8_console()  # UTF-8 cho console Windows
 
 # Ngăn chặn path traversal khi duyệt ZIP
 FORBIDDEN_PATH_CHARS = ("..", "\\..", "../")
@@ -489,7 +480,7 @@ def main() -> None:
         print(" Không có cảnh báo nào được gửi tới server hoặc ghi vào persistence.")
         print(" Để thực sự phát lại qua SOAR pipeline, hãy sử dụng:")
         print(f"   python -m soar.dataset_loader --input \"{target_path}\" --execute-replay")
-        print(f"   (hoặc thêm cờ --direct để chạy in-process không cần HTTP server)")
+        print("   (hoặc thêm cờ --direct để chạy in-process không cần HTTP server)")
         print("=" * 60)
         return
 
@@ -546,7 +537,7 @@ def main() -> None:
                     print(f"    [OK] Đã tiếp nhận & tạo Recommendation: {rec_id}")
                 elif status == "DUPLICATE":
                     replayed_duplicates += 1
-                    print(f"    [DUPLICATE] Alert đã được tiếp nhận trước đó (Idempotent).")
+                    print("    [DUPLICATE] Alert đã được tiếp nhận trước đó (Idempotent).")
                 else:
                     replayed_errors += 1
                     print(f"    [FAILED] Phản hồi lỗi: {resp}")

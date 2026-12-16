@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Mapping, Sequence
+from typing import Any, Dict, List, Mapping, Sequence
 
 from soar.ingestion import ingest_wazuh_alert
+from soar.typing_utils import dict_or
 
 
 def _as_dict(value: Any) -> Dict[str, Any]:
@@ -87,8 +88,8 @@ def run_offline_alert_evaluation(
         evidence_ids = {str(item.get("evidence_id")) for item in evidence if item.get("evidence_id")}
         evidence_classes: Dict[str, int] = {}
         for item in evidence:
-            metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-            raw_record = metadata.get("raw_record") if isinstance(metadata.get("raw_record"), dict) else {}
+            metadata = dict_or(item.get("metadata"))
+            raw_record = dict_or(metadata.get("raw_record"))
             requested_class = metadata.get("evidence_class") or raw_record.get("evidence_class")
             if requested_class == "VERIFIED_KNOWLEDGE_FACT":
                 provenance_fields = ("source_id", "source_version", "record_external_id", "content_sha256")
@@ -145,8 +146,8 @@ def run_offline_alert_evaluation(
 
         evidence_references = []
         for item in evidence:
-            metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-            raw_record = metadata.get("raw_record") if isinstance(metadata.get("raw_record"), dict) else {}
+            metadata = dict_or(item.get("metadata"))
+            raw_record = dict_or(metadata.get("raw_record"))
             requested_class = metadata.get("evidence_class") or raw_record.get("evidence_class")
             provenance_fields = ("source_id", "source_version", "record_external_id", "content_sha256")
             if requested_class == "VERIFIED_KNOWLEDGE_FACT" and not all(raw_record.get(key) or metadata.get(key) for key in provenance_fields):

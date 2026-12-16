@@ -4,7 +4,6 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
-import os
 import time
 from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -18,7 +17,8 @@ from graph_rag import hybrid_graph_rag_chatbot
 load_dotenv()
 
 # Khởi tạo LLM làm Giám khảo
-judge_llm = ChatGoogleGenerativeAI(model="models/gemini-3.5-flash", temperature=0.0)
+from soar.gemini_models import Workload, resolve as _resolve_model  # noqa: E402
+judge_llm = ChatGoogleGenerativeAI(model=_resolve_model(Workload.INVESTIGATION), temperature=0.0)
 
 BENCHMARK_QUESTIONS = [
     # 1. Truy vấn đa bước (Multi-hop)

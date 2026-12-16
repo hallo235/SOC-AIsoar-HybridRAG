@@ -1,0 +1,79 @@
+# ==============================================================================
+# SOC-AIsoar-HybridRAG | Docker Build Ignore Rules
+# Strictly prevents secret leakage, test artifacts, and bloat from entering images
+# ==============================================================================
+
+# VCS and environment files
+.git
+.gitignore
+.gitattributes
+.env
+.env.local
+.env.staging
+.env.production
+!.env.example
+
+# Python cache and bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Testing and coverage artifacts
+.pytest_cache/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+htmlcov/
+
+# Local databases and runtime state
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+data/edge_profile_*
+data/replay/
+chroma_db/
+
+# Artifacts and logs
+artifacts/
+reports/logs/
+logs/
+*.log
+temp_*
+actual_*
+
+# IDE and OS files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

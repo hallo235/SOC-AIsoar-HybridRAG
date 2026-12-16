@@ -9,11 +9,12 @@ from collections import Counter
 from datetime import datetime
 from urllib.parse import urlparse
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, TypeGuard
 
 import yaml
 
 from .catalog import KNOWLEDGE_ROOT, SOURCE_SPECS, resolve_knowledge_path
+from soar.typing_utils import list_or
 
 
 MAX_JSON_BYTES = 128 * 1024 * 1024
@@ -26,7 +27,7 @@ ATTACK_TAG = re.compile(r"^attack\.(t\d{4}(?:\.\d{3})?)$", re.IGNORECASE)
 UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
-def _valid_stix_id(value: Any, expected_type: str) -> bool:
+def _valid_stix_id(value: Any, expected_type: Any) -> TypeGuard[str]:
     if not isinstance(value, str) or not STIX_ID.fullmatch(value):
         return False
     object_type, separator, uuid_text = value.partition("--")
@@ -177,7 +178,7 @@ def _parse_attack(bundle: Dict[str, Any]) -> Dict[str, Any]:
         if stix_type == "relationship":
             relation_objects.append(item)
             continue
-        label = supported.get(stix_type)
+        label = supported.get(stix_type or "")
         if label is None:
             ignored += 1
             ignored_details.append({"external_id": item.get("id"), "type": stix_type, "reason": "STIX object type is not mapped by this initial knowledge schema."})
@@ -237,7 +238,7 @@ def _parse_attack(bundle: Dict[str, Any]) -> Dict[str, Any]:
         for phase in item.get("kill_chain_phases", []) if isinstance(item.get("kill_chain_phases"), list) else []:
             if not isinstance(phase, dict) or phase.get("kill_chain_name") != "mitre-attack":
                 continue
-            target = tactic_shortnames.get(phase.get("phase_name"))
+            target = tactic_shortnames.get(str(phase.get("phase_name") or ""))
             if target:
                 edge_keys.add(("HAS_TACTIC", object_id, target[1]))
 
@@ -275,7 +276,7 @@ def _parse_attack(bundle: Dict[str, Any]) -> Dict[str, Any]:
             mapping = "MITIGATES"
         elif relation_type == "subtechnique-of" and source and target and source[0] == target[0] == "Technique":
             mapping = "SUBTECHNIQUE_OF"
-        if mapping:
+        if mapping and source and target:
             edge_keys.add((mapping, source[1], target[1]))
         elif isinstance(source_ref, str) or isinstance(target_ref, str):
             if relation_type in {"uses", "mitigates", "subtechnique-of"} and (not source or not target):
@@ -361,7 +362,7 @@ def _parse_sigma(files: Sequence[Path]) -> Dict[str, Any]:
         if not _add_entity(entities, "DetectionRule", external_id, props):
             duplicates += 1
             continue
-        tags = payload.get("tags") if isinstance(payload.get("tags"), list) else []
+        tags = list_or(payload.get("tags"))
         for tag in tags:
             match = ATTACK_TAG.fullmatch(str(tag))
             if match:
@@ -381,13 +382,13 @@ def _parse_nvd(document: Dict[str, Any]) -> Dict[str, Any]:
     for wrapper in entries:
         cve = wrapper.get("cve") if isinstance(wrapper, dict) else None
         cve_id = cve.get("id") if isinstance(cve, dict) else None
-        if not isinstance(cve_id, str) or not CVE_ID.fullmatch(cve_id):
+        if not isinstance(cve, dict) or not isinstance(cve_id, str) or not CVE_ID.fullmatch(cve_id):
             rejected += 1
             errors.append("NVD record is missing a valid CVE id.")
             continue
-        descriptions = cve.get("descriptions") if isinstance(cve.get("descriptions"), list) else []
+        descriptions = list_or(cve.get("descriptions"))
         english = next((entry.get("value") for entry in descriptions if isinstance(entry, dict) and entry.get("lang") == "en" and isinstance(entry.get("value"), str)), "")
-        props = {"external_id": cve_id.upper(), "name": cve_id.upper(), "description": english[:2000], "published": cve.get("published"), "last_modified": cve.get("lastModified"), "source_type": "NVD"}
+        props = {"external_id": cve_id.upper(), "name": cve_id.upper(), "description": str(english)[:2000], "published": cve.get("published"), "last_modified": cve.get("lastModified"), "source_type": "NVD"}
         if not _add_entity(entities, "Vulnerability", cve_id.upper(), props):
             duplicates += 1
     preview = [{"label": label, "external_id": external_id, "name": props.get("name")} for (label, external_id), props in list(entities.items())[:MAX_PREVIEW]]
