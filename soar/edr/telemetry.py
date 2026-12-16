@@ -11,6 +11,7 @@ import enum
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional
+from ..typing_utils import dict_or
 
 
 class TelemetryCategory(str, enum.Enum):
@@ -132,14 +133,14 @@ def classify_wazuh_event(raw: Any) -> TelemetryEvent:
     if not isinstance(raw, dict):
         return TelemetryEvent("unknown", "malformed", None, None, None, None, None, errors=["payload không phải object"])
     errors: List[str] = []
-    agent = raw.get("agent") if isinstance(raw.get("agent"), dict) else {}
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
-    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
+    agent = dict_or(raw.get("agent"))
+    data = dict_or(raw.get("data"))
+    rule = dict_or(raw.get("rule"))
     if not rule:
         errors.append("thiếu rule")
-    win = data.get("win") if isinstance(data.get("win"), dict) else {}
-    system = win.get("system") if isinstance(win.get("system"), dict) else {}
-    ed = win.get("eventdata") if isinstance(win.get("eventdata"), dict) else {}
+    win = dict_or(data.get("win"))
+    system = dict_or(win.get("system"))
+    ed = dict_or(win.get("eventdata"))
     groups = {str(g).lower() for g in (rule.get("groups") or [])}
     eid = str(system.get("eventID") or "") or None
     provider = str(system.get("providerName") or "")

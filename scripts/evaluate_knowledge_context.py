@@ -21,6 +21,7 @@ do SIEM gắn trong alert. Offline hoàn toàn: không Gemini, không Neo4j, kh�
 """
 from __future__ import annotations
 
+import io
 import argparse
 import ast
 import inspect
@@ -128,7 +129,7 @@ def evaluate(index, *, label_blind: bool, variant: str = "current") -> Dict[str,
             has_basis = cls.is_known or bool(cls.alert_mitre_ids)
             query = build_retrieval_query(alert, cls) if has_basis else ""
             t0 = time.perf_counter()
-            kwargs = {"min_score": 1.5} if "min_score" in inspect.signature(retrieve_vector_evidence).parameters else {}
+            kwargs: Dict[str, Any] = {"min_score": 1.5} if "min_score" in inspect.signature(retrieve_vector_evidence).parameters else {}
             _rep, items = retrieve_vector_evidence(query, index=index, k=max(K_VALUES), **kwargs)
             lat = (time.perf_counter() - t0) * 1000.0
         else:  # đúng đường của pipeline: HybridRAGRetriever.gather (neo, ngưỡng, lọc ATT&CK theo neo)
@@ -140,7 +141,7 @@ def evaluate(index, *, label_blind: bool, variant: str = "current") -> Dict[str,
         rel = []
         for it in items:
             cid = str(it.provenance.get("chunk_id") or it.evidence_id.removeprefix("vec-"))
-            doc = chunk_doc.get(cid) or it.provenance.get("doc_id")
+            doc = chunk_doc.get(cid) or str(it.provenance.get("doc_id") or "")
             rel.append(bool(exp_f & doc_fam.get(doc, set())))
         res = retriever.retrieve(alert, allow_live_graph=False, allow_semantic=False)
         # Chỉ tính mã được cấp phép DO TRUY XUẤT (chunk vector/BM25) mà không có neo: nhãn kỳ vọng, MITRE của alert,
@@ -204,7 +205,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--sweep", action="store_true", help="quét ngưỡng BM25 trên partition tune (không báo cáo test)")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
+        if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="replace")
     index = build_index(args.variant)
     if args.sweep:

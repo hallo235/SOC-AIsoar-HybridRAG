@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -49,7 +50,7 @@ SUMMARY_EXCLUDED_FIELDS = (
 # OPT-03 (2026-11-29): case/triage detail that only the investigation view reads (it lazy-loads the detail endpoint).
 # Measured: these made a "summary" record ~14.5 KB (6.2 MB for 500, 880 ms); the list keeps compact case_meta/task_progress.
 SUMMARY_DETAIL_ONLY_FIELDS = (
-    "analyst_review", "case_file", "thehive", "tasks", "observables", "notes", "extracted_entities", "operational_graph",
+    "analyst_review", "case_file", "tasks", "observables", "notes", "extracted_entities", "operational_graph",
 )
 
 
@@ -362,7 +363,6 @@ class DashboardService:
             "analysis_provider": "gemini" if live_gemini_enabled else "mock",
             "soar_orchestrator": "active",
             "case_management": "native_soc1",
-            "thehive": "internalized",
             "neo4j_writes_enabled": False,
             "live_enrichment_enabled": self.orchestrator.live_enrichment_enabled,
             "live_gemini_enabled": live_gemini_enabled,
@@ -387,18 +387,18 @@ class DashboardService:
             if "multipart/form-data" in content_type:
                 form = await request.form()
                 upload = form.get("file")
-                if upload is not None and getattr(upload, "filename", None):
+                if isinstance(upload, UploadFile) and upload.filename:
                     raw = await upload.read(MAX_REQUEST_BYTES + 1)
                     if len(raw) > MAX_REQUEST_BYTES:
                         raise HTTPException(status_code=413, detail="Upload exceeds the 6 MiB request limit")
                     file_name = Path(upload.filename).name
                     mapping_text = form.get("mapping")
-                    mapping = json.loads(mapping_text) if mapping_text else None
+                    mapping = json.loads(mapping_text) if isinstance(mapping_text, str) and mapping_text else None
                     result = self.pipeline.dry_run(file_name=file_name, content=raw.decode("utf-8-sig"), mapping=mapping)
                 else:
                     source_path = str(form.get("source_path") or "")
                     mapping_text = form.get("mapping")
-                    mapping = json.loads(mapping_text) if mapping_text else None
+                    mapping = json.loads(mapping_text) if isinstance(mapping_text, str) and mapping_text else None
                     result = self.pipeline.dry_run(source_path=source_path, mapping=mapping)
             else:
                 data = await _read_json(request)
@@ -848,7 +848,7 @@ class DashboardService:
         require_permission(request, "graph.query")
         load_dotenv()
         uri, user, password = (os.getenv(name) for name in ("NEO4J_URI", "NEO4J_USER", "NEO4J_PASSWORD"))
-        if not all((uri, user, password)):
+        if not (uri and user and password):
             return JSONResponse({"status": "NOT_CONFIGURED", "connected": False, "detail": "Neo4j connection settings are incomplete; values are not displayed."})
         driver = None
         try:
@@ -857,10 +857,13 @@ class DashboardService:
             driver.verify_connectivity()
             database = os.getenv("NEO4J_DATABASE")
             with driver.session(database=database) as session:
-                nodes = session.run("MATCH (n) RETURN count(n) AS count").single()["count"]
-                relationships = session.run("MATCH ()-[r]->() RETURN count(r) AS count").single()["count"]
-                labels = session.run("CALL db.labels() YIELD label RETURN collect(label) AS labels").single()["labels"]
-                rel_types = session.run("CALL db.relationshipTypes() YIELD relationshipType RETURN collect(relationshipType) AS types").single()["types"]
+                def first(record: Any, key: str) -> Any:
+                    return record[key] if record is not None else None
+                nodes = first(session.run("MATCH (n) RETURN count(n) AS count").single(), "count")
+                relationships = first(session.run("MATCH ()-[r]->() RETURN count(r) AS count").single(), "count")
+                labels = first(session.run("CALL db.labels() YIELD label RETURN collect(label) AS labels").single(), "labels")
+                rel_types = first(session.run("CALL db.relationshipTypes() YIELD relationshipType "
+                                              "RETURN collect(relationshipType) AS types").single(), "types")
             return JSONResponse({"status": "READ_ONLY_CHECKED", "connected": True, "database": database or "server default", "counts": {"nodes": nodes, "relationships": relationships}, "labels": labels, "relationships": rel_types, "writes_performed": False})
         except Exception as exc:
             return JSONResponse({"status": "CHECK_FAILED", "connected": False, "detail": type(exc).__name__, "writes_performed": False}, status_code=502)
@@ -1030,13 +1033,10 @@ class DashboardService:
             analyst_rev = r.get("analyst_review") or {}
             appr = analyst_rev.get("approval")
             if not appr:
-                a_rec = mem_approvals.get(r.get("alert_id")) or mem_approvals.get(r.get("correlation_id"))
+                a_rec = mem_approvals.get(r.get("alert_id") or "") or mem_approvals.get(r.get("correlation_id") or "")
                 if a_rec is not None:
                     appr = a_rec.to_dict()
-            if appr and appr.get("action") == "THEHIVE":
-                appr["action"] = proposed_act.get("action") if (proposed_act.get("action") and proposed_act.get("action") != "MONITOR") else "INVESTIGATE"
 
-            th = analyst_rev.get("thehive") or {}
             case_file = analyst_rev.get("case_file") or {}
 
             item = {
@@ -1054,7 +1054,6 @@ class DashboardService:
                 "target": proposed_act.get("target", "unknown"),
                 "requires_approval": proposed_act.get("requires_approval", False),
                 "approval": appr,
-                "thehive": th,
                 "case_file": case_file,
                 "observables": case_file.get("observables", []),
                 "tasks": case_file.get("tasks", []),
@@ -1596,10 +1595,11 @@ class DashboardService:
         if console_live_only():  # LIVE-01: keep approvals whose alert is a live record
             store = getattr(self.orchestrator, "recommendation_store", None)
             live_ids = set()
-            try:
-                live_ids = {r.get("alert_id") for r in store.list_recommendations(limit=1000, source_mode="live", summary=True)}
-            except Exception:
-                live_ids = set()
+            if store is not None:
+                try:
+                    live_ids = {r.get("alert_id") for r in store.list_recommendations(limit=1000, source_mode="live", summary=True)}
+                except Exception:
+                    live_ids = set()
             approvals_map = {k: v for k, v in approvals_map.items() if v.get("event_id") in live_ids}
         all_approvals = list(approvals_map.values())
         # APR-03 (owner, VM 2026-12-02): the merge order put the oldest (expired, 11-28) first and pushed today's
@@ -1666,7 +1666,7 @@ class DashboardService:
             if console_live_only():
                 kw["source_mode"] = "live"
             recs_for_kpi = await run_in_threadpool(lambda: self.orchestrator.recommendation_store.list_recommendations(**kw))
-            resp_m = compute_response_metrics(recs_for_kpi)
+            resp_m: Dict[str, Any] = compute_response_metrics(recs_for_kpi)
         except Exception as exc:  # metrics never break the overview
             logger.warning("response metrics unavailable: %s", type(exc).__name__)
             resp_m = {"status": "ERROR"}
@@ -1984,7 +1984,9 @@ except Exception as _pb_err:
     import logging
     logging.getLogger("soc_dashboard").warning("Playbook registry sync skipped: %s", type(_pb_err).__name__)
 
-async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+async def http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, HTTPException):  # registered for HTTPException only
+        raise exc
     return JSONResponse(
         {"detail": exc.detail, "status_code": exc.status_code},
         status_code=exc.status_code,

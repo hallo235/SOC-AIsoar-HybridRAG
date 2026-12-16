@@ -345,7 +345,7 @@ class OperationalSecurityGraph:
     def _get_driver(self):
         if self._driver is not None:
             return self._driver
-        if not all((self.uri, self.user, self.password)):
+        if not (self.uri and self.user and self.password):
             return None
         try:
             from neo4j import GraphDatabase

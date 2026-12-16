@@ -1,8 +1,25 @@
 # HANDOFF — cross-session / cross-agent continuity
 
-**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-07 by the lead agent (full release 3245204: ADR-70/71)
+**Project:** SOC-AIsoar-HybridRAG · **Updated:** 2026-12-08 by the lead agent (CLEAN-03 code hygiene)
 A handoff is navigation, not proof: re-check git state, the files and the tests before continuing.
 Session diaries are not kept here (CLAUDE.md §6); history is in git and [decisions/ADR.md](decisions/ADR.md).
+
+## 0------------. CLEAN-03 code hygiene 2026-12-08 (lead) — read first
+- Owner request: remove TheHive, fix every Pylance red underline. Committed 2026-12-16 on `release/2026-11-28-baseline` after the owner asked to push
+  (full suite 2206 passed, 63 skipped, 0 failed).
+- TheHive layer removed (`soar/orchestrator.py`, `soar/rule_engine.py`, `soar/__init__.py`, `soc_dashboard/server.py`, tests).
+- New `pyrightconfig.json` (standard mode; `tests/` relaxes Optional*/argument/operator rules only). New helpers
+  `soar/typing_utils.py` (`dict_or`/`list_or`, 86 call sites) and `soar/console_io.py`. SQLAlchemy models use
+  `Mapped[...]`/`mapped_column` (DDL identical on PostgreSQL and SQLite, 32 tables; no migration needed).
+- Real bugs fixed: F-103 (linux adapter provenance), F-104 (`retrieve_for_alert` with dict alerts never reached live
+  Neo4j), F-105 (three scripts). Regression tests in `tests/test_clean03_code_hygiene.py` (5) and
+  `tests/test_mission4n16_linux_adapter.py`.
+- Evidence: Pyright 0 errors / 440 files; ruff F/E9/PLE clean (79 F811 = pytest fixtures); full suite 2199 passed,
+  63 skipped, 0 failed; 96 passed on the 8 test files touched after it; docs checks 4/4.
+- Not mine in the working tree (do not commit as CLEAN-03): the SOC1 console web files (`soc1.js`, `soc1-agent.js`, `soc1-i18n.js`, `soc1.html`), FAILURE_KB rows
+  F-099…F-102, `docs/FINAL_GRADUATION_REPORT.md`, the docx, the 2 untracked tests (only `str(NODE)` added by me).
+- `.gitattributes` keeps the attack samples of `data/Security-Datasets` out of `git archive` (GitHub ZIP, VM release).
+- Next: owner decides on merging PR #1 into `main`; deploy needs approval.
 
 ## 0-----------. Full release `3245204` on the VM 2026-12-07 (lead) — ADR-70/71 — read first
 - Commits (local, branch `release/2026-11-28-baseline`): `51f481a` CLEAN-02 (unused imports, 158 files), `08668f8`

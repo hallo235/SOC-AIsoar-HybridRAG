@@ -64,6 +64,7 @@ def execute_realistic_rollback_drill() -> Dict[str, Any]:
         }
         q.enqueue(payload, source="wazuh", source_mode="simulation")
         item = q.claim_next(worker_id=f"worker-pre-{i}")
+        assert item is not None
         q.mark_completed(item.ingress_id, worker_id=f"worker-pre-{i}", fencing_token=item.fencing_token)
         
         rec = {
@@ -178,7 +179,7 @@ def execute_realistic_rollback_drill() -> Dict[str, Any]:
     print("\n[Phase 6] Restarting Services & Subsystems...")
     t0 = time.perf_counter()
     # Reinitialize clean worker
-    new_worker = SoarEventWorker(worker_id="worker-post-rollback", require_db=False)
+    SoarEventWorker(worker_id="worker-post-rollback", require_db=False)
     # Reset in-memory cached state on service
     service._approvals_cache.clear()
     service._approvals_cache_ts = 0.0
@@ -201,6 +202,7 @@ def execute_realistic_rollback_drill() -> Dict[str, Any]:
     t0 = time.perf_counter()
     for rec_id in baseline_rec_ids:
         r = rec_store.get_recommendation(rec_id)
+        assert r is not None
         assert r["confidence"] == 0.85
         assert r["status"] == "PROCESSED"
     timings["phase_8_event_integrity"] = time.perf_counter() - t0
@@ -257,9 +259,9 @@ def execute_realistic_rollback_drill() -> Dict[str, Any]:
         print(f"  {p_name:<35}: {duration * 1000:8.3f} ms ({duration:.6f} s)")
     print("-" * 80)
     print(f"  {'TOTAL 10-PHASE ROLLBACK DURATION':<35}: {total_drill_time * 1000:8.3f} ms ({total_drill_time:.4f} s)")
-    print(f"  Target SLA Envelope                 : < 180.000 s (3 minutes)")
+    print("  Target SLA Envelope                 : < 180.000 s (3 minutes)")
     print(f"  Persistence Integrity Retention     : 100% ({initial_rec_count}/{initial_rec_count} records)")
-    print(f"  Rollback Execution Verdict          : VERIFIED (Isolated simulation)")
+    print("  Rollback Execution Verdict          : VERIFIED (Isolated simulation)")
     print("=" * 80)
 
     # Clean up environment variable

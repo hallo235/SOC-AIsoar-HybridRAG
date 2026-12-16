@@ -101,7 +101,8 @@ def test_quota_429_does_not_start_a_cooldown_and_zero_disables_it(monkeypatch):
     p2 = ScriptedGemini({PRIMARY: [RuntimeError("503 UNAVAILABLE"), RuntimeError("503 UNAVAILABLE")],
                          FALLBACK: [VALID, VALID]})
     r2 = _router(p2)
-    _run(r2), _run(r2)
+    _run(r2)
+    _run(r2)
     assert p2.calls == [PRIMARY, FALLBACK, PRIMARY, FALLBACK]
 
 

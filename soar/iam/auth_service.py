@@ -132,7 +132,8 @@ class AuthService:
 
             if user.failed_login_attempts >= MAX_FAILED_ATTEMPTS:
                 user.status = "LOCKED"
-                user.locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
+                locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
+                user.locked_until = locked_until
                 IAMAuditLogger.log(
                     db,
                     action="USER_ACCOUNT_LOCKED",
@@ -141,7 +142,7 @@ class AuthService:
                     actor_user_id=user.id,
                     actor_username=user.username,
                     target_user_id=user.id,
-                    metadata={"reason": f"Exceeded {MAX_FAILED_ATTEMPTS} failed attempts", "locked_until": user.locked_until.isoformat()},
+                    metadata={"reason": f"Exceeded {MAX_FAILED_ATTEMPTS} failed attempts", "locked_until": locked_until.isoformat()},
                 )
                 return False, f"Tài khoản bị khóa trong {LOCKOUT_MINUTES} phút do nhập sai mật khẩu quá 5 lần.", None, None
 

@@ -7,6 +7,7 @@ All model output here is a test double; nothing is presented as live Gemini evid
 """
 from __future__ import annotations
 
+from typing import Any
 import json
 import uuid
 from types import SimpleNamespace
@@ -28,7 +29,7 @@ def _bf_alert(**over) -> NormalizedAlert:
     raw = {"rule": {"id": "5712", "level": 10, "description": "sshd: brute force trying to get access to the system",
                     "mitre": {"id": ["T1110"], "tactic": ["Credential Access"]}},
            "agent": {"id": "001", "name": HOST}, "data": {"srcip": SRC, "srcuser": USER}}
-    base = dict(alert_id="g1-bf", event_id="g1-bf", trace_id="tr-g1", correlation_id="tr-g1",
+    base: dict[str, Any] = dict(alert_id="g1-bf", event_id="g1-bf", trace_id="tr-g1", correlation_id="tr-g1",
                 timestamp="2026-12-01T08:00:00Z", source="wazuh", source_type="wazuh", source_alert_id="g1-bf",
                 original_source={}, rule_id="5712", rule_level="10", severity="HIGH",
                 description="sshd: brute force trying to get access to the system", agent=HOST, host=HOST, user=USER,

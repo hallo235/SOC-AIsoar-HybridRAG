@@ -8,6 +8,7 @@ Indexer. TLS/hostname/auth/retry/pagination chạy thật qua socket, nhưng Đ�
 
 from __future__ import annotations
 
+from typing import Any
 import base64
 import datetime as dt
 import json
@@ -113,7 +114,7 @@ class MockIndexer:
         mock = self
 
         class H(BaseHTTPRequestHandler):
-            def log_message(self, *a):  # im lặng
+            def log_message(self, format: str, *args: Any) -> None:  # im lặng
                 pass
 
             def _send(self, code, doc):

@@ -68,11 +68,13 @@ def run_benchmarks():
     bench_results = {}
     for label, fn in endpoints + authed_endpoints:
         times = []
+        status_code = 0
         for _ in range(30):
             t0 = time.perf_counter()
             res = fn()
             t1 = time.perf_counter()
             times.append((t1 - t0) * 1000.0)
+            status_code = res.status_code
         times.sort()
         avg_ms = sum(times) / len(times)
         p95_ms = times[int(len(times) * 0.95)]
@@ -83,9 +85,9 @@ def run_benchmarks():
             "p95_ms": p95_ms,
             "min_ms": min_ms,
             "max_ms": max_ms,
-            "status": res.status_code
+            "status": status_code
         }
-        print(f"  - {label:<32} -> Avg: {avg_ms:6.2f} ms | p95: {p95_ms:6.2f} ms | Min: {min_ms:6.2f} ms | Max: {max_ms:6.2f} ms [HTTP {res.status_code}]")
+        print(f"  - {label:<32} -> Avg: {avg_ms:6.2f} ms | p95: {p95_ms:6.2f} ms | Min: {min_ms:6.2f} ms | Max: {max_ms:6.2f} ms [HTTP {status_code}]")
 
     print("\n" + "=" * 80)
     print("BENCHMARK SUMMARY CONCLUSION: ALL LATENCIES UNDER SLA (< 50ms for APIs, < 250ms for Auth)")

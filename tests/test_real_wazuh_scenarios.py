@@ -97,8 +97,8 @@ def test_scenario_01_waf_sql_injection(isolated_orchestrator: SOAROrchestrator):
 
     # Check case management
     assert res.case_result is not None
-    case_id = res.case_result.case_id if hasattr(res.case_result, "case_id") else res.case_result.get("case_id", "")
-    tasks = res.case_result.tasks if hasattr(res.case_result, "tasks") else res.case_result.get("tasks", [])
+    case_id = res.case_result.get("case_id", "")
+    tasks = res.case_result.get("tasks", [])
     assert case_id.startswith("CASE-")
     assert len(tasks) >= 6
 

@@ -48,12 +48,12 @@ def pct(n: float, d: float) -> Optional[float]:
     return round(n / d, 4) if d else None
 
 
-def quant(xs: List[float], q: float) -> Optional[float]:
-    xs = sorted(x for x in xs if x is not None)
-    if not xs:
+def quant(xs: List[Optional[float]], q: float) -> Optional[float]:
+    vals = sorted(x for x in xs if x is not None)
+    if not vals:
         return None
-    k = min(len(xs) - 1, max(0, int(round(q * (len(xs) - 1)))))
-    return round(xs[k], 1)
+    k = min(len(vals) - 1, max(0, int(round(q * (len(vals) - 1)))))
+    return round(vals[k], 1)
 
 
 def expected_playbook(rec: Dict[str, Any]) -> Optional[str]:

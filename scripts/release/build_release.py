@@ -153,7 +153,7 @@ def build(ref: str, out: Path, skip_import_check: bool = False) -> int:
 
 
 def main(argv: List[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("commit")
     ap.add_argument("--out", default=str(REPO / "dist"))
     ap.add_argument("--skip-import-check", action="store_true")

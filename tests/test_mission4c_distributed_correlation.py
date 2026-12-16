@@ -133,6 +133,7 @@ class TestDistributedCorrelationReliability:
         now_dt = datetime.now(timezone.utc)
 
         # Ingest the same event_id 5 times
+        res = None
         for _ in range(5):
             res = worker.record_failed_attempt(src_ip, user, now_dt.isoformat(), event_id="duplicate-event-001")
 

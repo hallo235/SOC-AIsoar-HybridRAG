@@ -122,7 +122,7 @@ def _urllib_transport(ca_file: Optional[str], timeout: float) -> Transport:
 class ApiClient:
     base_url: str
     token: Optional[str] = None
-    transport: Optional[Transport] = None
+    transport: Optional[Transport] = None  # None: a verified-TLS urllib transport is built in __post_init__
     ca_file: Optional[str] = None
     timeout: float = 15.0
 
@@ -146,7 +146,8 @@ class ApiClient:
         if auth and self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         try:
-            status, raw = self.transport(method, url, data, headers)
+            transport = self.transport or _urllib_transport(self.ca_file, self.timeout)
+            status, raw = transport(method, url, data, headers)
         except urllib.error.URLError as exc:
             reason = getattr(exc, "reason", exc)
             raise ApiError(0, f"cannot reach {self.base_url} ({reason}). Is soar-api running? Try: soar services") from None

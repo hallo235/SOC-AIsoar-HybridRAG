@@ -17,6 +17,7 @@ import os
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Protocol
+from ..typing_utils import dict_or
 
 
 class WazuhApiError(RuntimeError):
@@ -137,8 +138,12 @@ class WazuhHttpClient:
             raise IntegrationDisabledError("Thiếu WAZUH_API_URL / WAZUH_API_USER / WAZUH_API_PASSWORD.")
         if not self.base_url.startswith("https://"):
             raise IntegrationDisabledError("Wazuh API phải dùng HTTPS.")
+        self._require_transport()
+
+    def _require_transport(self) -> Transport:
         if self._transport is None:
             raise IntegrationDisabledError("Chưa cấu hình transport HTTP (không tự mở kết nối mạng).")
+        return self._transport
 
     def _call(self, method: str, path: str, *, json_body: Any = None, auth: bool = True, timeout_s: Optional[float] = None) -> Dict[str, Any]:
         self._guard()
@@ -152,9 +157,9 @@ class WazuhHttpClient:
             if auth:
                 headers["Authorization"] = f"Bearer {self._get_token()}"
             try:
-                resp = self._transport(method, f"{self.base_url}{path}", headers=headers, json=json_body,
+                resp = self._require_transport()(method, f"{self.base_url}{path}", headers=headers, json=json_body,
                                        timeout=timeout_s or self.timeout_s, verify=self.verify_tls)
-            except TimeoutError as exc:
+            except TimeoutError:
                 last = WazuhUnavailableError(f"Timeout gọi Wazuh API {method} {path}")
                 self.breaker.failure()
                 continue
@@ -172,7 +177,7 @@ class WazuhHttpClient:
                 continue
             if status >= 400:
                 self.breaker.success()
-                body = resp.get("json") if isinstance(resp.get("json"), dict) else {}
+                body = dict_or(resp.get("json"))
                 why = " ".join(str(body.get(k) or "") for k in ("title", "detail")).strip()[:200]  # Wazuh's own reason
                 raise WazuhApiError(f"Wazuh API {method} {path} trả {status}" + (f": {why}" if why else ""))
             self.breaker.success()
@@ -182,7 +187,7 @@ class WazuhHttpClient:
     def _get_token(self) -> str:
         if self._token:
             return self._token
-        resp = self._transport("POST", f"{self.base_url}/security/user/authenticate", headers={}, json=None,
+        resp = self._require_transport()("POST", f"{self.base_url}/security/user/authenticate", headers={}, json=None,
                                timeout=self.timeout_s, verify=self.verify_tls, auth=(self._username, self._password))
         if int(resp.get("status", 0)) != 200:
             raise WazuhApiError(f"Xác thực Wazuh API thất bại (HTTP {resp.get('status')})")  # không chứa mật khẩu

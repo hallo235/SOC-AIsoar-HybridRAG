@@ -85,7 +85,7 @@ def build_patch(ref: str, out: Path) -> int:
 
 
 def main(argv: List[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("commit")
     ap.add_argument("--out", default=str(br.REPO / "dist"))
     a = ap.parse_args(argv)

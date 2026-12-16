@@ -29,7 +29,7 @@ import time
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger("soar.agents.intent")
 
@@ -58,9 +58,9 @@ _TIME = re.compile(r"\b(hom nay|hom qua|tuan (nay|qua|truoc)|thang (nay|qua|truo
                    r"h|d|day|days|hours?)( qua)?|today|yesterday|this (week|month)|last \d+ \w+)\b")
 
 
-def features(text: str) -> Counter:
+def features(text: str) -> Dict[str, float]:
     toks = _TOKEN.findall(_TIME.sub(" ", fold(text)))
-    feats: Counter = Counter()
+    feats: Dict[str, float] = defaultdict(float)
     content = [t for t in toks if t not in _STOP and len(t) >= 2]
     for t in content:
         feats["w:" + t] += W_UNI
@@ -123,15 +123,16 @@ class IntentModel:
         for i, d in enumerate(self.docs):
             by_task[d.task].append(i)
         for t, idxs in by_task.items():
-            acc: Counter = Counter()
+            acc: Dict[str, float] = defaultdict(float)
             for i in idxs:
-                acc.update(self.vecs[i])
+                for k, w in self.vecs[i].items():
+                    acc[k] += w
             self.centroids[t] = _unit(acc)
         self.doc_counts = {t: Counter(self.docs[i].source for i in idxs) for t, idxs in by_task.items()}
         self.trained_at = time.time()
         self.vocabulary = len(self.idf)
 
-    def _weigh(self, f: Counter) -> Dict[str, float]:
+    def _weigh(self, f: Mapping[str, float]) -> Dict[str, float]:
         return _unit({k: (1.0 + math.log(v)) * self.idf.get(k, 0.0) if v >= 1 else v * self.idf.get(k, 0.0)
                       for k, v in f.items() if k in self.idf})
 
@@ -173,7 +174,7 @@ class IntentModel:
                 "trained_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.trained_at))}
 
 
-def _unit(v: Dict[str, float]) -> Dict[str, float]:
+def _unit(v: Mapping[str, float]) -> Dict[str, float]:
     norm = math.sqrt(sum(x * x for x in v.values()))
     return {k: x / norm for k, x in v.items()} if norm else {}
 
@@ -189,6 +190,7 @@ def knowledge_documents(limit: int = MAX_KNOWLEDGE_DOCS) -> Tuple[List[str], Dic
     index itself is rebuilt by soar/hybrid_rag.py when a knowledge release is imported or rolled back)."""
     texts: List[str] = []
     stats: Dict[str, Any] = {}
+    index: Any = None
     try:
         from soar.hybrid_rag import get_default_index
         index = get_default_index()

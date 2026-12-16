@@ -18,6 +18,7 @@ import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from .typing_utils import dict_or
 
 logger = logging.getLogger("soar.detection_catalog")
 CATALOG_PATH = Path(__file__).resolve().parent.parent / "playbooks" / "lab" / "detection_catalog.yaml"
@@ -81,7 +82,7 @@ class LabDetection:
 
 def _raw(alert: Any) -> Dict[str, Any]:
     raw = getattr(alert, "raw_event", None) or (alert if isinstance(alert, dict) else {})
-    inner = raw.get("alert") if isinstance(raw.get("alert"), dict) else None  # wrapped webhook envelope
+    inner = dict_or(raw.get("alert"), None)  # wrapped webhook envelope
     return inner or raw
 
 
@@ -109,7 +110,7 @@ def _is_internal_ip(value: str) -> bool:
 
 def match_detection(alert: Any) -> Optional[LabDetection]:
     raw = _raw(alert)
-    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
+    rule = dict_or(raw.get("rule"))
     rule_id = str(rule.get("id") or getattr(alert, "rule_id", "") or "").strip()
     spec = load_catalog().get(rule_id)
     if not spec:
@@ -119,7 +120,7 @@ def match_detection(alert: Any) -> Optional[LabDetection]:
     groups = {str(g).lower() for g in ([groups] if isinstance(groups, str) else groups)}
     if expected and not (expected & groups):
         return None  # same id, different rule set (e.g. the older lab numbering): leave it to the heuristics
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+    data = dict_or(raw.get("data"))
     win = ((data.get("win") or raw.get("win") or {}).get("eventdata") or {}) if isinstance(
         data.get("win") or raw.get("win") or {}, dict) else {}
     src = str(data.get("srcip") or getattr(alert, "ip", "") or "").strip()

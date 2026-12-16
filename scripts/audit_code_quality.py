@@ -45,7 +45,7 @@ def audit_paths():
                         matched = m.group(1)
                         rel_path = str(p.relative_to(REPO_ROOT))
                         findings.append((rel_path, line_idx, matched))
-            except Exception as e:
+            except Exception:
                 pass
     return findings
 

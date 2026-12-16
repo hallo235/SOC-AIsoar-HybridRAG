@@ -49,6 +49,7 @@ from .tool_registry import (
     BoundedToolRegistry,
     bounded_tool_registry,
 )
+from .typing_utils import dict_or
 
 # Ngưỡng abstention tất định (AI_PROJECT_CONTEXT.md §1): confidence < 0.50 -> INSUFFICIENT_EVIDENCE (Mission 4N.32).
 ABSTENTION_CONFIDENCE_THRESHOLD = 0.50
@@ -188,7 +189,7 @@ def _epistemic_category(ev: Dict[str, Any]) -> str:
     """RAG-03: OBSERVED_FACT | CORRELATION | AUTHORITATIVE_KNOWLEDGE | INFERENCE | UNKNOWN, derived from where the
     evidence came from (top level or ContextEvidence.metadata) — never from a label the evidence text could carry."""
     from .hybrid_rag import evidence_category_for
-    md = ev.get("metadata") if isinstance(ev.get("metadata"), dict) else {}
+    md = dict_or(ev.get("metadata"))
     origin = str(ev.get("origin") or md.get("origin") or "")
     kclass = str(ev.get("knowledge_class") or md.get("knowledge_class") or "")
     category = evidence_category_for(origin, kclass)
@@ -286,7 +287,7 @@ class AIAnalyst:
         the event later. Malformed JSON gets at most ``json_repair_attempts`` repair requests.
         Returns (response, payload, model_used, retries, attempts); raises the last error on failure."""
         attempts: List[Dict[str, Any]] = []
-        clients = [(self.model, self.client)]
+        clients: List[Tuple[str, Any]] = [(self.model, self.client)]
         fb = _gemini_models.fallback_for(self.model, _gemini_models.Workload.INVESTIGATION) if self._owns_client else None
         if fb:
             clients.append((fb, None))
@@ -294,7 +295,7 @@ class AIAnalyst:
         last_exc: Optional[BaseException] = None
         for idx, (model, client) in enumerate(clients):
             if idx > 0:
-                if classify_llm_error(last_exc) not in ("unavailable", "timeout", "model_unavailable"):
+                if last_exc is None or classify_llm_error(last_exc) not in ("unavailable", "timeout", "model_unavailable"):
                     break
                 client = self._make_client(model)
             ask = prompt
@@ -767,8 +768,8 @@ class AIAnalyst:
             "attack_chain": [str(x) for x in safe_list(payload.get("attack_chain"))],
             "root_cause_hypothesis": str(payload.get("root_cause_hypothesis") or ""),
             "mitre_rationale": str(payload.get("mitre_rationale") or ""),
-            "affected_entities": payload.get("affected_entities") if isinstance(payload.get("affected_entities"), dict) else {},
-            "risk_assessment": payload.get("risk_assessment") if isinstance(payload.get("risk_assessment"), dict) else {},
+            "affected_entities": dict_or(payload.get("affected_entities")),
+            "risk_assessment": dict_or(payload.get("risk_assessment")),
             "playbook_rationale": str(payload.get("playbook_rationale") or ""),
             "playbook_conditions_met": [str(x) for x in safe_list(payload.get("playbook_conditions_met"))],
             "playbook_conditions_unmet": [str(x) for x in safe_list(payload.get("playbook_conditions_unmet"))],
@@ -927,7 +928,7 @@ class AIAnalyst:
                     fallback_used=used_model != self.model, fallback_reason=None)
             except Exception as u_exc:  # telemetry must never break an investigation
                 logger.warning("token usage recording failed: %s", type(u_exc).__name__)
-            if result.status not in ("AI_DEGRADED", "ERROR"):
+            if cache_key and result.status not in ("AI_DEGRADED", "ERROR"):
                 self.cache.put(key=cache_key, response_content=_as_text(response), structured_data=payload,
                                model=used_model, provider="gemini", task_type=task_type.value,
                                saved_tokens=int(meta.get("total_tokens") or 0))
@@ -1102,7 +1103,7 @@ class AIAnalyst:
                 source=str(payload.get("source") or "unknown"),
                 source_type=str(payload.get("source_type") or "unknown"),
                 source_alert_id=str(payload.get("source_alert_id") or payload.get("alert_id") or payload.get("id") or "unknown"),
-                original_source=payload.get("original_source") if isinstance(payload.get("original_source"), dict) else payload,
+                original_source=dict_or(payload.get("original_source"), payload),
                 rule_id=str(payload.get("rule_id") or "unknown"),
                 rule_level=str(payload.get("rule_level") or "unknown"),
                 severity=str(payload.get("severity") or "unknown"),
@@ -1113,7 +1114,7 @@ class AIAnalyst:
                 ip=str(payload.get("ip") or "unknown"),
                 process=str(payload.get("process") or "unknown"),
                 status=str(payload.get("status") or "NORMALIZED"),
-                raw_event=payload.get("raw_event") if isinstance(payload.get("raw_event"), dict) else payload,
+                raw_event=dict_or(payload.get("raw_event"), payload),
             )
         elif hasattr(alert, "alert_id") and not isinstance(alert, NormalizedAlert):
             payload = {
@@ -1147,7 +1148,7 @@ class AIAnalyst:
                 source=str(payload.get("source") or "unknown"),
                 source_type=str(payload.get("source_type") or "unknown"),
                 source_alert_id=str(payload.get("source_alert_id") or payload.get("alert_id") or "unknown"),
-                original_source=payload.get("original_source") if isinstance(payload.get("original_source"), dict) else payload,
+                original_source=dict_or(payload.get("original_source"), payload),
                 rule_id=str(payload.get("rule_id") or "unknown"),
                 rule_level=str(payload.get("rule_level") or "unknown"),
                 severity=str(payload.get("severity") or "unknown"),
@@ -1158,7 +1159,7 @@ class AIAnalyst:
                 ip=str(payload.get("ip") or "unknown"),
                 process=str(payload.get("process") or "unknown"),
                 status=str(payload.get("status") or "NORMALIZED"),
-                raw_event=payload.get("raw_event") if isinstance(payload.get("raw_event"), dict) else payload,
+                raw_event=dict_or(payload.get("raw_event"), payload),
             )
 
         if alert is None:
@@ -1221,7 +1222,7 @@ class AIAnalyst:
                 return self._direct_client_call(alert, context, task_type, prompt, prompt_meta, request_id,
                                                 governed, cache_key)
             finally:
-                if inflight_token is not None:
+                if inflight_token is not None and cache_key is not None:
                     self.cache.finish_inflight(cache_key, inflight_token)
 
         # 3. Path B: Live Routing Enabled Check
@@ -1320,7 +1321,6 @@ class AIAnalyst:
                 return res
 
             # 9. Execute via Central Model Router
-            started = time.perf_counter()
             llm_res = self.router.execute_task(
                 task_type=task_type,
                 prompt=compact_prompt,

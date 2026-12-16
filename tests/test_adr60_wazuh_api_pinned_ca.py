@@ -8,6 +8,7 @@ profile relaxed; chain, signature, validity, hostname and TLS >= 1.2 stay verifi
 """
 from __future__ import annotations
 
+from typing import Any
 import datetime as dt
 import hashlib
 import ssl
@@ -76,7 +77,7 @@ def lab(tmp_path):
             self.send_response(200); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
-        def log_message(self, *a):
+        def log_message(self, format: str, *args: Any) -> None:
             pass
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)

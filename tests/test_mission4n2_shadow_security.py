@@ -64,7 +64,7 @@ def test_invariant_01_one_way_ingress():
 def test_invariant_02_no_outbound_commands_to_wazuh():
     """Verify that orchestrator and rule engine contain zero execution handlers targeting Wazuh Active Response."""
     orch = SOAROrchestrator()
-    rule_engine = RuleEngine()
+    RuleEngine()
     
     # Check all registered methods in orchestrator
     methods = [m for m in dir(orch) if not m.startswith("__")]

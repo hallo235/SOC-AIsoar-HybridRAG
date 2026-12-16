@@ -3,6 +3,7 @@ import streamlit as st
 import os
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from dotenv import load_dotenv
 from pydantic import SecretStr
 from neo4j import GraphDatabase
@@ -12,13 +13,16 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from base_rag import query_base_rag
 
+if TYPE_CHECKING:
+    from typing import LiteralString  # Python >= 3.11; type checking only
+
 # Tải cấu hình bảo mật từ .env
 load_dotenv()
 
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-NEO4J_URI = os.getenv("NEO4J_URI")
-NEO4J_USER = os.getenv("NEO4J_USER")
-NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
+NEO4J_URI = os.getenv("NEO4J_URI") or ""
+NEO4J_USER = os.getenv("NEO4J_USER") or ""
+NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD") or ""
 DB_DIR = "./chroma_db"
 
 # Khởi tạo LLM với cơ chế tự phục hồi (Fallback)
@@ -202,7 +206,7 @@ def query_graph_db(cypher_query, uploaded_source: str = ""):
                     cypher_query, "<> 'historical_dataset'"
                 )
                 try:
-                    rows = [str(r.data()) for r in session.run(filtered_cypher)]
+                    rows = [str(r.data()) for r in session.run(cast("LiteralString", filtered_cypher))]
                     if rows:
                         graph_context = rows
                         driver.close()

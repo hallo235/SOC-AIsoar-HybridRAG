@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Tuple
+from .typing_utils import dict_or
 
 # attack_type -> WAF playbook trong playbooks/waf/manifest.yaml
 ATTACK_TO_WAF_PLAYBOOK: Dict[str, str] = {
@@ -196,8 +197,8 @@ def _raw_event(alert: Any) -> Dict[str, Any]:
 def extract_alert_mitre_ids(alert: Any) -> List[str]:
     """MITRE IDs được chính Wazuh gắn vào rule (bằng chứng từ log, không phải suy luận)."""
     raw = _raw_event(alert)
-    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
-    mitre = rule.get("mitre") if isinstance(rule.get("mitre"), dict) else {}
+    rule = dict_or(raw.get("rule"))
+    mitre = dict_or(rule.get("mitre"))
     ids = mitre.get("id") or []
     if isinstance(ids, str):
         ids = [ids]
@@ -239,9 +240,9 @@ ENDPOINT_ATTACK_RENAME: Dict[str, str] = {
 def detect_alert_domain(alert: Any) -> str:
     """Xác định miền telemetry từ cấu trúc alert (không dựa vào nội dung do attacker kiểm soát)."""
     raw = _raw_event(alert)
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
-    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
-    decoder = raw.get("decoder") if isinstance(raw.get("decoder"), dict) else {}
+    data = dict_or(raw.get("data"))
+    rule = dict_or(raw.get("rule"))
+    decoder = dict_or(raw.get("decoder"))
     dec_name = str(decoder.get("name") or decoder.get("parent") or "").lower()
     groups = rule.get("groups") or []
     if isinstance(groups, str):
@@ -277,8 +278,8 @@ def classify_alert(alert: Any) -> AttackClassification:
 
 def _classify_alert_signals(alert: Any) -> AttackClassification:
     raw = _raw_event(alert)
-    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+    rule = dict_or(raw.get("rule"))
+    data = dict_or(raw.get("data"))
 
     signals: List[ClassificationSignal] = []
 

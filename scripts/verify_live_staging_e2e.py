@@ -3,12 +3,13 @@ scripts/verify_live_staging_e2e.py
 Mission 3: Complete 13-step SOC L1 End-to-End Pipeline Verification
 """
 
+import io
 import os
 import sys
 import uuid
 
 # Force UTF-8 on stdout for Windows consoles
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8")
 
 # Ensure project root in sys.path
@@ -165,7 +166,7 @@ def run_e2e_verification():
     print("\n[Step 11] Enforcing RBAC Authorization Boundary (Junior Analyst Attempt)...")
     r_deny = client.post(f"/api/v1/approvals/{approval_id}/decision", json={"decision": "APPROVED", "note": "Junior unauthorized approve"}, headers=headers_junior)
     assert r_deny.status_code == 403, f"Expected 403 Forbidden for Junior Analyst, got {r_deny.status_code}"
-    print(f"  -> Correctly Rejected: HTTP 403 Forbidden (Missing permission response.approve)")
+    print("  -> Correctly Rejected: HTTP 403 Forbidden (Missing permission response.approve)")
 
     # Step 12: Authorized Approval Decision (Senior Analyst)
     print("\n[Step 12] Authorized Approval Decision by Senior Analyst...")

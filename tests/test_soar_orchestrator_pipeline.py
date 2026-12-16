@@ -125,8 +125,8 @@ def test_soar_orchestrator_end_to_end():
     assert result.approval_request is not None
     assert result.approval_request["action"] == "BLOCK"
     assert result.approval_request["target"] == "198.51.100.99"
-    assert result.thehive_result is not None
-    assert result.thehive_result["status"] == "INTERNALIZED_IN_SOC1"
+    assert result.case_result is not None
+    assert result.case_result["status"] == "INTERNALIZED_IN_SOC1"
     assert len(result.pipeline_stages) >= 5
     # SKIPPED: stage AI bị tắt ở chế độ offline (trước đây bị báo nhầm là PARTIAL).
     assert all(s["status"] in ("COMPLETED", "NO_CONTEXT", "PENDING_APPROVAL", "PARTIAL", "SKIPPED") for s in result.pipeline_stages)

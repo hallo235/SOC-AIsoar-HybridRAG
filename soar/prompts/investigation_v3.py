@@ -18,6 +18,7 @@ import json
 from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 from .templates import sanitize_untrusted_text
+from ..typing_utils import dict_or
 
 PROMPT_V3_VERSION = "3.0.0"
 
@@ -104,13 +105,13 @@ def build_alert_view(alert: Any) -> Dict[str, Any]:
     if isinstance(alert, dict) and not raw:
         raw = alert.get("raw_event") or alert
     raw = raw if isinstance(raw, dict) else {}
-    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
-    win = data.get("win") if isinstance(data.get("win"), dict) else {}
-    eventdata = win.get("eventdata") if isinstance(win.get("eventdata"), dict) else {}
-    system = win.get("system") if isinstance(win.get("system"), dict) else {}
-    agent = raw.get("agent") if isinstance(raw.get("agent"), dict) else {}
-    decoder = raw.get("decoder") if isinstance(raw.get("decoder"), dict) else {}
+    rule = dict_or(raw.get("rule"))
+    data = dict_or(raw.get("data"))
+    win = dict_or(data.get("win"))
+    eventdata = dict_or(win.get("eventdata"))
+    system = dict_or(win.get("system"))
+    agent = dict_or(raw.get("agent"))
+    decoder = dict_or(raw.get("decoder"))
 
     def g(name: str) -> Any:
         return getattr(alert, name, None) if not isinstance(alert, dict) else alert.get(name)
@@ -123,7 +124,7 @@ def build_alert_view(alert: Any) -> Dict[str, Any]:
         "location": raw.get("location"),
         "agent": {k: agent.get(k) for k in ("name", "ip") if agent.get(k)},
     }
-    mitre = rule.get("mitre") if isinstance(rule.get("mitre"), dict) else {}
+    mitre = dict_or(rule.get("mitre"))
     if mitre:
         view["rule"]["mitre"] = {k: mitre.get(k) for k in ("id", "tactic", "technique") if mitre.get(k)}
     if system:
@@ -160,7 +161,7 @@ def format_evidence_lines(evidence: Iterable[Any], *, max_items: int = 12, max_c
         ev_id = str(d.get("evidence_id") or d.get("id") or "").strip()
         if not ev_id:
             continue
-        md = d.get("metadata") if isinstance(d.get("metadata"), dict) else {}
+        md = dict_or(d.get("metadata"))
         origin = md.get("origin") or d.get("source") or "unknown"
         kclass = md.get("knowledge_class") or ""
         text = sanitize_untrusted_text(str(d.get("description") or d.get("content") or ""))[:max_chars]
@@ -216,7 +217,7 @@ def normalize_verdict(payload: Dict[str, Any]) -> str:
         return "BENIGN"
     if cls in ("FALSE_POSITIVE", "FP"):
         return "FALSE_POSITIVE"
-    fp = payload.get("false_positive_assessment") if isinstance(payload.get("false_positive_assessment"), dict) else {}
+    fp = dict_or(payload.get("false_positive_assessment"))
     if fp.get("is_likely_false_positive") is True:
         return "FALSE_POSITIVE"
     if cls in ("SUSPICIOUS", "SUSPECTED_ATTACK", "POTENTIAL_THREAT", "NEEDS_INVESTIGATION"):

@@ -113,15 +113,8 @@ class RuleDecision:
     requires_approval: bool
     matched_patterns: List[str] = field(default_factory=list)
     case_template: Dict[str, Any] = field(default_factory=dict)
-    thehive_case_template: Dict[str, Any] = field(default_factory=dict)
     response_class: str = "MONITOR"  # "MONITOR", "INVESTIGATE", "ESCALATE", "CONTAINMENT_PENDING_APPROVAL"
     execution_status: str = "NOT_EXECUTED"
-
-    def __post_init__(self):
-        if not self.case_template and self.thehive_case_template:
-            self.case_template = dict(self.thehive_case_template)
-        elif not self.thehive_case_template and self.case_template:
-            self.thehive_case_template = dict(self.case_template)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -134,7 +127,6 @@ class RuleDecision:
             "requires_approval": self.requires_approval,
             "matched_patterns": list(self.matched_patterns),
             "case_template": dict(self.case_template),
-            "thehive_case_template": dict(self.thehive_case_template),
             "response_class": self.response_class,
             "execution_status": self.execution_status,
         }
@@ -172,10 +164,8 @@ class RuleEngine:
         target_file = (getattr(alert, "target_filename", "") or "").lower()
         rule_id = str(alert.rule_id or "").strip()
         ip = alert.ip or "unknown"
-        user = (alert.user or "unknown").lower()
         url = (alert.url_path or "").lower()
 
-        raw_event = alert.raw_event if isinstance(alert.raw_event, dict) else {}
         raw_text = f"{desc} {proc} {parent_proc} {cmdline} {target_file} {url}"
 
         matched: List[str] = []
@@ -522,7 +512,7 @@ class RuleEngine:
             requires_approval = False
             response_class = "MONITOR"
 
-        # Build TheHive Case Template
+        # Native SOC1 case template
         case_template = {
             "title": f"[SOAR-{verdict}] {alert.description or 'Security Event'} ({target})",
             "description": f"Phát hiện bởi Wazuh Rule {alert.rule_id} (Level {rule_level}) tại host {alert.host}. Lý do: {reason}",
@@ -546,7 +536,7 @@ class RuleEngine:
             target=target,
             requires_approval=requires_approval,
             matched_patterns=matched,
-            thehive_case_template=case_template,
+            case_template=case_template,
             response_class=response_class,
             execution_status="NOT_EXECUTED",
         )

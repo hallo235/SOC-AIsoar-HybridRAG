@@ -285,7 +285,7 @@ def validate(policy: Dict[str, Any], flows: Optional[Dict[str, Any]], strict: bo
 
 
 def main(argv: Optional[Iterable[str]] = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    ap = argparse.ArgumentParser(description=(__doc__ or "\n").splitlines()[1])
     ap.add_argument("--policy", type=Path, default=DEFAULT_POLICY)
     ap.add_argument("--flows", type=Path, default=DEFAULT_FLOWS)
     ap.add_argument("--strict", action="store_true", help="placeholders are errors (use before applying)")

@@ -196,8 +196,8 @@ def map_wfa_record(record: Dict[str, Any], mapping: Dict[str, Any]) -> Dict[str,
                 mapped[target] = value
                 break
     try:
-        event_id = int(mapped.get("event_id"))
-    except (TypeError, ValueError):
+        event_id = int(mapped["event_id"])
+    except (KeyError, TypeError, ValueError):
         raise ValueError("event_id must be 5156 or 5158") from None
     if event_id not in WFA_REQUIRED_FIELDS:
         raise ValueError(f"unsupported WFA EventID: {event_id}")
@@ -375,7 +375,7 @@ def _load_knowledge_directory(
     return rows, errors, directory.relative_to(BASE_DIR).as_posix(), total_size
 
 
-def _graph_entities(mapped: Dict[str, Any], source: str, run_id: str) -> Tuple[List[Tuple[str, str, Dict[str, Any]]], List[Tuple[str, str, str, str]]]:
+def _graph_entities(mapped: Dict[str, Any], source: str, run_id: str) -> Tuple[List[Tuple[str, str, Dict[str, Any]]], List[Tuple[str, str, str, str, str]]]:
     mapped_fingerprint = _stable_id(json.dumps(mapped, sort_keys=True, separators=(",", ":"), default=str))
     source_id = f"{source}:{mapped['event_id']}:{mapped_fingerprint}"
     host_key = f"{source}:{mapped['hostname']}"
@@ -578,7 +578,7 @@ class MockPipeline:
         is_approved_document_directory = selected_path is not None and selected_path.is_dir() and any(
             selected_path == root or root in selected_path.parents for root in approved_roots
         )
-        if is_approved_document_directory:
+        if selected_path is not None and is_approved_document_directory:
             rows, parse_errors, source, size = _load_knowledge_directory(
                 selected_path,
                 self.knowledge_config["include"],

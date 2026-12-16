@@ -558,7 +558,6 @@ class KnowledgeCatalog:
         E.g., administrative script 'Get-Asset' matching 'PowerShell' vs attack cradle.
         """
         q_lower = query.lower()
-        title_lower = candidate_chunk.title.lower()
 
         # Hard Negative Case 1: Administrative maintenance script vs Mimikatz/Exploit
         if ("gpupdate" in q_lower or "defrag" in q_lower or "get-asset" in q_lower) and any("t1003" in t.lower() for t in candidate_chunk.technique_ids):

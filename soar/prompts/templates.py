@@ -18,7 +18,7 @@ _DELIMITER_ESCAPE_RE = re.compile(
     r"|(?:\\u003c){3}|(?:\\u003e){3})",
     re.IGNORECASE)
 # Invisible format characters (soft hyphen, zero-width, bidi controls, BOM) used to split a marker past the regex.
-_INVISIBLE_RE = re.compile("[­᠎​-‏‪-‮⁠-⁩﻿]")
+_INVISIBLE_RE = re.compile("[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 
 
 def sanitize_untrusted_text(text: Any) -> str:

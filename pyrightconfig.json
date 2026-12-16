@@ -1,0 +1,52 @@
+{
+  "typeCheckingMode": "standard",
+  "pythonVersion": "3.13",
+  "venvPath": ".",
+  "venv": ".venv",
+  "extraPaths": [
+    "tests",
+    "scripts"
+  ],
+  "include": [
+    "soar",
+    "soc_dashboard",
+    "soc_knowledge",
+    "scripts",
+    "tests",
+    "migrations",
+    "*.py"
+  ],
+  "exclude": [
+    "**/__pycache__",
+    "**/node_modules",
+    ".venv",
+    "data",
+    "docs",
+    "artifacts",
+    "reports",
+    "chroma_db",
+    "build",
+    "dist"
+  ],
+  "executionEnvironments": [
+    {
+      "root": "tests",
+      "extraPaths": [
+        ".",
+        "tests",
+        "scripts",
+        "scripts/tailscale"
+      ],
+      "reportOptionalMemberAccess": "none",
+      "reportOptionalSubscript": "none",
+      "reportOptionalIterable": "none",
+      "reportOptionalCall": "none",
+      "reportOptionalOperand": "none",
+      "reportArgumentType": "none",
+      "reportOperatorIssue": "none"
+    },
+    {
+      "root": "."
+    }
+  ]
+}

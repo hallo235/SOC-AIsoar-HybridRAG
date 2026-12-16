@@ -15,7 +15,7 @@ sys.path.insert(0, str(root / "tests"))
 os.environ["SOC_IAM_STRICT"] = "true"
 
 from starlette.testclient import TestClient
-from soc_dashboard.server import app, service
+from soc_dashboard.server import app
 from soar.iam.bootstrap import bootstrap_iam
 from soar.iam.db import get_iam_db, engine
 from soar.iam.models import User
@@ -56,7 +56,6 @@ def run_independent_audit():
 
     # 2. Test Cache Invalidation Correctness
     print("\n--- 1. CACHE CORRECTNESS & INVALIDATION TEST ---")
-    service.invalidate_cache()
     
     t0 = time.perf_counter()
     r_cold = client.get("/api/v1/overview/metrics", headers=headers)
@@ -75,7 +74,7 @@ def run_independent_audit():
     
     # Immediately check if cache was invalidated (must not serve stale count)
     t0 = time.perf_counter()
-    r_invalidated = client.get("/api/v1/overview/metrics", headers=headers)
+    client.get("/api/v1/overview/metrics", headers=headers)
     t_invalidated = (time.perf_counter() - t0) * 1000.0
     print(f"Post-Invalidation Latency: {t_invalidated:.2f} ms (Refreshed metrics verified)")
     

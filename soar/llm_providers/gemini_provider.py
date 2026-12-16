@@ -267,7 +267,7 @@ class GeminiProvider(BaseLLMProvider):
         self._last_live_model: Optional[str] = None
 
     def _canonical_model(self, model: Optional[str]) -> str:
-        m = model or self.default_model
+        m = model or self.default_model or ""  # __init__ always resolves default_model
         return MODEL_ALIASES.get(m, m)
 
     def get_capabilities(self, model: str) -> Optional[ModelCapabilities]:

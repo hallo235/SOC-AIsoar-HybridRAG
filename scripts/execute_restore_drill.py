@@ -102,7 +102,7 @@ def main():
     print(f"    - Restored size: {total_restored_bytes / (1024*1024):.2f} MiB")
 
     # 3. Component Verification
-    print(f"\n[*] Step 3: Auditing restored components...")
+    print("\n[*] Step 3: Auditing restored components...")
     components = {
         "Source files (soar/)": (RESTORE_TARGET / "soar").is_dir(),
         "UI Console (soc_dashboard/)": (RESTORE_TARGET / "soc_dashboard").is_dir(),
@@ -123,7 +123,7 @@ def main():
         sys.exit(1)
 
     # 4. Controlled Test Run inside Restored Copy
-    print(f"\n[*] Step 4: Executing controlled test subset inside restored copy...")
+    print("\n[*] Step 4: Executing controlled test subset inside restored copy...")
     test_files = [
         "tests/test_iam_core.py",
         "tests/test_durable_ingestion_queue.py",
@@ -152,7 +152,7 @@ def main():
     test_passed = proc.returncode == 0
 
     # 5. Cleanup
-    print(f"\n[*] Step 5: Cleaning up restore target directory...")
+    print("\n[*] Step 5: Cleaning up restore target directory...")
     if RESTORE_TARGET.exists():
         shutil.rmtree(RESTORE_TARGET, onexc=_force_remove_readonly)
     print(f"[+] Cleaned up {RESTORE_TARGET} successfully.")

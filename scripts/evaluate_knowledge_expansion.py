@@ -69,7 +69,7 @@ def run_evaluation() -> Dict[str, Any]:
     cve_test = knowledge_catalog.search_by_entity(cve_id="CVE-2021-44228")
     playbook_test = knowledge_catalog.search_by_entity(playbook_id="WAF-001")
 
-    print(f"Entity Lookup Validation:")
+    print("Entity Lookup Validation:")
     print(f"  T1190 Hits: {len(technique_test)} chunk(s)")
     print(f"  CVE-2021-44228 Hits: {len(cve_test)} chunk(s)")
     print(f"  WAF-001 Hits: {len(playbook_test)} chunk(s)")

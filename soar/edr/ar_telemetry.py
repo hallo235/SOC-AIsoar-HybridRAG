@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Deque, Dict, List, Optional
 
 from soar.timestamps import parse_timestamp_utc
+from ..typing_utils import dict_or
 
 RULE_BLOCKED = "651"
 RULE_UNBLOCKED = "652"
@@ -74,15 +75,15 @@ def classify_ar_event(alert: Any) -> Optional[ArEvent]:
     from another decoder is not enough for 651/652 (they belong to the ar_log_json decoder)."""
     if not isinstance(alert, dict):
         return None
-    rule = alert.get("rule") if isinstance(alert.get("rule"), dict) else {}
+    rule = dict_or(alert.get("rule"))
     rule_id = str(rule.get("id") or "").strip()
     if rule_id not in AR_RULE_IDS:
         return None
-    decoder = alert.get("decoder") if isinstance(alert.get("decoder"), dict) else {}
+    decoder = dict_or(alert.get("decoder"))
     if rule_id not in LAB_RULES and decoder.get("name") != AR_DECODER and decoder.get("parent") != AR_DECODER:
         return None
-    data = alert.get("data") if isinstance(alert.get("data"), dict) else {}
-    params = data.get("parameters") if isinstance(data.get("parameters"), dict) else {}
+    data = dict_or(alert.get("data"))
+    params = dict_or(data.get("parameters"))
     inner = ((params.get("alert") or {}).get("data") or {}) if isinstance(params.get("alert"), dict) else {}
     ip = _valid_ip(data.get("srcip")) or _valid_ip(inner.get("srcip") if isinstance(inner, dict) else None)
     if rule_id == RULE_FAILED or (rule_id in BLOCK_RULES and not ip):
@@ -91,7 +92,7 @@ def classify_ar_event(alert: Any) -> Optional[ArEvent]:
         kind = BLOCK_REPORTED
     else:
         kind = UNBLOCKED
-    agent = alert.get("agent") if isinstance(alert.get("agent"), dict) else {}
+    agent = dict_or(alert.get("agent"))
     try:
         ts = parse_timestamp_utc(alert.get("timestamp")).isoformat() if alert.get("timestamp") else None
     except ValueError:

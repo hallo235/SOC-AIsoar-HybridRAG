@@ -703,6 +703,7 @@ def test_sqlite_triage_review_audit_failure_is_repaired_on_retry(client, monkeyp
     with TestClient(app):
         assert delivered.wait(timeout=2)
         deadline = time.monotonic() + 2
+        audit_count = outbox_count = -1
         while time.monotonic() < deadline:
             with SessionFactory() as session:
                 audit_count = session.query(IAMAuditLog).filter_by(

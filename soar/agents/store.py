@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 
 from soar.iam.db import SessionFactory
@@ -232,7 +233,7 @@ class AgentStore:
                              .where(SoarAgentHandoff.id == handoff_id, SoarAgentHandoff.status == "OPEN")
                              .values(status=decision, decided_by=decided_by, decided_by_user_id=decided_by_user_id,
                                      decision_note=note[:2000], decided_at=_now()))
-            if res.rowcount != 1:
+            if cast("CursorResult[Any]", res).rowcount != 1:
                 db.rollback()
                 current = db.get(SoarAgentHandoff, handoff_id)
                 raise HandoffError(f"handoff already {current.status if current else 'decided'}")

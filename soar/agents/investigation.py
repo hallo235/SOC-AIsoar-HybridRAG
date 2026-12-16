@@ -108,7 +108,7 @@ def _ctx(alert: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _step(title: str, purpose: str, query: str, evidence: str, decide: str, window: str) -> Dict[str, str]:
+def _step(title: str, purpose: str, query: str, evidence: str, decide: str, window: str) -> Dict[str, Any]:
     return {"title": title, "purpose": purpose, "query": query, "window": window, "evidence": evidence, "decide": decide}
 
 

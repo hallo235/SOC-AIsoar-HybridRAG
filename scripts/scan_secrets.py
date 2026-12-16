@@ -38,7 +38,7 @@ def scan():
                         if "synthetic" in matched_str.lower() or "example" in matched_str.lower() or "tests/" in path.replace("\\", "/"):
                             continue
                         found.append((path, name, matched_str[:30] + "..."))
-            except Exception as e:
+            except Exception:
                 pass
     print(f"Total potential sensitive matches in non-test source code: {len(found)}")
     for p, n, s in found:

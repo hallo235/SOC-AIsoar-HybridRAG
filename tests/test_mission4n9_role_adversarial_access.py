@@ -95,7 +95,7 @@ class TestDeveloperRestrictions:
 class TestAdministratorRestrictions:
     def test_04_admin_cannot_edit_workflow_logic(self, api_client):
         """SOAR_ADMINISTRATOR cannot edit or create workflow logic (Least Privilege & SoD)."""
-        token = get_user_token(api_client, "soar_admin")
+        get_user_token(api_client, "soar_admin")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == "soar_admin").first()
             from soar.iam.authorization_service import AuthorizationService
@@ -125,7 +125,7 @@ class TestAdministratorRestrictions:
 
     def test_06_admin_cannot_import_knowledge(self, api_client):
         """SOAR_ADMINISTRATOR cannot import or modify curated knowledge sources (Least Privilege & SoD)."""
-        token = get_user_token(api_client, "soar_admin")
+        get_user_token(api_client, "soar_admin")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == "soar_admin").first()
             from soar.iam.authorization_service import AuthorizationService

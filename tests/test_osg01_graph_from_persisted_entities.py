@@ -27,7 +27,7 @@ def test_overview_and_alert_graph_show_shared_entities(test_iam_accounts):
     ip = f"198.51.100.{uuid.uuid4().int % 200 + 20}"
     a1 = service.orchestrator.process_raw_alert(_alert(ip, "web-01"), source="wazuh", is_mock=True)
     a2 = service.orchestrator.process_raw_alert(_alert(ip, "web-02"), source="wazuh", is_mock=True)
-    ids = [a1.alert_id, a2.alert_id] if hasattr(a1, "alert_id") else None
+    ids = [a1.event_id, a2.event_id]
 
     with TestClient(app) as client:
         login_client(client, "soc_l1")
@@ -46,7 +46,7 @@ def test_overview_and_alert_graph_show_shared_entities(test_iam_accounts):
         assert all(e["source"] == f"alert:{alert_id}" for e in one["edges"])
         missing = client.get("/api/v1/graph/osg/does-not-exist")
         assert missing.status_code == 200 and missing.json()["status"] == "NOT_FOUND" and missing.json()["nodes"] == []
-    assert ids is None or all(ids)
+    assert all(ids)
 
 
 def test_builder_reports_alerts_without_entities_and_caps_size():

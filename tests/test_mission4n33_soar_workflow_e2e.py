@@ -73,7 +73,6 @@ def test_real_endpoint_alert_full_workflow(client):
     # 3. Recommendation: advisory, đúng miền
     text = json.dumps(rec, ensure_ascii=False, default=str)
     assert '"executed": true' not in text
-    pb = ((rec.get("recommended_playbook") or {}).get("playbook_id") or "")
     analysis = rec.get("ai_analysis") or {}
     assert not str(analysis.get("playbook_id") or "").startswith("WAF-"), "alert endpoint không được gán playbook WAF"
     # 4. L1 xem chi tiết qua API

@@ -37,7 +37,7 @@ def run_worker_thread(worker_id: str, stop_event: threading.Event, return_dict: 
     }
 
 
-def run_worker_process(worker_id: str, stop_event: multiprocessing.Event, return_dict: Dict[str, Any]):
+def run_worker_process(worker_id: str, stop_event: Any, return_dict: Dict[str, Any]):
     worker = SoarEventWorker(worker_id=worker_id, poll_interval=0.002, lease_seconds=60)
     count = 0
     t0 = time.perf_counter()
@@ -149,7 +149,7 @@ if __name__ == "__main__":
     print("\n" + "=" * 70)
     print("SCALING COMPARISON SUMMARY")
     print("=" * 70)
-    print(f"Workers | Threaded EPS | Multi-Process EPS | Process Speedup")
+    print("Workers | Threaded EPS | Multi-Process EPS | Process Speedup")
     print(f"   1    | {th_1:10.1f}   | {mp_1:15.1f}   | {mp_1/max(0.1, th_1):.2f}x")
     print(f"   2    | {th_2:10.1f}   | {mp_2:15.1f}   | {mp_2/max(0.1, th_2):.2f}x")
     print(f"   4    | {th_4:10.1f}   | {mp_4:15.1f}   | {mp_4/max(0.1, th_4):.2f}x")

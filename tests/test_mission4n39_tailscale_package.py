@@ -9,6 +9,7 @@ Mission 4N.39 — the Tailscale readiness package is consistent, least-privilege
   and denied flows as FAIL when they are open.
 * No script runs a state-changing tailscale command (up/set/login/logout/down/serve/funnel).
 """
+from typing import Any
 import copy
 import datetime
 import ipaddress
@@ -152,7 +153,7 @@ def tls_healthz(tmp_path):
             self.send_response(200 if self.path == "/healthz" else 404)
             self.send_header("content-length", "2"); self.end_headers(); self.wfile.write(b"ok")
 
-        def log_message(self, *a):
+        def log_message(self, format: str, *args: Any) -> None:
             pass
     srv = HTTPServer(("127.0.0.1", 0), H)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(str(cert_p), str(key_p))

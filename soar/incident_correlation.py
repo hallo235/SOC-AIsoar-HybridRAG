@@ -21,6 +21,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+from .typing_utils import dict_or
 
 # MITRE ATT&CK Enterprise tactic order (kill-chain progression).
 TACTIC_ORDER: Tuple[str, ...] = (
@@ -124,8 +125,8 @@ def normalize_tactic(name: str) -> Optional[str]:
 
 def extract_alert(record: Dict[str, Any], index: int = 0) -> _Alert:
     """Accepts a normalized alert dict or a persisted recommendation dict (`source_alert` inside)."""
-    src = record.get("source_alert") if isinstance(record.get("source_alert"), dict) else record
-    raw = src.get("raw_event") if isinstance(src.get("raw_event"), dict) else {}
+    src = dict_or(record.get("source_alert"), record)
+    raw = dict_or(src.get("raw_event"))
     mitre = _mitre_block(src) or _mitre_block(record)
     tactics: List[str] = []
     for t in _as_list(mitre.get("tactic") or mitre.get("tactics")):
@@ -256,9 +257,10 @@ def correlate_alerts(records: Iterable[Dict[str, Any]], config: Optional[Correla
             if key in hubs:
                 continue
             j = last_seen.get(key)
-            if j is not None and alerts[j].ts is not None and a.ts - alerts[j].ts <= cfg.window_seconds:
+            prev_ts = alerts[j].ts if j is not None else None
+            if j is not None and prev_ts is not None and a.ts - prev_ts <= cfg.window_seconds:
                 uf.union(i, j)
-                links.append((j, i, et, ev, round(a.ts - alerts[j].ts, 3)))
+                links.append((j, i, et, ev, round(a.ts - prev_ts, 3)))
             last_seen[key] = i
 
     groups: Dict[int, List[int]] = defaultdict(list)

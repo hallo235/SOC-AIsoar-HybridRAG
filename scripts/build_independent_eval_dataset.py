@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import hashlib
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "evaluation"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -39,7 +39,7 @@ def make_sample(
     annotation_confidence: float = 1.0,
     rule_id: str = "100250",
     severity: str = "HIGH",
-    additional_data: Dict[str, Any] = None,
+    additional_data: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     alert_id = f"ALT-{sample_id}"
     raw_event = {

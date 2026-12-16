@@ -652,7 +652,7 @@ def _trace_scope(results: Dict[str, Dict[str, Any]], alert: Dict[str, Any], enti
         "pivots": (tr.get("pivots") or [])[:10], "kill_chain": tr.get("kill_chain") or [], "hosts": (tr.get("hosts") or [])[:10]}
 
 
-def _duration(seconds: int) -> str:
+def _duration(seconds: Any) -> str:
     seconds = max(0, int(seconds or 0))
     if seconds < 120:
         return f"{seconds} giây"

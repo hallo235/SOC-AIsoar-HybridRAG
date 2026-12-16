@@ -1,4 +1,5 @@
 import sys
+from typing import LiteralString, cast
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -25,7 +26,7 @@ try:
         labels = [r["label"] for r in l_res]
         print(f"Labels found: {labels}")
         for l in labels:
-            cnt = session.run(f"MATCH (n:`{l}`) RETURN count(n) AS c").single()["c"]
+            cnt = session.run(cast(LiteralString, f"MATCH (n:`{l}`) RETURN count(n) AS c")).single(strict=True)["c"]
             print(f"  Label '{l}': {cnt} nodes")
 
         # 3. Test batch query get_multi_alert_subgraphs with empty and sample

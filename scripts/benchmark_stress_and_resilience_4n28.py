@@ -61,6 +61,8 @@ def setup_auth_token() -> str:
     from soar.iam.models import Session, User
     with get_iam_db() as db:
         u = db.query(User).filter(User.username == "admin").first()
+        if u is None:
+            raise SystemExit("admin user not found in the isolated IAM database")
         token = secrets.token_urlsafe(32)
         thash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         now = datetime.now(timezone.utc)
@@ -109,7 +111,7 @@ def test_concurrent_api_load(concurrency: int = 10, total_requests: int = 100) -
 
     total_time = time.perf_counter() - t_start
     rps = round(total_requests / total_time, 2)
-    stats = calculate_percentiles(latencies)
+    stats: Dict[str, Any] = dict(calculate_percentiles(latencies))
     stats["total_requests"] = total_requests
     stats["concurrency"] = concurrency
     stats["requests_per_sec"] = rps
@@ -147,7 +149,7 @@ def test_concurrent_database_contention(concurrency: int = 10, total_queries: in
             try:
                 lat = f.result()
                 latencies.append(lat)
-            except Exception as e:
+            except Exception:
                 error_count += 1
 
     total_time = time.perf_counter() - t_start
@@ -156,8 +158,9 @@ def test_concurrent_database_contention(concurrency: int = 10, total_queries: in
     stats["total_queries"] = total_queries
     stats["queries_per_sec"] = qps
     stats["error_count"] = error_count
-    stats["pool_checked_in"] = iam_engine.pool.checkedin()
-    stats["pool_checked_out"] = iam_engine.pool.checkedout()
+    pool: Any = iam_engine.pool  # QueuePool exposes checkedin/checkedout
+    stats["pool_checked_in"] = pool.checkedin()
+    stats["pool_checked_out"] = pool.checkedout()
 
     print(f"  Executed {total_queries} queries in {total_time:.2f}s ({qps} QPS)")
     print(f"  P50: {stats['p50']}ms | P95: {stats['p95']}ms | Pool Checked Out: {stats['pool_checked_out']} | Errors: {error_count}")
@@ -201,7 +204,7 @@ def test_failure_recovery_and_resilience() -> Dict[str, Any]:
         plan=plan,
     )
     lat_rec = (time.perf_counter() - t0) * 1000
-    rec_dict = rec.to_dict()
+    rec.to_dict()
     executed_flag = rec.executed
     results["ai_analyst_resilience"] = {
         "execution_status": rec.execution_status,

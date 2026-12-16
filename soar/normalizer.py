@@ -11,6 +11,7 @@ import json
 from typing import Any, Dict, Optional
 
 from .schemas import redact_sensitive_dict
+from .typing_utils import dict_or
 
 MAX_LOG_SNIPPET_LENGTH = 4096
 
@@ -53,9 +54,9 @@ def normalize_wazuh_dataset_record(
     if not timestamp:
         raise ValueError("Alert record is missing required 'timestamp'")
 
-    data = raw_record.get("data") if isinstance(raw_record.get("data"), dict) else {}
-    agent = raw_record.get("agent") if isinstance(raw_record.get("agent"), dict) else {}
-    decoder = raw_record.get("decoder") if isinstance(raw_record.get("decoder"), dict) else {}
+    data = dict_or(raw_record.get("data"))
+    agent = dict_or(raw_record.get("agent"))
+    decoder = dict_or(raw_record.get("decoder"))
 
     # Trích xuất alert_id ổn định
     alert_id = raw_record.get("id") or raw_record.get("alert_id") or raw_record.get("event_id")
@@ -66,8 +67,8 @@ def normalize_wazuh_dataset_record(
     else:
         alert_id = str(alert_id)
 
-    win_data = data.get("win") if isinstance(data.get("win"), dict) else {}
-    win_ev = win_data.get("eventdata") if isinstance(win_data.get("eventdata"), dict) else {}
+    win_data = dict_or(data.get("win"))
+    win_ev = dict_or(win_data.get("eventdata"))
 
     # Trích xuất IP nguồn và đích
     # agent.ip là IP của máy được giám sát, KHÔNG phải IP tấn công -> không dùng làm fallback.

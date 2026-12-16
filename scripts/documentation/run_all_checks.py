@@ -12,6 +12,7 @@ Exits with code 0 if ALL checks pass, or 1 if any check fails.
 
 from __future__ import annotations
 
+import io
 import subprocess
 import os
 import sys
@@ -30,7 +31,7 @@ CHECKS = [
 
 def main() -> int:
     # 4N.38: emoji output crashed on Windows consoles using a legacy code page (e.g. cp1258).
-    if hasattr(sys.stdout, "reconfigure"):
+    if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     child_env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     print("=" * 80)

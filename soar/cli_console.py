@@ -550,7 +550,7 @@ def cmd_health(args: argparse.Namespace) -> int:
     rd = result["readiness"]
     print(f"API {client.base_url}: readiness {paint(str(rd.get('status')).upper(), '32' if rd.get('status') == 'ready' else '1;31')}"
           + (f"  {rd.get('checks')}" if rd.get("checks") else f"  {rd.get('detail', '')}"))
-    h = result["health"] or {}
+    h: Dict[str, Any] = result.get("health") or {}
     if "database" in h:
         db, ai, q = h.get("database") or {}, h.get("ai_engine") or {}, h.get("queue") or {}
         print(f"  database : {db.get('status')}  {db.get('checks', '')}")

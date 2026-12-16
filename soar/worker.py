@@ -25,7 +25,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from soar.durable_queue import QueueItem, durable_queue, is_production_mode
 from soar.iam.db import check_database_connection, engine  # noqa: F401  (re-exported)
@@ -128,7 +128,7 @@ class SoarEventWorker:
         """WARM-01: one-time loading before the first claim (SOAR_WORKER_WARMUP=0 disables). Never fails the worker."""
         if os.getenv("SOAR_WORKER_WARMUP", "1").strip().lower() in {"0", "false", "no", "off"}:
             return {}
-        fn = getattr(self.orchestrator, "warm_up", None)
+        fn: Optional[Callable[[], Dict[str, Any]]] = getattr(self.orchestrator, "warm_up", None)
         if not callable(fn):
             return {}
         t0 = time.perf_counter()

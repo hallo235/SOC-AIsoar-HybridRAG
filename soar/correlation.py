@@ -163,6 +163,8 @@ class BruteForceCorrelator:
         """PostgreSQL-backed atomic insertion and sliding-window query."""
         from sqlalchemy import func
 
+        if SessionFactory is None or SoarAuthFailureEvent is None:
+            return None
         dt = datetime.fromtimestamp(epoch, tz=timezone.utc)
         record_id = str(uuid.uuid4())
         ev_id = str(event_id).strip() if event_id else f"ev-{uuid.uuid4().hex[:16]}"

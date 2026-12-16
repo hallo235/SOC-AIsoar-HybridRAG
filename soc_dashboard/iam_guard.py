@@ -77,11 +77,9 @@ def get_current_user(request: Request, *, allow_query_token: bool = False) -> Op
         user, sess = res
         # Nạp eager các thông tin cần thiết trước khi đóng session CSDL
         perms = RBACService.get_user_permissions(db, user.id)
-        # Detach/tạo snapshot an toàn cho context Starlette
-        user_id = user.id
-        username = user.username
-        roles = [r.name for r in user.roles]
-        
+        # Nạp trước các thuộc tính/relationship dùng sau khi session đóng (tránh DetachedInstanceError)
+        _ = (user.id, user.username, [r.name for r in user.roles])
+
     return user, sess, perms
 
 

@@ -104,7 +104,8 @@ def main() -> int:
                     raise SystemExit(f"seed user {name}: {err}")
             else:
                 user = db.query(User).filter(User.username == name).first()
-                RBACService.reset_password(db, user.id, password) if hasattr(RBACService, "reset_password") else None
+                if user is not None:
+                    RBACService.admin_reset_password(db, user.id, password, must_change_password=False)
 
     seed_started = time.perf_counter()
     approval_ids = []

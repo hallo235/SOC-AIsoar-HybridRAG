@@ -35,7 +35,7 @@ class Scenario:
     expect_conflict: bool = False
 
 
-def _wz(sid, rule_id, level, desc, *, groups=(), mitre=(), data=None, agent="web01"):
+def _wz(sid, rule_id, level, desc, *, groups=(), mitre=(), data=None, agent: Optional[str] = "web01"):
     raw = {"id": f"g4-{sid}", "timestamp": "2026-12-01T08:00:00Z",
            "rule": {"id": rule_id, "level": level, "description": desc, "groups": list(groups)},
            "agent": {"id": "002", "name": agent} if agent else {}, "data": dict(data or {})}

@@ -61,7 +61,7 @@ class TestE2EScenarioA_NormalEvent:
             data = resp.json()
             assert data["status"] == "ACCEPTED"
             assert data["mode"] == "ASYNC_WORKER"
-            ingress_id = data["ingress_id"]
+            data["ingress_id"]
 
             # Worker claims and processes
             worker = SoarEventWorker(worker_id="e2e-worker-a", lease_seconds=30)

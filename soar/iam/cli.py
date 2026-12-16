@@ -10,29 +10,21 @@ import argparse
 import getpass
 import sys
 from pathlib import Path
+from typing import Any, List
 
-# Ensure UTF-8 output on Windows consoles
-if hasattr(sys.stdout, "reconfigure"):
+from soar.console_io import force_utf8_console
+
+force_utf8_console()  # UTF-8 output on Windows consoles
+
+
+def _table(rows: List[List[Any]], headers: List[str]) -> str:
+    """psql-style table via the optional `tabulate` package, else a plain pipe-separated table."""
     try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+        from tabulate import tabulate
+    except ImportError:
+        return "\n".join([" | ".join(headers), "-" * 60, *(" | ".join(str(c) for c in r) for r in rows)])
+    return tabulate(rows, headers=headers, tablefmt="psql")
 
-try:
-    from tabulate import tabulate
-    _HAS_TABULATE = True
-except ImportError:
-    _HAS_TABULATE = False
-
-    def tabulate(rows, headers=None, tablefmt=None):
-        out = []
-        if headers:
-            out.append(" | ".join(str(h) for h in headers))
-            out.append("-" * 60)
-        for r in rows:
-            out.append(" | ".join(str(c) for c in r))
-        return "\n".join(out)
 
 from soar.iam.bootstrap import bootstrap_iam
 from soar.iam.db import check_database_connection, engine, get_iam_db, init_db
@@ -111,7 +103,7 @@ def cmd_create_user(args):
             role_names=roles,
             must_change_password=not args.skip_must_change_pw,
         )
-        if success:
+        if success and user is not None:
             print(f"[+] Tạo người dùng '{user.username}' (ID: {user.id}) thành công với vai trò: {roles}")
         else:
             print(f"[-] Lỗi tạo người dùng: {err}", file=sys.stderr)
@@ -132,7 +124,7 @@ def cmd_create_admin(args):
             role_names=["SUPER_ADMIN"],
             must_change_password=True,
         )
-        if success:
+        if success and user is not None:
             print(f"[+] Đã tạo Super Admin '{user.username}' (ID: {user.id}); yêu cầu đổi mật khẩu lần đầu.")
         else:
             print(f"[-] Lỗi tạo Super Admin: {err}", file=sys.stderr)
@@ -157,7 +149,7 @@ def cmd_list_users(args):
                 u.last_login_at.strftime("%Y-%m-%d %H:%M") if u.last_login_at else "Never",
             ])
         headers = ["User ID", "Username", "Email", "Display Name", "Status", "Roles", "Failed", "Last Login"]
-        print(tabulate(rows, headers=headers, tablefmt="psql"))
+        print(_table(rows, headers))
 
 
 def cmd_list_roles(args):
@@ -174,7 +166,7 @@ def cmd_list_roles(args):
                 r.description,
             ])
         headers = ["Role ID", "Name", "System Role", "Perm Count", "Description"]
-        print(tabulate(rows, headers=headers, tablefmt="psql"))
+        print(_table(rows, headers))
 
 
 def cmd_unlock_user(args):

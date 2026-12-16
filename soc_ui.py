@@ -35,7 +35,7 @@ if str(BASE_DIR) not in sys.path:
 from soar import soc_view as sv  # noqa: E402
 from soar.orchestrator import SOAROrchestrator  # noqa: E402
 from soar.playbook_engine import get_waf_manifest, get_waf_playbook_yaml, list_all_waf_playbooks  # noqa: E402,F401
-from soar.recommendation.store import RecommendationStore, recommendation_store  # noqa: E402
+from soar.recommendation.store import recommendation_store  # noqa: E402
 from soar.system_health import run_health_checks, summarize  # noqa: E402
 from soar.iam.auth_service import AuthService  # noqa: E402
 from soar.iam.rbac_service import RBACService  # noqa: E402
@@ -124,7 +124,7 @@ if not st.session_state.get("authenticated") and (os.getenv("PYTEST_CURRENT_TEST
 if st.session_state.get("authenticated") and not os.getenv("PYTEST_CURRENT_TEST"):
     active_token = st.session_state.get("token")
     with get_iam_db() as db:
-        auth_res = AuthService.authenticate_token(db, active_token)
+        auth_res = AuthService.authenticate_token(db, str(active_token or ""))
         if not auth_res:
             st.session_state.clear()
             st.rerun()
@@ -217,7 +217,7 @@ def cached_health() -> List[Dict[str, Any]]:
     return run_health_checks(probe_neo4j=False)
 
 
-def load_records(store: RecommendationStore) -> List[Dict[str, Any]]:
+def load_records(store: Any) -> List[Dict[str, Any]]:
     return store.list_recommendations(limit=2000)
 
 
@@ -229,7 +229,7 @@ def simulate_alert(attack_key: str) -> Dict[str, Any]:
 
 
 # ── data ──────────────────────────────────────────────────────────────────────
-store: RecommendationStore = recommendation_store
+store: Any = recommendation_store  # lazy proxy over the SQLite or PostgreSQL store
 load_error = None
 try:
     all_recs = load_records(store)
@@ -370,7 +370,7 @@ tab_iam = all_tabs[9] if show_iam_tab else None
 def render_workspace(rec: Dict[str, Any], trace: Optional[Dict[str, Any]]) -> None:
     ws = sv.build_workspace(rec, trace)
     f, sevb, stale, esc_info = ws["facts"], ws["severity"], ws["staleness"], ws["escalation"]
-    rec_id = rec.get("recommendation_id")
+    rec_id = str(rec.get("recommendation_id") or "")
     status = (rec.get("status") or "NEW").upper()
     pb = ws["playbook"]
 
@@ -748,7 +748,8 @@ with tab_ingest:
                     st.error(f"JSON không hợp lệ: {exc}")
         allow_live_trace = st.checkbox("Cho phép Gemini/Neo4j live (chỉ khi SOAR_ENABLE_LIVE_ENRICHMENT=true)",
                                        value=False, disabled=not LIVE_ENV, key="insp_live")
-        if st.button("▶️ Chạy Pipeline Trace", type="primary", disabled=raw_for_trace is None, key="insp_run"):
+        if st.button("▶️ Chạy Pipeline Trace", type="primary", disabled=raw_for_trace is None, key="insp_run") \
+                and raw_for_trace is not None:
             from soar.pipeline_trace import run_pipeline_trace
             with st.spinner("Đang chạy pipeline (dry-run)..."):
                 st.session_state["insp_trace"] = run_pipeline_trace(raw_for_trace, allow_live=allow_live_trace)
@@ -843,7 +844,7 @@ with tab_incident:
             st.session_state["ws_pick"] = options[0]
         labels = {str(r["_rec_id"]): f"[{r['Priority']}·{r['Severity']}] {r['Alert ID']} — {r['Alert name'] or ''} ({r['Source IP'] or '—'})"
                   for r in rows}
-        pick = st.selectbox("Investigation workspace — alert", options, format_func=lambda x: labels.get(x, x), key="ws_pick")
+        pick = st.selectbox("Investigation workspace — alert", options, format_func=lambda x: labels.get(x) or str(x), key="ws_pick")
         st.divider()
         rec = rec_by_id.get(pick)
         if rec is None:
@@ -957,7 +958,7 @@ with tab_soar:
         else:
             opts = {pb_.get("id"): f"{pb_.get('id')} · {pb_.get('title')} ({pb_.get('severity')})" for pb_ in waf_playbooks}
             sel_pb = st.selectbox("Chọn Playbook để kiểm tra chi tiết", list(opts.keys()), format_func=lambda x: opts[x], key="pb_pick")
-            spec = get_waf_playbook_yaml(sel_pb) or {}
+            spec = (get_waf_playbook_yaml(sel_pb) if sel_pb else None) or {}
             meta = next((p_ for p_ in waf_playbooks if p_.get("id") == sel_pb), {})
             st.markdown(f"**{esc(spec.get('name') or meta.get('title'))}** · severity `{esc(meta.get('severity'))}` · file `{esc(meta.get('file'))}`")
             st.caption(esc(spec.get("purpose"), 600))

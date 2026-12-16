@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import socket
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session as DBSession
@@ -25,7 +25,7 @@ logger = logging.getLogger("soar.governance.knowledge")
 MAX_RELEASE_RECORDS = 5000
 
 
-def _is_non_public_ip(ip: "ipaddress._BaseAddress") -> bool:
+def _is_non_public_ip(ip: Union[ipaddress.IPv4Address, ipaddress.IPv6Address]) -> bool:
     """True nếu IP không phải địa chỉ Internet công khai (Mission 4N.32: thêm `not is_global` để chặn cả CGNAT 100.64/10,
     benchmark 198.18/15... mà is_private bỏ sót). IPv4-mapped IPv6 được kiểm tra theo địa chỉ IPv4 bên trong."""
     mapped = getattr(ip, "ipv4_mapped", None)

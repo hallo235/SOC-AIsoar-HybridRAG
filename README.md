@@ -8,8 +8,8 @@
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-336791.svg)](https://www.postgresql.org/)
 [![Neo4j Aura Cloud](https://img.shields.io/badge/Neo4j-Aura%20Cloud-008CC1.svg)](https://neo4j.com/)
 [![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector%20Store-orange.svg)](https://www.trychroma.com/)
-[![Google Gemini API](https://img.shields.io/badge/Google%20Gemini-3.5%20Flash--Lite-4285F4.svg)](https://ai.google.dev/)
-[![Tests](https://img.shields.io/badge/pytest-1208%20passed%20(2026--11--27)-brightgreen.svg)](docs/STATE.md)
+[![Google Gemini API](https://img.shields.io/badge/Google%20Gemini-API-4285F4.svg)](https://ai.google.dev/)
+[![Tests](https://img.shields.io/badge/pytest-2206%20passed%20(2026--12--16)-brightgreen.svg)](docs/STATE.md)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-red.svg)](#)
 
 ---
@@ -18,7 +18,7 @@
 
 **SOC-AIsoar-HybridRAG** is an enterprise-grade intelligent security orchestration and investigation platform engineered to empower SOC Analysts (L1 and L2). The platform solves three core operational challenges in modern security operations:
 1. **Alert Fatigue & Noise:** Vendor-neutral source adapters ingest, normalize, and deduplicate alerts into `CanonicalSecurityEvent` v1.0.0 with deterministic SHA-256 idempotency fingerprinting.
-2. **AI Hallucinations in Security:** Eliminates probabilistic speculation by grounding investigation hypotheses in authoritative knowledge (MITRE ATT&CK STIX 2.1, SigmaHQ rules, NVD CVEs) using multi-modal **Hybrid RAG** (Reciprocal Rank Fusion $k=60$ across BM25, ChromaDB, and Neo4j).
+2. **AI Hallucinations in Security:** Eliminates probabilistic speculation by grounding investigation hypotheses in authoritative knowledge (MITRE ATT&CK STIX 2.1, SigmaHQ rules, NVD CVEs) using multi-modal **Hybrid RAG** (trust-weighted evidence fusion across BM25, ChromaDB, and Neo4j).
 3. **Execution Safety & Governance:** Guarantees that no containment action (e.g., host isolation, IP blocking) is executed automatically (`executed: false` default invariant) without strict backend-enforced **Four-Eyes Two-Person approval** (`requested_by != approver_id`).
 
 ---
@@ -48,14 +48,14 @@ flowchart TD
     end
 
     subgraph KNOWLEDGE["4. Hybrid RAG Fusion Engine"]
-        NEO["Neo4j Aura Cloud\n(195 SKG Immutable + 23 OSG Nodes)"]
+        NEO["Neo4j Aura Cloud\n(MITRE ATT&CK Enterprise v20.1 SKG + alert-derived OSG)"]
         CHROMA["ChromaDB Vector Store\n(24 Chunks, 3072 Dimensions)"]
         BM25["BM25 Lexical Keyword Search"]
         RRF["Trust-weighted evidence fusion"]
     end
 
     subgraph AI["5. Google Gemini AI Analyst"]
-        ROUTER["Gemini Model Router\n(2.0-flash, 2.0-flash-lite, 1.5-pro)"]
+        ROUTER["Gemini Model Router\n(model IDs in soar/gemini_models.py)"]
         TOOLS["Bounded Read-Only Tools (Max 4 Steps)"]
         STATE["Investigation State Machine\n(Facts, Hypotheses, Abstention)"]
     end
@@ -88,9 +88,9 @@ flowchart TD
 | :--- | :--- | :--- |
 | **Multi-Source Ingestion** | Adapters for Wazuh, WAF, Windows EDR, and Linux Auditd | Offline fixture replay + live webhook support with HMAC validation |
 | **Durable Queuing** | PostgreSQL row-level locking (`SELECT ... FOR UPDATE SKIP LOCKED`) | Zero event loss during crashes; monotonic fencing tokens prevent stale writes |
-| **Dual-Graph Topology** | Neo4j Aura Cloud: 195 read-only SKG nodes + 23 dynamic OSG nodes | Curated knowledge is strictly immutable; OSG maps real-time session entities |
+| **Dual-Graph Topology** | Neo4j Aura: SKG with MITRE ATT&CK Enterprise v20.1 (1,939 nodes / 20,670 relationships, loaded 2026-12-04) + OSG built from alerts | Curated knowledge is strictly immutable; OSG maps real-time session entities |
 | **Semantic Vector Index** | ChromaDB with 24 content-aware chunks (3072-dim embeddings) | Sub-millisecond retrieval with direct SQLite reader fallback |
-| **Grounded Retrieval** | Trust-weighted fusion across BM25, ChromaDB, and Neo4j | Mission 4N.32 offline holdout: Recall@3 = 1.00 when the SIEM alert already carries MITRE IDs, **0.07 label-blind** — see `docs/engineering/mission_4n32/BAO_CAO_TOI_UU_CHROMADB_HYBRID_RAG.md` |
+| **Grounded Retrieval** | Trust-weighted fusion across BM25, ChromaDB, and Neo4j | Offline evaluation of the BM25 knowledge channel (2026-12-04): hit@5 = 1.00 on the test split; an earlier label-blind holdout reached only Recall@3 = 0.07, so retrieval relies on the MITRE IDs the alert carries |
 | **Sole Operational AI** | Google Gemini exclusive; routing in `soar/gemini_models.py` (default `gemini-3.5-flash-lite`, fallback `gemini-3.1-flash-lite`, migration 2026-11-26) | Zero OpenAI calls; client-side rate limiters; 429 → `AI_DEGRADED` |
 | **AI Quality & Safety** | Prompt injection defense + strict abstention (`INSUFFICIENT_EVIDENCE`) | 12 / 12 acceptance cases passed; three-tier evidence citations |
 | **Four-Eyes Governance** | Backend-enforced two-person authorization in `soar_approvals` | Requester cannot self-approve containment actions |
@@ -101,9 +101,7 @@ flowchart TD
 
 ## 4. CURRENT STATE
 
-Status, branch, verified commit, test results and open defects live only in [docs/STATE.md](docs/STATE.md).
-Store sizes quoted elsewhere in this README (Neo4j 218 nodes, ChromaDB 24 chunks) are HISTORICAL claims from Missions
-4N.32–4N.35 and have not been re-verified.
+Status, verified commit, test results and open defects live in [docs/STATE.md](docs/STATE.md).
 
 ---
 
@@ -134,19 +132,19 @@ cp .env.example .env
 
 ### Running the Services Locally
 ```bash
-# Start the SOC API Server and Web Console (Port 8000)
+# Start the SOC API Server and Web Console (port 8765)
 python soc_dashboard/server.py
 
 # Start the Ingestion Worker Pool (in a separate terminal)
 python -m soar.worker
 ```
-- Web Console: `http://localhost:8000/soc1.html`
-- Login & SSO: `http://localhost:8000/login.html`
-- Admin Governance: `http://localhost:8000/soc_config.html`
+- Web Console: `http://localhost:8765/soc1.html`
+- Login & SSO: `http://localhost:8765/login.html`
+- Admin Governance: `http://localhost:8765/soc_config.html`
 
 ### Executing Automated Tests
 ```bash
-# Run full regression test suite (860 tests, offline)
+# Run the full regression test suite (offline, hermetic)
 pytest -q
 
 # Run AI Analyst 12-case acceptance evaluation

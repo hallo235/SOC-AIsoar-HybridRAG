@@ -240,7 +240,7 @@ def test_postgres_renewed_approval_is_a_new_row_and_decidable(monkeypatch):
         store.update_review(f"rec-{aid}", status="ESCALATED", reviewed_by="soc_l2",
                             analyst_review={**review, "approval": {**new, "status": "APPROVED", "approver": "soc_l2"}})
         with eng.connect() as c:
-            rows = dict(c.execute(text("SELECT approval_id, status FROM soar_approvals WHERE alert_id = :a"), {"a": aid}).all())
+            rows = {k: v for k, v in c.execute(text("SELECT approval_id, status FROM soar_approvals WHERE alert_id = :a"), {"a": aid}).all()}
         assert rows == {f"appr-{aid}": "PENDING", f"appr-{aid}-r": "APPROVED"}  # old row untouched (read as EXPIRED)
         assert approval_store.effective_approval_status(store.get_approval(f"appr-{aid}")) == "EXPIRED"
     finally:

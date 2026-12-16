@@ -10,6 +10,7 @@ def utc_now_iso() -> str:
 
 
 import re
+from .typing_utils import dict_or
 
 def redact_sensitive_dict(data: Any) -> Any:
     """Recursively redact sensitive key-values (passwords, tokens, cookies, secrets)."""
@@ -153,9 +154,9 @@ class NormalizedAlert:
         if isinstance(cleaned_raw, dict):
             cleaned_raw.pop("ground_truth", None)
 
-        win_data = data.get("win") if isinstance(data.get("win"), dict) else {}
-        win_ev = win_data.get("eventdata") if isinstance(win_data.get("eventdata"), dict) else {}
-        win_sys = win_data.get("system") if isinstance(win_data.get("system"), dict) else {}
+        win_data = dict_or(data.get("win"))
+        win_ev = dict_or(win_data.get("eventdata"))
+        win_sys = dict_or(win_data.get("system"))
 
         parent_process_val = data.get("parent_process") or win_ev.get("parentImage") or None
         command_line_val = data.get("command_line") or win_ev.get("commandLine") or None

@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Dict
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -47,7 +48,7 @@ def _key() -> str:
     return k
 
 
-def probe(model: str, key: str, timeout: float) -> dict:
+def probe(model: str, key: str, timeout: float) -> Dict[str, Any]:
     body = {
         "contents": [{"role": "user", "parts": [{"text": PROMPT}]}],
         "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseJsonSchema": SCHEMA,
@@ -57,7 +58,7 @@ def probe(model: str, key: str, timeout: float) -> dict:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                  headers={"x-goog-api-key": key, "Content-Type": "application/json"})
     t0 = time.perf_counter()
-    rec = {"model": model}
+    rec: Dict[str, Any] = {"model": model}
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             d = json.load(r)
@@ -106,6 +107,7 @@ def main() -> int:
     res = []
     for m in [x.strip().removeprefix("models/") for x in a.models.split(",") if x.strip()]:
         attempts = []
+        r: Dict[str, Any] = {}
         for i in range(a.retries + 1):
             r = probe(m, key, a.timeout)
             attempts.append({k: r.get(k) for k in ("http_status", "error_status", "latency_ms")})

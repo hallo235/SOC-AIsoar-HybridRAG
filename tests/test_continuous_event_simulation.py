@@ -61,7 +61,7 @@ def generate_synthetic_event(
         "data": {
             "srcip": f"198.51.100.{(seq % 250) + 1}",
             "method": "POST",
-            "url": f"/api/v1/search?q=union+select+1,version()--",
+            "url": "/api/v1/search?q=union+select+1,version()--",
             "status": 403,
             "process": "nginx.exe" if source_type == "windows_edr" else "/usr/sbin/nginx",
         },

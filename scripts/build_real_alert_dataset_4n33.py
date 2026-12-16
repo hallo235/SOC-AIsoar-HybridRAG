@@ -180,7 +180,7 @@ def build() -> Dict[str, Any]:
             continue
         raw = json.loads(line)
         gt = raw.get("ground_truth") or {}
-        label = {"true_positive": "TRUE_POSITIVE", "benign": "BENIGN"}.get(gt.get("label"), "UNLABELED")
+        label = {"true_positive": "TRUE_POSITIVE", "benign": "BENIGN"}.get(str(gt.get("label")), "UNLABELED")
         lab.append(_record(raw, source_file=str(LAB_FILE.relative_to(ROOT)).replace("\\", "/"), ground_truth=label,
                            gt_source="lab operator automatic labelling by rule ID / source IP / simulated account (summary.md)",
                            gt_conf="MEDIUM", scenario=gt.get("scenario"), provenance="PUBLIC_DEMONSTRATION_DATASET"))

@@ -159,7 +159,7 @@ def test_scenario_04_remote_code_execution_attempt():
             }
         },
     }
-    normalized = normalize_wazuh_dataset_record(raw_record)
+    normalize_wazuh_dataset_record(raw_record)
     engine = RuleEngine()
     alert_obj = make_test_alert(
         rule_id="100213",
@@ -189,7 +189,7 @@ def test_scenario_05_normal_http_200_request():
             "status": 200,
         },
     }
-    normalized = normalize_wazuh_dataset_record(raw_record)
+    normalize_wazuh_dataset_record(raw_record)
     engine = RuleEngine()
     alert_obj = make_test_alert(
         rule_id="31101",
@@ -255,7 +255,7 @@ def test_scenario_07_suspicious_powershell_encoded():
             }
         },
     }
-    normalized = normalize_wazuh_dataset_record(raw_record)
+    normalize_wazuh_dataset_record(raw_record)
     engine = RuleEngine()
     alert_obj = make_test_alert(
         rule_id="100210",
@@ -419,7 +419,7 @@ def test_scenario_15_unknown_wazuh_rule_id():
         "agent": {"id": "002", "name": "lab-web-target"},
         "data": {"srcip": "192.168.1.10"},
     }
-    normalized = normalize_wazuh_dataset_record(raw_record)
+    normalize_wazuh_dataset_record(raw_record)
     engine = RuleEngine()
     alert_obj = make_test_alert(
         rule_id="999999",

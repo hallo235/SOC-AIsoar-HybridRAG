@@ -62,8 +62,6 @@ def main() -> int:
         for p in m22_dir.glob("*.md"):
             target_files.append(p)
 
-    valid_canonical_ids = set(GEMINI_MODEL_CATALOG.keys())
-    valid_aliases = set(MODEL_ALIASES.keys())
 
     violations: list[tuple[str, str, str]] = []
 

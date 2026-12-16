@@ -19,9 +19,9 @@ from neo4j import GraphDatabase
 
 load_dotenv()
 
-NEO4J_URI = os.getenv("NEO4J_URI")
-NEO4J_USER = os.getenv("NEO4J_USER")
-NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
+NEO4J_URI = os.getenv("NEO4J_URI") or ""
+NEO4J_USER = os.getenv("NEO4J_USER") or ""
+NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD") or ""
 
 # Bảng tra cứu chuẩn MITRE ATT&CK Tactics
 ATTACK_TACTICS_LOOKUP = {

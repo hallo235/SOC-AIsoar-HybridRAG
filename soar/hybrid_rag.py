@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .attack_classifier import AttackClassification, classify_alert, lab_contract_mitre_ids
+from .typing_utils import dict_or, list_or
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 WAF_PLAYBOOK_DIR = BASE_DIR / "playbooks" / "waf"
@@ -592,7 +593,7 @@ def _alert_signal_terms(alert: Any) -> str:
     """Tín hiệu mô tả của chính alert (mô tả rule, rule.groups, tiến trình, command line rút gọn) — không chứa nhãn."""
     get, rule = _alert_view(alert)
     desc = str(get("description") or get("rule_description") or rule.get("description") or "").strip()
-    groups = rule.get("groups") if isinstance(rule.get("groups"), list) else []
+    groups = list_or(rule.get("groups"))
     proc = str(get("process") or "").replace("\\", "/").rsplit("/", 1)[-1]
     cmd = str(get("command_line") or "")[:160]
     return " ".join(x for x in (desc, " ".join(str(g).replace("_", " ") for g in groups), proc, cmd) if x)
@@ -1056,8 +1057,8 @@ def alert_text_fields(alert: Any) -> List[Tuple[str, str]]:
     """Các trường văn bản tự do của alert có thể bị attacker chèn nội dung."""
     raw = alert if isinstance(alert, dict) else (getattr(alert, "raw_event", None) or {})
     raw = raw if isinstance(raw, dict) else {}
-    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+    rule = dict_or(raw.get("rule"))
+    data = dict_or(raw.get("data"))
     pairs = [
         ("rule.description", getattr(alert, "description", None) or rule.get("description")),
         ("data.url", getattr(alert, "url_path", None) or data.get("url") or data.get("url_path")),

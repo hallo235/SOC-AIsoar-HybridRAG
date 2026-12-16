@@ -153,7 +153,7 @@ def main():
     benign_count = len(latencies) - len(reciprocal_ranks)
     unsupported_rate = (unsupported_retrievals / benign_count) if benign_count > 0 else 0.0
 
-    print(f"\n[EVALUATION METRICS]:")
+    print("\n[EVALUATION METRICS]:")
     print(f"  Total Alerts Evaluated:         {len(latencies)}")
     print(f"  Attack Alerts Evaluated:        {len(reciprocal_ranks)}")
     print(f"  Benign Alerts Evaluated:        {benign_count}")

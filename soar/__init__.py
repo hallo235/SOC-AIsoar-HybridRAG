@@ -8,7 +8,20 @@ anything. `from soar import SOAROrchestrator` and `soar.SOAROrchestrator` still 
 from __future__ import annotations
 
 import importlib
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # static view only; at runtime the names below come from __getattr__
+    from .ai_analyst import AIAnalyst, analyze_alert
+    from .analyst_schemas import AnalystResult
+    from .approval_store import ApprovalRecord, ApprovalStore
+    from .audit import AuditTrail
+    from .case_management import SOC1CaseManager, SOC1CaseResult
+    from .context_engine import ContextEngine, ContextEvidence, ContextResult, enrich_context
+    from .ingestion import ingest_wazuh_alert, ingest_wazuh_file, normalize_wazuh_alert
+    from .orchestrator import OrchestrationResult, SOAROrchestrator
+    from .rule_engine import RuleDecision, RuleEngine
+    from .schemas import AuditRecord, NormalizedAlert, WorkflowEvent
+    from .workflow import WorkflowStateMachine
 
 _EXPORTS = {
     "AuditRecord": ".schemas",
@@ -35,18 +48,19 @@ _EXPORTS = {
     "OrchestrationResult": ".orchestrator",
     "SOAROrchestrator": ".orchestrator",
 }
-# Deprecated aliases
-_ALIASES = {"TheHiveConnector": "SOC1CaseManager", "TheHiveResult": "SOC1CaseResult"}
-
-__all__ = sorted([*_EXPORTS, *_ALIASES])
+__all__ = [  # literal so IDEs/type checkers see the public names; must list exactly the keys of _EXPORTS
+    "AIAnalyst", "AnalystResult", "ApprovalRecord", "ApprovalStore", "AuditRecord", "AuditTrail", "ContextEngine",
+    "ContextEvidence", "ContextResult", "NormalizedAlert", "OrchestrationResult", "RuleDecision", "RuleEngine",
+    "SOAROrchestrator", "SOC1CaseManager", "SOC1CaseResult", "WorkflowEvent", "WorkflowStateMachine", "analyze_alert",
+    "enrich_context", "ingest_wazuh_alert", "ingest_wazuh_file", "normalize_wazuh_alert",
+]
 
 
 def __getattr__(name: str) -> Any:
-    target = _ALIASES.get(name, name)
-    module = _EXPORTS.get(target)
+    module = _EXPORTS.get(name)
     if module is None:
         raise AttributeError(f"module 'soar' has no attribute {name!r}")
-    value = getattr(importlib.import_module(module, __name__), target)
+    value = getattr(importlib.import_module(module, __name__), name)
     globals()[name] = value
     return value
 

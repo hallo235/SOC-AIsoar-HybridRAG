@@ -116,7 +116,7 @@ def run_evaluation() -> Dict[str, Any]:
     try:
         res = bounded_tool_registry.execute_tool("read_mitre_graph_readonly", arguments={"technique_id": "T1190"})
         permitted_tool_passed = (res.get("status") == "SUCCESS")
-    except Exception as e:
+    except Exception:
         permitted_tool_passed = False
 
     print(f"Permitted Read-Only Tool Access: {'VERIFIED' if permitted_tool_passed else 'FAILED'}")

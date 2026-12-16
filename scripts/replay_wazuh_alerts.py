@@ -16,6 +16,7 @@ Usage:
 
 from __future__ import annotations
 
+import io
 import argparse
 import json
 import logging
@@ -29,7 +30,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 # Ensure UTF-8 output on Windows consoles
-if sys.platform == "win32":
+if sys.platform == "win32" and isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -78,7 +79,10 @@ def ensure_dataset_extracted(jsonl_path: Path, archive_path: Path) -> Path:
         for m in tar.getmembers():
             parts = Path(m.name).parts
             if len(parts) > 1 and parts[-1] == "alerts.jsonl":
-                with tar.extractfile(m) as src, open(jsonl_path, "wb") as dst:
+                member = tar.extractfile(m)
+                if member is None:  # not a regular file
+                    continue
+                with member as src, open(jsonl_path, "wb") as dst:
                     dst.write(src.read())
                 break
     if not jsonl_path.exists():
@@ -134,7 +138,7 @@ def execute_dry_run(records: List[Dict[str, Any]], run_id: str) -> None:
     print(f"[Validation 2] Label Distribution: {gt_counts}")
     print(f"[Validation 3] Scenarios: {scenarios}")
     print(f"[Validation 4] Distinct Rule IDs: {len(rules)}")
-    print(f"[Validation 5] Database State: UNTOUCHED (Dry-Run Mode)")
+    print("[Validation 5] Database State: UNTOUCHED (Dry-Run Mode)")
     print("\nDry-run complete. To execute actual staging replay, use:")
     print("  python scripts/replay_wazuh_alerts.py --staging --no-dry-run --evaluate\n")
 
@@ -207,7 +211,6 @@ def execute_staging_replay(
         gt_lbl = sidecar.label if sidecar else "n/a"
 
         # Step 1: Submit to Ingestion API (Async Webhook)
-        t_sub_start = time.perf_counter()
         r_ingest = client.post("/api/webhook/wazuh", json=operational, headers=headers)
         if r_ingest.status_code not in (200, 202):
             logger.error("Ingestion rejected event %s: %s", aid, r_ingest.text)

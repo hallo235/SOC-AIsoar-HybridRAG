@@ -35,6 +35,7 @@ from soar.adapters.base import (
     BaseSecurityAdapter,
     ConnectionState,
 )
+from ..typing_utils import dict_or
 
 logger = logging.getLogger("soar.adapters.linux")
 
@@ -106,7 +107,7 @@ class LinuxAdapter(BaseSecurityAdapter):
             )
 
         self.total_processed += 1
-        data = raw_event.get("data") if isinstance(raw_event.get("data"), dict) else raw_event
+        data = dict_or(raw_event.get("data"), raw_event)
 
         # 1. Source Event ID
         source_event_id = str(
@@ -251,5 +252,9 @@ class LinuxAdapter(BaseSecurityAdapter):
             extensions=extensions,
             normalization_status=NormalizationStatus.NORMALIZED.value,
             raw_payload=raw_event,
-            provenance="REAL_OPERATIONAL_TELEMETRY" if self.live_authorized else "PUBLIC_DEMONSTRATION_DATASET",
+            provenance={
+                "adapter": self.adapter_name,
+                "telemetry_class": "REAL_OPERATIONAL_TELEMETRY" if self.live_authorized else "PUBLIC_DEMONSTRATION_DATASET",
+                "source_mode": raw_event.get("source_mode", "simulation"),
+            },
         )

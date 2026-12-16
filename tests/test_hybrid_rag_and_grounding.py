@@ -9,6 +9,7 @@ Regression tests cho các lỗi phát hiện trong audit (earlier audit report, 
 - Orchestrator lưu được hybrid trace + playbook recommendation; pipeline trace không ghi dữ liệu.
 """
 
+from typing import Any
 import json
 import zipfile
 from pathlib import Path
@@ -68,7 +69,7 @@ def _normalize(raw):
 
 
 def _alert(**overrides):
-    base = dict(
+    base: dict[str, Any] = dict(
         alert_id="t-1", event_id="t-1", trace_id="tr-1", correlation_id="tr-1", timestamp="2026-11-06T00:00:00Z",
         source="wazuh", source_type="wazuh", source_alert_id="t-1", original_source={}, rule_id="999999",
         rule_level="5", severity="5", description="Generic event", agent="a", host="h", user="unknown",

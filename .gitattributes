@@ -4,3 +4,8 @@
 *.conf text eol=lf
 *.mako text eol=lf
 alembic.ini text eol=lf
+# Third-party attack samples stay out of `git archive` and GitHub "Download ZIP": mail/drive virus scanners reject them
+data/Security-Datasets/**/*.[zZ]ip export-ignore
+data/Security-Datasets/**/*.gz export-ignore
+data/Security-Datasets/**/*.exe export-ignore
+data/Security-Datasets/**/*.ps1 export-ignore

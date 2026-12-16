@@ -77,7 +77,6 @@ def run_critical_ranking_cases() -> Dict[str, Any]:
         }
     }
     res2 = hybrid_rag_retriever.retrieve(alert2)
-    top2 = res2.evidence[0] if res2.evidence else None
     results["case_2_playbook_relevant_mitre_irrelevant"] = {
         "passed": any("WAF-001" in e.entities.get("waf_playbook", []) for e in res2.evidence[:3]),
         "playbooks_found": [e.entities.get("waf_playbook") for e in res2.evidence if e.entities.get("waf_playbook")],

@@ -9,7 +9,11 @@ An toàn (xem soar/cypher_guard.py):
 - Vector context giữ provenance (source, doc_id) cho từng chunk.
 """
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, cast
+
+if TYPE_CHECKING:
+    from typing import LiteralString  # Python >= 3.11; type checking only
+
 
 from dotenv import load_dotenv
 from pydantic import SecretStr
@@ -19,9 +23,9 @@ from langchain_core.output_parsers import StrOutputParser
 load_dotenv()
 
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-NEO4J_URI = os.getenv("NEO4J_URI")
-NEO4J_USER = os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME")
-NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
+NEO4J_URI = os.getenv("NEO4J_URI") or ""
+NEO4J_USER = os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME") or ""
+NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD") or ""
 NEO4J_DATABASE = os.getenv("NEO4J_DATABASE") or None
 DB_DIR = os.getenv("CHROMA_DB_DIR", "./chroma_db")
 EMBEDDING_MODELS = list(dict.fromkeys(m for m in [os.getenv("EMBEDDING_MODEL"), "models/gemini-embedding-001"] if m))
@@ -64,7 +68,7 @@ def run_read_only_cypher(raw_cypher: str, params: Optional[Dict[str, Any]] = Non
     try:
         with driver.session(database=NEO4J_DATABASE, default_access_mode="READ") as session:
             def _work(tx):
-                return [str(rec.data()) for rec in tx.run(Query(guarded.query, timeout=CYPHER_TIMEOUT_S), **(params or {}))]
+                return [str(rec.data()) for rec in tx.run(Query(cast("LiteralString", guarded.query), timeout=CYPHER_TIMEOUT_S), **(params or {}))]
             return guarded.query, session.execute_read(_work), None
     except Exception as exc:
         return guarded.query, [], f"Lỗi thực thi Cypher (read-only): {type(exc).__name__}: {exc}"

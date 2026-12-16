@@ -308,7 +308,7 @@ async def api_delete_user(request: Request) -> JSONResponse:
         ok, err, result = RBACService.delete_user(db, user_id=user_id, actor_user_id=actor.id)
         if not ok:
             raise HTTPException(status_code=404 if err == "Người dùng không tồn tại." else 400, detail=err)
-    return JSONResponse({"status": "success", **result})
+    return JSONResponse({"status": "success", **(result or {})})
 
 
 async def api_unlock_user(request: Request) -> JSONResponse:

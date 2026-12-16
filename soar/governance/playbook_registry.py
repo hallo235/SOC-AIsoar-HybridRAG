@@ -157,7 +157,7 @@ def sync_repository_playbooks(db: Any) -> Dict[str, Any]:
             continue
         approved = ok and item["lifecycle"] == "APPROVED"
         first_import = defn is None
-        if first_import:
+        if defn is None:
             defn = PlaybookDefinition(playbook_id=pid, name=item["name"], description=item["description"],
                                       current_version=version, status="DRAFT")
             db.add(defn)

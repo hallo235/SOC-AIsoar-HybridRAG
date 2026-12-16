@@ -28,6 +28,7 @@ from soar.agents.profiles import PROFILES, AgentProfile, entitled_profiles, reso
 from soar.agents.store import AgentStore
 from soar.agents.tools import Ports, ToolResult, run_tool
 from soar.tool_registry import redact_secrets
+from ..typing_utils import dict_or
 
 logger = logging.getLogger("soar.agents.runtime")
 
@@ -254,7 +255,7 @@ def _knowledge_prose(result: Dict[str, Any]) -> List[str]:
         lines.append(f"Theo MITRE ATT&CK, đây là kỹ thuật {mitre['technique_id']}"
                      + (f" ({mitre['title']})" if mitre.get("title") else "")
                      + (f", thuộc tactic {mitre['tactic']}" if mitre.get("tactic") else "") + ".")
-        desc = _sentences(mitre.get("description"), limit=1)
+        desc = _sentences(str(mitre.get("description") or ""), limit=1)
         if desc and desc[:60].lower() not in seen:
             lines.append(desc)
     return lines
@@ -357,7 +358,7 @@ class AgentRuntime:
         if alert_id is None and profile.context_policy.get("alerts") and session.get("alert_id") and session_id:
             alert_id = session["alert_id"]  # follow-up question in the same investigation
         history = self.store.history(session["session_id"])
-        user_mid = self.store.add_message(session["session_id"], "user", safe_msg)
+        self.store.add_message(session["session_id"], "user", safe_msg)
         msg = safe_msg
 
         injection = _contains_injection(msg)
@@ -376,7 +377,7 @@ class AgentRuntime:
             results[tool] = r.to_dict()
 
         analysis = ANALYZERS[pid](plan.task, results, msg)
-        handoff = ctx.get("handoff") if isinstance(ctx.get("handoff"), dict) else None
+        handoff = dict_or(ctx.get("handoff"), None)
         if handoff and pid == "soc_l2" and handoff.get("handoff_id"):
             # G-3: continuation of an ACCEPTED L1 handoff (validated by the API). Kept apart from the L2 findings: it is
             # the persisted L1 package, not a result of this investigation.
@@ -492,8 +493,9 @@ class AgentRuntime:
                                                 "hunting", "response_plan", "metrics", "l1_handoff", "knowledge", "mitre",
                                                 "trace", "investigation_plan")
                    if analysis.get(k) is not None}
-        if compact.get("knowledge"):  # the model gets the content, not the source names it must not cite
-            compact["knowledge"] = [{"text": k.get("excerpt"), "verified": k.get("verified")} for k in compact["knowledge"]]
+        knowledge = compact.get("knowledge")
+        if knowledge:  # the model gets the content, not the source names it must not cite
+            compact["knowledge"] = [{"text": k.get("excerpt"), "verified": k.get("verified")} for k in knowledge]
         data = json.dumps(compact, ensure_ascii=False, default=str)[:9000]
         data = re.sub(r"(<<<|>>>)", "[DELIM]", data)
         hist = "\n".join(f"{h['role']}: {h['content'][:300]}" for h in history[-6:])

@@ -45,7 +45,7 @@ def audit_neo4j(alert_mitre_ids: List[str]) -> Dict[str, Any]:
 
     uri, user, pwd = os.getenv("NEO4J_URI"), os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME"), os.getenv("NEO4J_PASSWORD")
     db = os.getenv("NEO4J_DATABASE") or None
-    if not all((uri, user, pwd)):
+    if not (uri and user and pwd):
         return {"status": "NOT_CONFIGURED"}
     out: Dict[str, Any] = {"status": "UNKNOWN", "database_configured": bool(db)}
     t0 = time.perf_counter()
@@ -213,7 +213,7 @@ def audit_chroma(sqlite_path: Path) -> Dict[str, Any]:
                 "empty_documents": sum(1 for d in docs if not d.strip()),
                 "has_embedding_model_metadata": any("embedding_model" in m for m in per_doc_meta),
                 "has_quarantine_metadata": any(any("quarantin" in k.lower() for k in m) for m in per_doc_meta),
-                "has_version_metadata": any(any(w in k.lower() for w in ("version", "ingested_at", "sha256")) for m in per_doc_meta),
+                "has_version_metadata": any(any(w in k.lower() for k in m for w in ("version", "ingested_at", "sha256")) for m in per_doc_meta),
                 "prompt_injection_like_chunks": sum(1 for d in docs if pi_re.search(d)),
                 "sample_first_120_chars": [d[:120] for d in docs[:3]],
                 "mentions_technique_ids": sorted({t for d in docs for t in re.findall(r"\bT\d{4}(?:\.\d{3})?\b", d)}),
@@ -237,7 +237,7 @@ def main() -> int:
                 r = json.loads(line)
                 ids = ((r.get("rule") or {}).get("mitre") or {}).get("id") or []
                 mitre.extend(ids if isinstance(ids, list) else [ids])
-    report = {"mission": "4N.33", "generated_at": datetime.now(timezone.utc).isoformat(), "mode": "READ_ONLY"}
+    report: Dict[str, Any] = {"mission": "4N.33", "generated_at": datetime.now(timezone.utc).isoformat(), "mode": "READ_ONLY"}
     if a.neo4j:
         report["neo4j"] = audit_neo4j(mitre)
     if a.chroma_sqlite:

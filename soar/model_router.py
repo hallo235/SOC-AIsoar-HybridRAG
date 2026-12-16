@@ -290,6 +290,7 @@ class ModelRouter:
         models = [model]
         fb = fallback_for(model, policy.workload) if allow_fallback else None
         last_exc: Optional[BaseException] = None
+        kind = "other"
         for idx, m in enumerate(models + ([fb] if fb else [])):
             if idx > 0:
                 kind = classify_provider_error(last_exc) if last_exc else "other"

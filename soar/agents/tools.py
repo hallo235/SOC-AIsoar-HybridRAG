@@ -22,6 +22,7 @@ from datetime import timedelta, datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from soar.tool_registry import redact_secrets
+from ..typing_utils import dict_or
 
 logger = logging.getLogger("soar.agents.tools")
 _EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="soar-agent-tool")
@@ -106,19 +107,19 @@ def _detection(rec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     object / member of the event, and — for a lab rule — the partner's detection contract (scenario, category, the
     techniques the rule is meant to detect). Contract techniques are what the rule is FOR, never MITRE observed in the
     telemetry; the analytics keep them as hypotheses."""
-    src = rec.get("source_alert") if isinstance(rec.get("source_alert"), dict) else rec
-    raw = src.get("raw_event") if isinstance(src.get("raw_event"), dict) else {}
+    src = dict_or(rec.get("source_alert"), rec)
+    raw = dict_or(src.get("raw_event"))
     if isinstance(raw.get("alert"), dict):
         raw = raw["alert"]
     if not raw:
         return None
-    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
+    rule = dict_or(raw.get("rule"))
     groups = rule.get("groups") or []
     groups = [str(g).strip().lower() for g in ([groups] if isinstance(groups, str) else groups) if str(g).strip()]
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
-    win = data.get("win") if isinstance(data.get("win"), dict) else {}
-    ev = win.get("eventdata") if isinstance(win.get("eventdata"), dict) else {}
-    sysd = win.get("system") if isinstance(win.get("system"), dict) else {}
+    data = dict_or(raw.get("data"))
+    win = dict_or(data.get("win"))
+    ev = dict_or(win.get("eventdata"))
+    sysd = dict_or(win.get("system"))
 
     def clean(v: Any) -> Optional[str]:
         s = str(v or "").strip()

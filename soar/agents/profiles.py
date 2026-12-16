@@ -9,7 +9,7 @@ and the criteria its answers are evaluated against. The planner, the analytical 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
+from typing import Collection, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 SOAR_DEV = "soar_dev"
 SOC_L1 = "soc_l1"
@@ -242,7 +242,7 @@ PROFILES: Dict[str, AgentProfile] = {p.profile_id: p for p in (L1, L2, ADMIN_PRO
 _PRIORITY: Sequence[str] = (SOC_L2, SOC_L1, ADMIN, SOAR_DEV)
 
 
-def entitled_profiles(roles: Sequence[str], permissions: Sequence[str]) -> List[str]:
+def entitled_profiles(roles: Collection[str], permissions: Collection[str]) -> List[str]:
     """Profiles the user may use: a role of the profile AND the agent.chat permission (backend-enforced)."""
     if "agent.chat" not in set(permissions or ()):
         return []
@@ -250,7 +250,7 @@ def entitled_profiles(roles: Sequence[str], permissions: Sequence[str]) -> List[
     return [pid for pid in _PRIORITY if PROFILES[pid].roles & held]
 
 
-def resolve_profile(roles: Sequence[str], permissions: Sequence[str], requested: Optional[str] = None) -> Optional[str]:
+def resolve_profile(roles: Collection[str], permissions: Collection[str], requested: Optional[str] = None) -> Optional[str]:
     """The agent for this user. A requested profile is honoured only when the user is entitled to it."""
     allowed = entitled_profiles(roles, permissions)
     if requested:

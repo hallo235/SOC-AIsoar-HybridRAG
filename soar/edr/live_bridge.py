@@ -33,6 +33,7 @@ from .ar_telemetry import BLOCK_FAILED, BLOCK_REPORTED, UNBLOCKED, ArEvent
 from .inventory import EndpointInventory
 from .response_gateway import ResponseGateway, ResponsePolicyError
 from .wazuh_client import WazuhApiError, WazuhHttpClient
+from ..typing_utils import dict_or
 
 logger = logging.getLogger("soar.edr.live_bridge")
 
@@ -178,6 +179,8 @@ def make_transport(ca_file: str) -> Callable[..., Dict[str, Any]]:
         u = urllib.parse.urlsplit(url)
         if u.scheme != "https":
             raise ValueError("Wazuh API must use HTTPS")
+        if not u.hostname:
+            raise ValueError("Wazuh API URL has no host")
         h = dict(headers or {})
         if auth:
             h["Authorization"] = "Basic " + base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
@@ -225,10 +228,10 @@ def eligibility(record: Any, rec: Dict[str, Any]) -> tuple:
         return False, "alert is not a live record", {}
     if _field(record, "requested_by") in SYSTEM_REQUESTERS:
         return False, "no human requester (escalate first: Four-Eyes needs two people)", {}
-    alert = rec.get("source_alert") if isinstance(rec.get("source_alert"), dict) else {}
-    raw = alert.get("original_source") if isinstance(alert.get("original_source"), dict) else alert
-    agent = raw.get("agent") if isinstance(raw.get("agent"), dict) else {}
-    rule = raw.get("rule") if isinstance(raw.get("rule"), dict) else {}
+    alert = dict_or(rec.get("source_alert"))
+    raw = dict_or(alert.get("original_source"), alert)
+    agent = dict_or(raw.get("agent"))
+    rule = dict_or(raw.get("rule"))
     agent_id = str(agent.get("id") or "").strip()
     rule_id = str(rule.get("id") or alert.get("rule_id") or "").strip()
     ip = str(_field(record, "target") or "").strip()
@@ -319,8 +322,8 @@ def fold_ar_event_persisted(store: Any, event: ArEvent, *, match_window_s: float
                    and r["analyst_review"][KEY].get("state") in ("SUBMITTED", "APPLIED_REPORTED", "VERIFIED")]
     elif event.kind == BLOCK_FAILED:
         near = [r for r in rows if r["analyst_review"][KEY].get("state") == "SUBMITTED"
-                and _parse(r["analyst_review"][KEY].get("submitted_at"))
-                and abs((ev_time - _parse(r["analyst_review"][KEY]["submitted_at"])).total_seconds()) <= match_window_s]
+                and (sub := _parse(r["analyst_review"][KEY].get("submitted_at"))) is not None
+                and abs((ev_time - sub).total_seconds()) <= match_window_s]
         if len(near) == 1:
             targets = [(near[0], "FAILED")]
     changed = []
@@ -340,9 +343,9 @@ def fold_ar_event_persisted(store: Any, event: ArEvent, *, match_window_s: float
 # ── EDR-L2-01: what an L2 sees before and after deciding (read-only; never returns infrastructure lists) ───────────
 
 def _approval_of(rec: Dict[str, Any]) -> Dict[str, Any]:
-    review = rec.get("analyst_review") if isinstance(rec.get("analyst_review"), dict) else {}
-    apr = review.get("approval") if isinstance(review.get("approval"), dict) else {}
-    return apr if apr.get("approval_id") else (rec.get("approval") if isinstance(rec.get("approval"), dict) else {})
+    review = dict_or(rec.get("analyst_review"))
+    apr = dict_or(review.get("approval"))
+    return apr if apr.get("approval_id") else dict_or(rec.get("approval"))
 
 
 def preflight(rec: Dict[str, Any], store: Any, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:

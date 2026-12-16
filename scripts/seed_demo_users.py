@@ -129,7 +129,7 @@ def seed_alerts(count: int) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("--credentials", required=True, help="credentials file inside the demo directory (mode 600)")
     ap.add_argument("--alerts", type=int, default=12, help="synthetic alerts to seed into an EMPTY demo store")
     args = ap.parse_args()

@@ -120,7 +120,7 @@ def run_benchmarks(num_events: int = 50):
 
     # Verify queue status
     metrics = durable_queue.get_metrics()
-    print(f"\n[Post-Ingest Queue Status]")
+    print("\n[Post-Ingest Queue Status]")
     print(f"  -> Queued Items: {metrics.get('queued_count')}")
     print(f"  -> Backend: {metrics.get('backend')}")
 
@@ -157,7 +157,7 @@ def run_benchmarks(num_events: int = 50):
     print(f"  -> Pipeline Processing p99: {worker_p99:.2f} ms")
 
     # 3. Synchronous Inline Comparison Benchmark (10 events)
-    print(f"\n[3/3] Benchmarking Synchronous Inline Ingestion (10 events for baseline comparison)...")
+    print("\n[3/3] Benchmarking Synchronous Inline Ingestion (10 events for baseline comparison)...")
     sync_latencies: List[float] = []
     for i in range(10):
         payload = generate_benchmark_alert(1000 + i, attack_type="sqli")

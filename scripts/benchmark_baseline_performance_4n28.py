@@ -64,6 +64,8 @@ def setup_auth_token() -> str:
     from soar.iam.models import Session, User
     with get_iam_db() as db:
         u = db.query(User).filter(User.username == "admin").first()
+        if u is None:
+            raise SystemExit("admin user not found in the isolated IAM database")
         token = secrets.token_urlsafe(32)
         thash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         now = datetime.now(timezone.utc)
@@ -150,11 +152,12 @@ def benchmark_postgresql(runs: int = 50) -> Dict[str, Any]:
             db_results[q_name] = stats
             print(f"  {q_name:30} -> P50: {stats['p50']:6.2f}ms | P95: {stats['p95']:6.2f}ms | P99: {stats['p99']:6.2f}ms (Rows: {row_count})")
 
+    pool: Any = iam_engine.pool  # QueuePool exposes size/checkedin/checkedout/overflow
     pool_status = {
-        "pool_size": iam_engine.pool.size(),
-        "checked_in": iam_engine.pool.checkedin(),
-        "checked_out": iam_engine.pool.checkedout(),
-        "overflow": iam_engine.pool.overflow(),
+        "pool_size": pool.size(),
+        "checked_in": pool.checkedin(),
+        "checked_out": pool.checkedout(),
+        "overflow": pool.overflow(),
     }
     print(f"  Connection Pool Status: {pool_status}")
     return {"queries": db_results, "pool_status": pool_status}
@@ -183,7 +186,7 @@ def benchmark_neo4j(runs: int = 15) -> Dict[str, Any]:
             hits = len(res.evidence)
             status = res.status
             source = res.source
-        stats = calculate_percentiles(latencies)
+        stats: Dict[str, Any] = dict(calculate_percentiles(latencies))
         stats["hits"] = hits
         stats["status"] = status
         stats["source"] = source
@@ -212,7 +215,7 @@ def benchmark_chroma_and_bm25(runs: int = 50) -> Dict[str, Any]:
             lat_ms = (time.perf_counter() - t0) * 1000
             latencies.append(lat_ms)
             hits = len(scored)
-        stats = calculate_percentiles(latencies)
+        stats: Dict[str, Any] = dict(calculate_percentiles(latencies))
         stats["hits"] = hits
         stats["query"] = q
         retrieval_results[q[:30]] = stats
@@ -261,7 +264,7 @@ def benchmark_hybrid_rag_and_ai(runs: int = 30) -> Dict[str, Any]:
 
         # Step 4: Governed Recommendation
         t_rec = time.perf_counter()
-        rec = recommendation_engine.generate_recommendation(
+        recommendation_engine.generate_recommendation(
             alert=sample_alert,
             cls_dict=cls_res.to_dict(),
             rag_result=rag_res,

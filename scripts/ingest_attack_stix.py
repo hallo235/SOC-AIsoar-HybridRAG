@@ -22,6 +22,7 @@ luôn sao lưu toàn bộ graph hiện tại ra JSON trước khi ghi. TLS của
 """
 from __future__ import annotations
 
+import io
 import argparse
 import datetime as _dt
 import hashlib
@@ -441,7 +442,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--export-reference", help="ghi bản ATT&CK gọn (JSONL) cho BM25 offline rồi thoát; không chạm Neo4j")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
+        if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="replace")  # console Windows cp1258
 
     with open(args.bundle, "rb") as fp:
@@ -479,7 +480,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     user = os.getenv("NEO4J_USER") or os.getenv("NEO4J_USERNAME")
     password = os.getenv("NEO4J_PASSWORD")
     database = os.getenv("NEO4J_DATABASE") or None
-    if not all((uri, user, password)):
+    if not (uri and user and password):
         print("[!] Thiếu NEO4J_URI/NEO4J_USER/NEO4J_PASSWORD trong môi trường.")
         return 2
     if "+ssc" in str(uri):

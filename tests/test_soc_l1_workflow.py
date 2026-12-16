@@ -9,6 +9,7 @@ Regression tests cho Mission 2 (SOC L1 workflow & operational readiness):
 - system_health: phân biệt reachable/authenticated/operational/verified, không ghi DB.
 """
 
+from typing import Any
 import json
 from pathlib import Path
 
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _alert(**overrides):
-    base = dict(
+    base: dict[str, Any] = dict(
         alert_id="t-1", event_id="t-1", trace_id="tr-1", correlation_id="tr-1", timestamp="2026-11-06T00:00:00Z",
         source="wazuh", source_type="wazuh", source_alert_id="t-1", original_source={}, rule_id="999999",
         rule_level="5", severity="5", description="Generic event", agent="a", host="h", user="unknown",

@@ -32,6 +32,7 @@ from soar.agents.store import AgentStore, HandoffError
 from soar.agents.tools import Ports, RECENT_WINDOW
 from soar.incident_correlation import CorrelationConfig, correlate_alerts, extract_alert
 from soar.recommendation.store import InvestigationAuditPending, InvestigationReportConflict, TriageReviewConflict
+from soar.typing_utils import dict_or
 
 HANDOFF_PERMISSION = {"escalation_package": "alert.update", "response_review": "response.approve",
                       "change_proposal": "workflow.update"}
@@ -132,7 +133,7 @@ def _review_matches_message(review: Any, message_id: str) -> bool:
 
 
 def _handoff_payload(recommendation: Dict[str, Any], recommendation_store: Any, result: Dict[str, Any],
-                     analysis: Dict[str, Any], review: Dict[str, Any], draft: Dict[str, Any],
+                     analysis: Dict[str, Any], review: Any, draft: Dict[str, Any],
                      sender_note: str) -> Dict[str, Any]:
     alert_id = str(recommendation["alert_id"])
     source_alert = recommendation.get("source_alert") or {}
@@ -154,7 +155,7 @@ def _handoff_payload(recommendation: Dict[str, Any], recommendation_store: Any, 
     for item in recommendation.get("evidence") or []:
         if not isinstance(item, dict):
             continue
-        metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+        metadata = dict_or(item.get("metadata"))
         reference_id = item.get("evidence_id") or item.get("id")
         if not reference_id:
             continue
@@ -175,7 +176,7 @@ def _handoff_payload(recommendation: Dict[str, Any], recommendation_store: Any, 
         "source": "persisted_alert_rule_metadata",
     } if source_only.techniques or source_only.tactics else None
 
-    draft_payload = draft.get("payload") if isinstance(draft.get("payload"), dict) else {}
+    draft_payload = dict_or(draft.get("payload"))
     alert_refs = [alert_id]
     requested_refs = draft_payload.get("alert_refs")
     correlation_alert = extract_alert(recommendation)
@@ -317,7 +318,7 @@ def get_agent_routes(service: Any) -> List[Route]:
         message = data.get("message")
         if not isinstance(message, str):
             raise HTTPException(status_code=400, detail="message must be a string")
-        context = data.get("context") if isinstance(data.get("context"), dict) else {}
+        context = dict_or(data.get("context"))
         handoff_id = context.get("handoff_id")
         context = {k: context.get(k) for k in ("alert_id", "view") if context.get(k) is not None}
         if handoff_id is not None:  # G-3: continue an accepted L1 handoff; the server, not the browser, supplies it

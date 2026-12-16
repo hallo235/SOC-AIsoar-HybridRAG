@@ -6,7 +6,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, overload
 
 from soar.timestamps import parse_timestamp_utc
 
@@ -41,6 +41,7 @@ from soar.recommendation.store import (
     _triage_case_file,
     _triage_review_matches,
 )
+from ..typing_utils import dict_or
 
 
 def _utc_datetime(value: Any) -> Optional[datetime]:
@@ -61,6 +62,10 @@ def _alert_occurred_at(value: Any, alert_id: str) -> Optional[datetime]:
         return None
 
 
+@overload
+def _timestamp(value: datetime) -> str: ...
+@overload
+def _timestamp(value: Optional[datetime]) -> Optional[str]: ...
 def _timestamp(value: Optional[datetime]) -> Optional[str]:
     return value.isoformat().replace("+00:00", "Z") if value else None
 
@@ -805,12 +810,12 @@ class PostgresRecommendationStore:
         mode_filter = [R.source_mode == source_mode] if source_mode else []
         with SessionFactory() as session:
             total = session.scalar(select(func.count()).select_from(R).where(*mode_filter)) or 0
-            sev = dict(session.execute(
+            sev = {k: n for k, n in session.execute(
                 select(func.upper(R.severity), func.count()).where(*mode_filter).group_by(func.upper(R.severity))
-            ).all())
-            st = dict(session.execute(
+            ).all()}
+            st = {k: n for k, n in session.execute(
                 select(func.upper(R.status), func.count()).where(*mode_filter).group_by(func.upper(R.status))
-            ).all())
+            ).all()}
             pending_q = select(func.count()).select_from(SoarApproval).where(  # APR-02: past expires_at => EXPIRED
                 SoarApproval.status == "PENDING", SoarApproval.expires_at > datetime.now(timezone.utc))
             if source_mode:
@@ -886,7 +891,7 @@ class PostgresRecommendationStore:
                 review["ai_triage_review"] = triage_review
             persisted_case = persisted_review.get("case_file")
             if isinstance(persisted_case, dict):
-                incoming_case = review.get("case_file") if isinstance(review.get("case_file"), dict) else {}
+                incoming_case = dict_or(review.get("case_file"))
                 merged_case = dict(persisted_case)
                 for key, value in incoming_case.items():
                     if key not in {"case_id", "alert_id", "status", "tasks", "notes", "verdict"}:

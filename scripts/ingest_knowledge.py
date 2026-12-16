@@ -400,7 +400,7 @@ def build_chroma_knowledge_base():
         shutil.rmtree(DB_DIR)
         print("[OK] Đã xóa xong.")
 
-    print(f"\n[*] Đang khởi tạo Embedding model: gemini-embedding-2...")
+    print("\n[*] Đang khởi tạo Embedding model: gemini-embedding-2...")
     try:
         embeddings = GoogleGenerativeAIEmbeddings(
             model="models/gemini-embedding-2",

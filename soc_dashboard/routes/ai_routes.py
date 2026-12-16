@@ -130,7 +130,7 @@ async def get_model_routing(request: Request) -> JSONResponse:
     require_auth(request)
     primary = model_router.primary_provider.value if hasattr(model_router.primary_provider, "value") else str(model_router.primary_provider)
     policies = {
-        (k.value if hasattr(k, "value") else str(k)): (v.to_dict() if hasattr(v, "to_dict") else asdict(v))
+        (k.value if hasattr(k, "value") else str(k)): v.to_dict()
         for k, v in DEFAULT_TASK_POLICIES.items()
     }
     return JSONResponse({

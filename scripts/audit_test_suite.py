@@ -82,7 +82,7 @@ def _reads_only_markdown(fn: ast.AST) -> bool:
         r"TestClient|client\.|orchestrator|Store\(|process_|\.post\(|\.get\(f?[\"']/api", src)
 
 
-def _unconditional_skip(fn: ast.FunctionDef) -> bool:
+def _unconditional_skip(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     for deco in fn.decorator_list:
         src = ast.unparse(deco)
         if re.search(r"mark\.skip\b(?!if)", src):

@@ -13,6 +13,7 @@ Measures:
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import multiprocessing
@@ -29,7 +30,7 @@ from typing import Any, Dict, List, Tuple
 from dotenv import load_dotenv
 
 # Ensure UTF-8 output on Windows
-if sys.platform == "win32":
+if sys.platform == "win32" and isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -176,7 +177,6 @@ def benchmark_tier(num_workers: int, event_count: int) -> Dict[str, Any]:
     max_timeout = 60.0 + (event_count * 0.5)
 
     completed = 0
-    processing = 0
     queued = event_count
     backlog_samples: List[Tuple[float, int, int]] = []
 
@@ -193,7 +193,6 @@ def benchmark_tier(num_workers: int, event_count: int) -> Dict[str, Any]:
             counts = {r[0]: r[1] for r in rows}
 
         completed = counts.get("PROCESSED", 0)
-        processing = counts.get("PROCESSING", 0)
         queued = counts.get("QUEUED", 0) + counts.get("RETRY_PENDING", 0)
 
         backlog_samples.append((elapsed, queued, completed))
@@ -256,7 +255,6 @@ def benchmark_tier(num_workers: int, event_count: int) -> Dict[str, Any]:
 
         fencing_tokens = [int(i.fencing_token or 0) for i in items]
         attempts = [int(i.attempts or 0) for i in items]
-        workers_seen = set(i.lease_worker_id for i in items if i.lease_worker_id)
 
     if worker_latencies_ms:
         proc_p50 = statistics.median(worker_latencies_ms)
@@ -298,7 +296,6 @@ def verify_crash_recovery_and_fencing() -> Dict[str, Any]:
     logger.info("=" * 70)
 
     clean_queue()
-    py_executable = sys.executable
 
     # Ingest 1 event
     alert = generate_alerts(1, "crash-test")[0]

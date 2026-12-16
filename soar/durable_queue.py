@@ -38,15 +38,17 @@ import threading
 import uuid
 from dataclasses import asdict, dataclass, field, replace as _dc_replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
 from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError, OperationalError  # noqa: F401  (OperationalError: public re-export)
 
 from soar.iam.db import SessionFactory, engine
 from soar.persistence.models import SoarIngestQueue
 from soar.ingest_envelope import raw_alert_of
 from soar.timestamps import parse_timestamp_utc
+from .typing_utils import dict_or
 
 logger = logging.getLogger("soar.durable_queue")
 
@@ -171,8 +173,8 @@ def wazuh_source_identity(payload: Any) -> Optional[Dict[str, str]]:
     alert_id = str(alert_id).strip()
     if not _WAZUH_ALERT_ID_RE.match(alert_id):
         return None
-    agent = payload.get("agent") if isinstance(payload.get("agent"), dict) else {}
-    manager = payload.get("manager") if isinstance(payload.get("manager"), dict) else {}
+    agent = dict_or(payload.get("agent"))
+    manager = dict_or(payload.get("manager"))
     agent_id = str(agent.get("id") or "").strip()
     manager_name = str(manager.get("name") or "").strip().lower()
     if not agent_id and not manager_name:
@@ -702,7 +704,7 @@ class DurableEventQueue:
                         .values(lease_expires_at=now + timedelta(seconds=lease_seconds), updated_at=now)
                     )
                     session.commit()
-                    ok = res.rowcount == 1
+                    ok = cast("CursorResult[Any]", res).rowcount == 1
                 if ok:
                     with self._lock:
                         cached = self._items.get(ingress_id)
@@ -924,7 +926,7 @@ class DurableEventQueue:
                         counts[st] = cnt
 
                     total = sum(counts.values())
-                    oldest_pending = session.scalar(
+                    oldest_pending: Any = session.scalar(  # SQLite may return ISO text
                         select(func.min(SoarIngestQueue.enqueued_at)).where(
                             SoarIngestQueue.status.in_(["QUEUED", "RETRY_PENDING", "FAILED"])
                         )

@@ -229,8 +229,8 @@ class InvestigationPlanner:
 
         # 3. Formulate Competing Hypotheses
         hypotheses: List[InvestigationHypothesis] = []
-        desc_lower = facts["description"].lower()
-        cmd_lower = facts["command_line"].lower()
+        desc_lower = str(facts["description"]).lower()
+        cmd_lower = str(facts["command_line"]).lower()
         url_lower = str(facts.get("url_path") or "").lower()
 
         is_sqli = "sql" in desc_lower or "union select" in url_lower or "100201" in facts["rule_id"]

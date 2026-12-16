@@ -235,8 +235,7 @@ def test_bash_completion_matches_the_parser(cli):
 def test_cli_starts_without_importing_the_ai_pipeline():
     """`import soar` used to load Gemini/LangChain/graph RAG (~2.3 s) before any command could run."""
     code = ("import sys, soar; heavy=[m for m in ('soar.ai_analyst','soar.orchestrator','langchain_google_genai') "
-            "if m in sys.modules]; print(heavy); from soar import SOAROrchestrator, TheHiveConnector, SOC1CaseManager;"
-            " assert TheHiveConnector is SOC1CaseManager")
+            "if m in sys.modules]; print(heavy); from soar import SOAROrchestrator, SOC1CaseManager")
     res = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)
     assert res.returncode == 0, res.stderr
     assert res.stdout.strip() == "[]"

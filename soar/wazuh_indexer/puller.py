@@ -35,6 +35,7 @@ from soar.timestamps import parse_timestamp_utc
 
 from .client import BAD_RESPONSE, IndexerError, WazuhIndexerClient
 from .config import IndexerConfig, load_config
+from ..typing_utils import dict_or
 
 logger = logging.getLogger("soar.wazuh_indexer.puller")
 
@@ -71,7 +72,7 @@ def _hit_time(hit: Dict[str, Any], time_field: str) -> Optional[datetime]:
     sort = hit.get("sort")
     if isinstance(sort, list) and sort and isinstance(sort[0], (int, float)) and not isinstance(sort[0], bool):
         return datetime.fromtimestamp(sort[0] / 1000.0, tz=timezone.utc)
-    src = hit.get("_source") if isinstance(hit.get("_source"), dict) else {}
+    src = dict_or(hit.get("_source"))
     raw = src.get(time_field)
     if isinstance(raw, str):
         try:
@@ -202,8 +203,9 @@ class IndexerPuller:
                 tail = hits[-1] if isinstance(hits[-1], dict) else None
                 ref = last_good or tail
                 ts = _hit_time(ref, cfg.time_field) if ref else None
-                if ts is not None:
-                    sort_vals = ref.get("sort") if isinstance(ref.get("sort"), list) else None
+                if ref is not None and ts is not None:
+                    sort_vals = ref.get("sort")
+                    sort_vals = sort_vals if isinstance(sort_vals, list) else None
                     if not self.checkpoints.advance(lease, ts, sort_vals, page_new, ttl):
                         result.status = "LEASE_LOST"
                         return result

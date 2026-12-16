@@ -364,7 +364,6 @@ class PathTraversalPlaybook(BasePlaybook):
     def execute(self, alert: NormalizedAlert, context: Optional[ContextResult] = None, *, allow_live: bool = False) -> PlaybookExecutionResult:
         steps = []
         target_ip = alert.ip or alert.src_ip or "unknown"
-        evidence = context.evidence if context else []
 
         steps.append(PlaybookStepResult(
             step_id="STEP-1",
@@ -1292,7 +1291,7 @@ class PlaybookEngine:
         ]
 
     def select_playbook(self, alert: Any) -> BasePlaybook:
-        norm_alert = alert
+        norm_alert: Any = alert  # NormalizedAlert or a minimal stand-in built from a dict
         if isinstance(alert, dict):
             from .schemas import NormalizedAlert
             try:
@@ -1350,7 +1349,7 @@ class PlaybookEngine:
         allow_live: bool = False,
     ) -> PlaybookExecutionResult:
         pb = self.select_playbook(alert)
-        norm_alert = alert
+        norm_alert: Any = alert  # NormalizedAlert or a minimal stand-in built from a dict
         if isinstance(alert, dict):
             from .schemas import NormalizedAlert
             try:

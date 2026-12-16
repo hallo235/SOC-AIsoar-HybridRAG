@@ -17,6 +17,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from statistics import mean, median
 from typing import Any, Dict, Iterable, List, Optional
+from .typing_utils import dict_or
 
 SLA_ACK_SECONDS = 15 * 60
 OPEN_STATES = {"NEW", "RECEIVED", "NORMALIZED", "ENRICHED", "ANALYZING", "ANALYZED", "RECOMMENDED"}
@@ -45,8 +46,8 @@ def compute_response_metrics(recs: Iterable[Dict[str, Any]], now: Optional[datet
         if not created:
             continue
         status = str(r.get("status") or "NEW").upper()
-        review = r.get("analyst_review") if isinstance(r.get("analyst_review"), dict) else {}
-        tl = review.get("timeline") if isinstance(review.get("timeline"), dict) else {}
+        review = dict_or(r.get("analyst_review"))
+        tl = dict_or(review.get("timeline"))
         if status in OPEN_STATES:
             waiting.append(max(0.0, (now - created).total_seconds()))
             continue

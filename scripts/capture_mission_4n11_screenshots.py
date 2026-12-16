@@ -64,7 +64,7 @@ def capture_screenshot(url: str, filename: str, width: int, height: int) -> bool
     ]
 
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=25)
+        subprocess.run(cmd, capture_output=True, timeout=25)
         success = out_file.exists() and out_file.stat().st_size > 1000
     except Exception as exc:
         print(f"Error capturing {filename}: {exc}")

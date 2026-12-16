@@ -31,6 +31,7 @@ from soar.adapters.base import (
     BaseSecurityAdapter,
     ConnectionState,
 )
+from ..typing_utils import dict_or
 
 logger = logging.getLogger("soar.adapters.endpoint")
 
@@ -106,8 +107,8 @@ class EndpointAdapter(BaseSecurityAdapter):
             )
 
         self.total_processed += 1
-        data = raw_event.get("data") if isinstance(raw_event.get("data"), dict) else raw_event
-        event_data = data.get("event_data") if isinstance(data.get("event_data"), dict) else data
+        data = dict_or(raw_event.get("data"), raw_event)
+        event_data = dict_or(data.get("event_data"), data)
 
         # 1. Source Event ID
         source_event_id = str(

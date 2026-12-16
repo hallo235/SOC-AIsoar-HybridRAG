@@ -118,7 +118,7 @@ def measure_pipeline_throughput(num_events: int = 50) -> Dict[str, Any]:
         claimed = q.claim_next(worker_id="bench-worker")
         if claimed:
             # Process via SOAR orchestrator
-            res = orch.process_raw_alert(claimed.payload, source="wazuh", is_mock=True)
+            orch.process_raw_alert(claimed.payload, source="wazuh", is_mock=True)
             q.mark_completed(claimed.ingress_id, worker_id="bench-worker", fencing_token=claimed.fencing_token)
             latencies.append(time.perf_counter() - t0)
             processed_count += 1

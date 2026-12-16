@@ -63,7 +63,7 @@ def main():
 
         time_range = conn.execute(sa.text(
             "SELECT MIN(occurred_at), MAX(occurred_at), MIN(received_at), MAX(received_at) FROM soar_alerts"
-        )).fetchone()
+        )).one()
         print("\n[Alerts Timestamp Range]:")
         print(f"  Min Occurred At: {time_range[0]}")
         print(f"  Max Occurred At: {time_range[1]}")
@@ -138,7 +138,7 @@ def main():
         app_exec_counts = conn.execute(sa.text(
             "SELECT executed, COUNT(*) FROM soar_approvals GROUP BY executed"
         )).fetchall()
-        print(f"\n[soar_approvals 'executed' invariant status]:")
+        print("\n[soar_approvals 'executed' invariant status]:")
         for ec in app_exec_counts:
             print(f"  executed = {ec[0]}: {ec[1]} records")
 

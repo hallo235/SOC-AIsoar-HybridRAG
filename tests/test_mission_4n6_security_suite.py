@@ -53,7 +53,7 @@ def get_token(client: TestClient, role_key: str) -> str:
 
 class TestDeveloperRole:
     def test_01_developer_can_create_workflow(self, api_client):
-        token = get_token(api_client, "developer")
+        get_token(api_client, "developer")
         # Developer has workflow.create
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["developer"]["username"]).first()
@@ -62,7 +62,7 @@ class TestDeveloperRole:
             assert res.status_code == 200
 
     def test_02_developer_can_edit_workflow(self, api_client):
-        token = get_token(api_client, "developer")
+        get_token(api_client, "developer")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["developer"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "workflow.update", {"name": "WF_TEST_01"})
@@ -141,7 +141,7 @@ class TestDeveloperRole:
         assert pub_resp.json()["playbook"]["release_status"] == "PUBLISHED"
 
     def test_07_developer_cannot_automatically_approve_restricted_response_actions(self, api_client):
-        token = get_token(api_client, "developer")
+        get_token(api_client, "developer")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["developer"]["username"]).first()
             # Developer lacks response.approve and SoD blocks approval
@@ -153,7 +153,7 @@ class TestDeveloperRole:
             assert "SoD" in res.reason or "thiếu quyền" in res.reason or "Developer" in res.reason
 
     def test_08_developer_cannot_modify_immutable_audit_history(self, api_client):
-        token = get_token(api_client, "developer")
+        get_token(api_client, "developer")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["developer"]["username"]).first()
             # No audit.delete or audit.update exists in catalog
@@ -168,14 +168,14 @@ class TestDeveloperRole:
 
 class TestAdministratorRole:
     def test_09_administrator_can_view_workflow(self, api_client):
-        token = get_token(api_client, "soar_admin")
+        get_token(api_client, "soar_admin")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soar_admin"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "workflow.read")
             assert res.allowed is True
 
     def test_10_administrator_cannot_edit_workflow(self, api_client):
-        token = get_token(api_client, "soar_admin")
+        get_token(api_client, "soar_admin")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soar_admin"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "workflow.update", {"workflow_id": "wf-01"})
@@ -276,7 +276,7 @@ class TestAdministratorRole:
         assert resp.json()["activation"]["version"] == "1.0.0"
 
     def test_19_administrator_cannot_grant_themselves_developer_role(self, api_client):
-        admin_token = get_token(api_client, "soar_admin")
+        get_token(api_client, "soar_admin")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soar_admin"]["username"]).first()
             # Attempt self-role escalation
@@ -287,7 +287,7 @@ class TestAdministratorRole:
             assert "nghiêm cấm" in err or "không được phép" in err
 
     def test_20_administrator_cannot_bypass_approval_policy(self, api_client):
-        admin_token = get_token(api_client, "soar_admin")
+        get_token(api_client, "soar_admin")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soar_admin"]["username"]).first()
             # Administrator does NOT have response.approve
@@ -302,21 +302,21 @@ class TestAdministratorRole:
 
 class TestSeniorSOCL2Role:
     def test_21_soc_l2_can_investigate_alerts(self, api_client):
-        token = get_token(api_client, "soc_l2")
+        get_token(api_client, "soc_l2")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soc_l2"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "investigation.execute")
             assert res.allowed is True
 
     def test_22_soc_l2_can_manage_authorized_cases(self, api_client):
-        token = get_token(api_client, "soc_l2")
+        get_token(api_client, "soc_l2")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soc_l2"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "case.update", {"case_id": "case-01"})
             assert res.allowed is True
 
     def test_23_soc_l2_can_approve_eligible_restricted_actions(self, api_client):
-        token = get_token(api_client, "soc_l2")
+        get_token(api_client, "soc_l2")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soc_l2"]["username"]).first()
             res = AuthorizationService.authorize(
@@ -325,7 +325,7 @@ class TestSeniorSOCL2Role:
             assert res.allowed is True
 
     def test_24_soc_l2_cannot_modify_workflow(self, api_client):
-        token = get_token(api_client, "soc_l2")
+        get_token(api_client, "soc_l2")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soc_l2"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "workflow.update")
@@ -357,35 +357,35 @@ class TestSeniorSOCL2Role:
 
 class TestSOCAnalystL1Role:
     def test_27_soc_l1_can_view_assigned_alerts(self, api_client):
-        token = get_token(api_client, "soc_l1")
+        get_token(api_client, "soc_l1")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soc_l1"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "alert.read")
             assert res.allowed is True
 
     def test_28_soc_l1_can_investigate(self, api_client):
-        token = get_token(api_client, "soc_l1")
+        get_token(api_client, "soc_l1")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soc_l1"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "investigation.read")
             assert res.allowed is True
 
     def test_29_soc_l1_can_create_cases(self, api_client):
-        token = get_token(api_client, "soc_l1")
+        get_token(api_client, "soc_l1")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soc_l1"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "case.create")
             assert res.allowed is True
 
     def test_30_soc_l1_can_escalate(self, api_client):
-        token = get_token(api_client, "soc_l1")
+        get_token(api_client, "soc_l1")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soc_l1"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "case.escalate")
             assert res.allowed is True
 
     def test_31_soc_l1_cannot_approve_restricted_actions(self, api_client):
-        token = get_token(api_client, "soc_l1")
+        get_token(api_client, "soc_l1")
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soc_l1"]["username"]).first()
             res = AuthorizationService.authorize(db, user, "response.approve")
@@ -585,7 +585,7 @@ class TestAPIAttackVectors:
             assert res.policy_code == "PERMISSION_DENIED"
 
     def test_48_invalid_lifecycle_transition_returns_409(self, api_client):
-        admin_token = get_token(api_client, "soar_admin")
+        get_token(api_client, "soar_admin")
         # Attempt to activate draft directly without testing/publishing -> 409
         with get_iam_db() as db:
             user = db.query(User).filter(User.username == TEST_IAM_USERS["soar_admin"]["username"]).first()
@@ -614,7 +614,7 @@ class TestAPIAttackVectors:
         assert resp2.json()["activation"]["status"] == "ENABLED"
 
     def test_50_self_approval_attempt_prohibited_under_dual_control(self, api_client):
-        l2_token = get_token(api_client, "soc_l2")
+        get_token(api_client, "soc_l2")
         with get_iam_db() as db:
             l2_user = db.query(User).filter(User.username == TEST_IAM_USERS["soc_l2"]["username"]).first()
             # L2 user attempts to approve an action they themselves requested

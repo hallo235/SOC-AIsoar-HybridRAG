@@ -48,13 +48,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-# Ensure UTF-8 output across Windows & Linux consoles
-if hasattr(sys.stdout, "reconfigure"):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+from .console_io import force_utf8_console
+
+force_utf8_console()  # UTF-8 output on Windows and Linux consoles
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -332,7 +328,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         try:
             from soar.llm_providers.gemini_provider import GeminiProvider
             prov = GeminiProvider(default_model=gemini_model)
-            res = prov.generate('Return JSON: {"probe": "ok", "sum": 5}', model=gemini_model, temperature=0.0)
+            prov.generate('Return JSON: {"probe": "ok", "sum": 5}', model=gemini_model, temperature=0.0)
             lat = round((time.perf_counter() - t0) * 1000, 1)
             checks.append({
                 "component": "Google Gemini API (LLM)",
@@ -423,10 +419,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(json.dumps(summary, indent=2))
         return 0
 
-    print(f"\n================================================================================")
+    print("\n================================================================================")
     print(f"  {PLATFORM_NAME} v{VERSION} — SYSTEM DIAGNOSTIC (DOCTOR)")
     print(f"  Execution Time: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}")
-    print(f"================================================================================\n")
+    print("================================================================================\n")
 
     table_rows = []
     for c in checks:
@@ -494,10 +490,10 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(json.dumps(data, indent=2))
         return 0
 
-    print(f"\n================================================================================")
+    print("\n================================================================================")
     print(f"  {PLATFORM_NAME} v{VERSION} — OPERATIONAL STATUS & METRICS")
     print(f"  Report Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}")
-    print(f"================================================================================\n")
+    print("================================================================================\n")
 
     print("[ PERSISTENCE & ALERT METRICS ]")
     print(f"  Total Alerts / Cases : {agg.get('total', 0)}")
@@ -538,12 +534,12 @@ def cmd_replay(args: argparse.Namespace) -> int:
     limit = int(args.limit) if getattr(args, "limit", None) else None
     batch_size = int(getattr(args, "batch_size", 10) or 10)
 
-    print(f"\n================================================================================")
+    print("\n================================================================================")
     print(f"  {PLATFORM_NAME} — ALERT REPLAY ENGINE")
     print(f"  Source File: {file_path}")
     print(f"  Mode: {'DRY-RUN (Validation Only, No Ingestion)' if dry_run else 'LIVE REPLAY (Enqueue to Durable Queue)'}")
     print(f"  Rate: {rate} events/sec | Batch Size: {batch_size} | Limit: {limit or 'ALL'}")
-    print(f"================================================================================\n")
+    print("================================================================================\n")
 
     # Load and parse events
     events: List[Dict[str, Any]] = []
@@ -654,10 +650,10 @@ def cmd_triage(args: argparse.Namespace) -> int:
         print(json.dumps(recs, indent=2, default=str))
         return 0
 
-    print(f"\n================================================================================")
+    print("\n================================================================================")
     print(f"  {PLATFORM_NAME} — SOC ANALYST TRIAGE CONSOLE")
     print(f"  Filtered by: Severity={severity_filter or 'ALL'} | Status={status_filter or 'ALL'} | Limit={limit}")
-    print(f"================================================================================\n")
+    print("================================================================================\n")
 
     if not recs:
         print("No recommendations or alerts found matching the criteria.\n")
@@ -803,11 +799,11 @@ def cmd_deploy_check(args: argparse.Namespace) -> int:
         }, indent=2))
         return 0
 
-    print(f"\n================================================================================")
+    print("\n================================================================================")
     print(f"  {PLATFORM_NAME} — VPS PREFLIGHT DEPLOYMENT CHECKER")
     print(f"  Target: {target_user}@{target_host}:{target_port}")
-    print(f"  Destination OS: Ubuntu Server 24.04 LTS")
-    print(f"================================================================================\n")
+    print("  Destination OS: Ubuntu Server 24.04 LTS")
+    print("================================================================================\n")
 
     table_rows = []
     for c in checks:
@@ -904,7 +900,7 @@ def cmd_queue_inspect(args: argparse.Namespace) -> int:
         print(json.dumps({"metrics": metrics, "dlq_items": dlq_items}, indent=2, default=str))
         return 0
 
-    print(f"\n[ QUEUE METRICS ]")
+    print("\n[ QUEUE METRICS ]")
     print(f"Backend: {metrics.get('backend')} | Total: {metrics.get('total_items')} | Capacity: {metrics.get('capacity')}")
     print(f"Breakdown: {metrics.get('breakdown')}")
 
@@ -988,9 +984,9 @@ def cmd_cases_list(args: argparse.Namespace) -> int:
         print(json.dumps(data, indent=2))
         return 0
 
-    print(f"\n================================================================================")
+    print("\n================================================================================")
     print(f"  {PLATFORM_NAME} — ACTIVE SECURITY CASES (Top {len(rows)})")
-    print(f"================================================================================\n")
+    print("================================================================================\n")
     headers = ["CASE ID", "ALERT ID", "TITLE", "SEVERITY", "STATUS", "ASSIGNED TO", "CREATED AT"]
     print(format_table(headers, rows))
     print()

@@ -47,7 +47,7 @@ def _run(scenario: str):
         "const mk = (i, ip) => ({ recommendation_id: 'rec-' + i, ts: 1000000 + i * 5000, source_ip: ip || '10.0.0.66', host: 'web01', source_mode: 'live' });",
         scenario,
     ])
-    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=30)
+    out = subprocess.run([str(NODE), "-e", code], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 

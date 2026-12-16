@@ -33,6 +33,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from .typing_utils import dict_or
 
 IP, HOST, USER, MITRE = "ip", "host", "user", "mitre"
 
@@ -219,7 +220,7 @@ def unsupported_in_text(text: Any, ctx: GroundingContext, *, kind_hint: Optional
 # ── context builders ────────────────────────────────────────────────────────────────────────────────────────────────
 
 def evidence_is_verified(ev: Dict[str, Any]) -> bool:
-    md = ev.get("metadata") if isinstance(ev.get("metadata"), dict) else {}
+    md = dict_or(ev.get("metadata"))
     kclass = str(ev.get("knowledge_class") or md.get("knowledge_class") or "")
     flags = list(ev.get("flags") or []) + list(md.get("flags") or [])
     return kclass in VERIFIED_KNOWLEDGE_CLASSES and INJECTION_FLAG not in flags

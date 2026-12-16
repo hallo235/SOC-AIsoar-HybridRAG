@@ -95,7 +95,9 @@ class TestAuthService:
         test_db.commit()
 
         # Kiểm tra xác thực token
-        auth_user, sess = AuthService.authenticate_token(test_db, raw_token)
+        auth = AuthService.authenticate_token(test_db, raw_token)
+        assert auth is not None
+        auth_user, sess = auth
         assert auth_user is not None
         assert auth_user.id == logged_user.id
         assert sess.client_ip == "10.0.0.1"

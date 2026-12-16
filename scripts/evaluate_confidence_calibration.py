@@ -101,10 +101,6 @@ def run_calibration_audit() -> Dict[str, Any]:
     unsupervised = [p for p in predictions if p["is_malicious_true"] == -1]
 
     # 1. Brier Score on supervised samples: mean((p_i - y_i)^2)
-    brier_scores = [
-        (p["predicted_confidence"] if p["pred_malicious"] == 1 else (1.0 - p["predicted_confidence"]))
-        for p in supervised
-    ]
     # Standard probability of positive class: prob_positive = conf if pred_malicious else (1 - conf)
     prob_positives = [
         (p["predicted_confidence"] if p["pred_malicious"] == 1 else (1.0 - p["predicted_confidence"]))

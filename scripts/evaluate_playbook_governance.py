@@ -79,7 +79,7 @@ def run_evaluation() -> Dict[str, Any]:
     print(f"Four-Eyes Governance Gate: {four_eyes_tests_passed} / 2 validation tests passed")
 
     # 4. Test AI Playbook Improvement Proposal Queue
-    initial_proposals = playbook_proposal_manager.list_proposals()
+    playbook_proposal_manager.list_proposals()
     test_prop = PlaybookImprovementProposal(
         proposal_id="prop-test-eval-01",
         detected_gap="Webshell obfuscation via string concatenation not caught by standard regex",
@@ -106,7 +106,7 @@ def run_evaluation() -> Dict[str, Any]:
         decision="APPROVED",
         notes="Validated against OWASP benchmark.",
     )
-    prop_approval_correct = retrieved_prop.status == "APPROVED_BY_ADMIN"
+    prop_approval_correct = retrieved_prop is not None and retrieved_prop.status == "APPROVED_BY_ADMIN"
 
     proposal_workflow_passed = ok_sub and prop_status_correct and ok_rev and prop_approval_correct
     print(f"AI Proposal Review Workflow: {'PASSED' if proposal_workflow_passed else 'FAILED'}")

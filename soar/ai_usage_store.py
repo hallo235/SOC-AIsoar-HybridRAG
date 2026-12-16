@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, overload
 
 from sqlalchemy import case, func, select, text
 
@@ -86,6 +86,10 @@ def persist_cache_hit(*, request_id: Optional[str], alert_id: Optional[str], mod
     ))
 
 
+@overload
+def _as_utc(value: datetime) -> datetime: ...
+@overload
+def _as_utc(value: Optional[datetime]) -> Optional[datetime]: ...
 def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
     if value is None:
         return None

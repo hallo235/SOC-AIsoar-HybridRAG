@@ -1,6 +1,6 @@
 # TASKS — single task registry
 
-**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-07 · Owners are agent names from `.claude/agents/`
+**Project:** SOC-AIsoar-HybridRAG · **Last updated:** 2026-12-08 · Owners are agent names from `.claude/agents/`
 (`lead` = main session) or `owner` / `partner` for humans.
 Status: `BACKLOG` · `READY` · `IN_PROGRESS` · `BLOCKED` · `REVIEW` · `DONE` · `CANCELLED`. Priority: P0 critical ·
 P1 core/major · P2 quality · P3 optional. IDs are stable (older IDs from `NEXT_ACTIONS`/`KNOWN_ISSUES` kept).
@@ -9,6 +9,7 @@ Evidence labels as in [CLAUDE.md](../CLAUDE.md) §2. Update your row when you st
 ## Active and ready
 | ID | P | Status | Owner | Scope | Acceptance criteria | Depends on | Evidence |
 |---|---|---|---|---|---|---|---|
+| CLEAN-03 | P2 | REVIEW | lead | Owner 2026-12-08: review all code, remove TheHive (no longer used), fix every red underline (Pylance) so the code is clean | no TheHive alias/field/action/readiness key left; project `pyrightconfig.json` (standard mode) 0 errors on soar/soc_dashboard/soc_knowledge/scripts/tests/root; ruff F/E9/PLE clean except pytest-fixture F811; behaviour unchanged | — | Pyright 0 errors / 440 files (2 warnings: optional `psutil`/`tabulate` not in `.venv`); full suite 2199 passed / 63 skipped / 0 failed + 96 passed on files touched afterwards; docs checks 4/4; real bugs F-103/F-104/F-105; models DDL identical (pg+sqlite); committed 2026-12-16, full suite 2206 passed / 63 skipped / 0 failed |
 | SQLI-02 (ADR-71) | P1 | REVIEW | lead | Owner 2026-12-07: "sửa rule của sql injection" — 31151 with sqlmap payloads was triaged as recon (WAF-008); attack_type was Gemini free text | live sqlmap URLs → `sqli`/WAF-001; benign queries unchanged; stored attack_type canonical | — | `tests/test_sqli02_sql_injection_rule.py` 19 passed; on the VM in release 3245204 (31151/31152 → sqli procedure on real alerts) |
 | AGENT-02 (ADR-71) | P1 | REVIEW | other session (L2 agent), accepted by lead | L2 reasoning on live S8: Vietnamese limitations, no repeated gaps, actor/object/member facts, contract techniques as hypotheses, sectioned answer | L2 answer on S8 has facts/hypotheses/next steps, no English | — | `tests/test_agent02_l2_reasoning.py`, `tests/test_qa_agent_l2.py` pass; on the VM in release 3245204 |
 | AGENT-03 (ADR-71) | P1 | REVIEW | lead | Owner 2026-12-07: agents give deep-investigation recommendations, business quality scored ≥ 9.0/10 | standard procedure per attack class with pre-filled queries and decision rules, L1+L2+console; rubric ≥ 9.0 | — | `tests/test_agent03_investigation_quality.py` 17 passed: 9.85/10 (baseline without procedures 5.96); browser check soc1/soc2 on the isolated demo 0 failures; full suite 2177 passed, 63 skipped, 0 failed; VM release 3245204: real alerts of 9 rules map to the right procedure |

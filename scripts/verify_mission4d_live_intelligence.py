@@ -49,7 +49,7 @@ def run_live_verification():
     print(f"[*] Target Username : {user}")
     print(f"[*] Target Database : {database}")
 
-    if not all((uri, user, password)):
+    if not (uri and user and password):
         print("[!] ERROR: Missing NEO4J credentials in environment.")
         sys.exit(1)
 
@@ -69,10 +69,10 @@ def run_live_verification():
     with driver.session(database=database) as session:
         skg_counts = session.run(
             "MATCH (t:Technique) RETURN count(t) AS technique_count"
-        ).single()["technique_count"]
+        ).single(strict=True)["technique_count"]
         tactic_counts = session.run(
             "MATCH (tac:AttackTactic) RETURN count(tac) AS tactic_count"
-        ).single()["tactic_count"]
+        ).single(strict=True)["tactic_count"]
         print(f"[+] Baseline Curated MITRE Techniques : {skg_counts}")
         print(f"[+] Baseline Curated Attack Tactics    : {tactic_counts}")
 
@@ -155,7 +155,7 @@ def run_live_verification():
     print("[+] PASS: Idempotency verified (ingest_count=2, zero duplicate edges created).")
 
     # 7. Safe Cleanup of Ephemeral Test Alert Subgraph
-    print(f"\n--- 7. SAFE CLEANUP OF TEST ALERT ---")
+    print("\n--- 7. SAFE CLEANUP OF TEST ALERT ---")
     clean_res = operational_security_graph.delete_alert_subgraph(test_alert_id)
     print(f"[+] Cleanup Result: {clean_res}")
 
@@ -168,7 +168,7 @@ def run_live_verification():
     with driver.session(database=database) as session:
         skg_counts_after = session.run(
             "MATCH (t:Technique) RETURN count(t) AS technique_count"
-        ).single()["technique_count"]
+        ).single(strict=True)["technique_count"]
         assert skg_counts_after == skg_counts
         print(f"[+] PASS: Curated SKG node count is completely untouched ({skg_counts_after} Techniques).")
 

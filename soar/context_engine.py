@@ -11,6 +11,7 @@ from graph_rag import query_graph_rag
 from graph_rag import query_indicator_context as lookup_indicator
 
 from .schemas import NormalizedAlert
+from .typing_utils import dict_or
 
 # Chế độ tra ngữ cảnh đồ thị cho alert:
 #   "template"   (mặc định) — Cypher tham số hóa cố định, KHÔNG gọi LLM/embedding (0 lượt Gemini).
@@ -134,7 +135,7 @@ def _coerce_alert(alert: Any) -> Optional[NormalizedAlert]:
             source=str(payload.get("source") or getattr(alert, "source", None) or "unknown"),
             source_type=str(payload.get("source_type") or getattr(alert, "source_type", None) or "unknown"),
             source_alert_id=str(payload.get("source_alert_id") or getattr(alert, "source_alert_id", None) or payload.get("alert_id") or payload.get("id") or getattr(alert, "id", None) or "unknown"),
-            original_source=payload.get("original_source") if isinstance(payload.get("original_source"), dict) else source_alert,
+            original_source=dict_or(payload.get("original_source"), source_alert),
             rule_id=str(payload.get("rule_id") or getattr(alert, "rule_id", None) or "unknown"),
             rule_level=str(payload.get("rule_level") or getattr(alert, "rule_level", None) or "unknown"),
             severity=str(payload.get("severity") or getattr(alert, "severity", None) or "unknown"),
@@ -145,7 +146,7 @@ def _coerce_alert(alert: Any) -> Optional[NormalizedAlert]:
             ip=str(payload.get("ip") or getattr(alert, "ip", None) or "unknown"),
             process=str(payload.get("process") or getattr(alert, "process", None) or "unknown"),
             status=str(payload.get("status") or getattr(alert, "status", None) or "NORMALIZED"),
-            raw_event=(payload.get("raw_event") if isinstance(payload.get("raw_event"), dict) else source_alert),
+            raw_event=dict_or(payload.get("raw_event"), source_alert),
         )
     except Exception:
         return None

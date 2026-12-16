@@ -15,6 +15,7 @@ import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
+from ..typing_utils import dict_or
 
 WAZUH_FIELDS = ("wazuh_agent_id", "hostname", "os_name", "os_platform", "os_version", "ip_addresses", "agent_version",
                 "agent_status", "last_seen", "groups")
@@ -136,7 +137,7 @@ class EndpointInventory:
             raise ValueError("Wazuh agent thiếu id")
         eid = self.endpoint_id_for(aid, agent.get("name"))
         rec = self._items.get(eid) or EndpointRecord(endpoint_id=eid)
-        os_ = agent.get("os") if isinstance(agent.get("os"), dict) else {}
+        os_ = dict_or(agent.get("os"))
         values = {
             "wazuh_agent_id": aid,
             "hostname": agent.get("name"),
@@ -158,7 +159,7 @@ class EndpointInventory:
 
     def observe_alert(self, raw_alert: Dict[str, Any]) -> Optional[EndpointRecord]:
         """Ghi nhận endpoint từ alert (agent.id/name/ip). Không ghi đè trường đã wazuh_verified."""
-        agent = raw_alert.get("agent") if isinstance(raw_alert.get("agent"), dict) else {}
+        agent = dict_or(raw_alert.get("agent"))
         if not agent.get("id") and not agent.get("name"):
             return None
         eid = self.endpoint_id_for(agent.get("id"), agent.get("name"))

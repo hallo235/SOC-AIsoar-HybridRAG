@@ -12,6 +12,7 @@ Validates:
 6. Execution safety: executed == False invariant strictly maintained.
 """
 
+from typing import Any
 import json
 from pathlib import Path
 import pytest
@@ -76,7 +77,7 @@ def test_base_adapter_contract_instantiation():
         def fetch_events(self, limit=100):
             return []
 
-        def normalize_event(self, raw_event):
+        def normalize_event(self, raw_event: Any) -> Any:
             return None
 
     adapter = DummyAdapter(

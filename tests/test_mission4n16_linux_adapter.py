@@ -158,3 +158,16 @@ class TestLinuxAdapter:
 
         health = adapter.health_check()
         assert health.adapter_name == "LinuxTelemetryAdapter"
+
+    def test_provenance_is_a_mapping_and_the_event_converts_to_an_alert(self):
+        """Regression (CLEAN-03): provenance was a bare string, so to_normalized_alert() raised AttributeError."""
+        adapter = LinuxAdapter()
+        event = adapter.normalize_event({
+            "id": "ev-prov", "timestamp": "2026-12-01T00:00:00Z", "type": "USER_AUTH",
+            "message": "Failed password for admin from 198.51.100.7",
+            "data": {"user": "admin", "src_ip": "198.51.100.7"},
+        })
+        assert isinstance(event.provenance, dict)
+        assert event.provenance["telemetry_class"] == "PUBLIC_DEMONSTRATION_DATASET"
+        alert = event.to_normalized_alert()
+        assert alert["source_mode"] == "simulation"  # never labelled live without an explicit declaration

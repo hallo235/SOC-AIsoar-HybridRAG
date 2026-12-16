@@ -7,6 +7,7 @@ unavailable; số lượt gọi Gemini mỗi alert; Cypher injection; prompt inj
 token, rate limit, localhost, duplicate, lỗi nội bộ, không thực thi hành động); trạng thái DEGRADED không bị nâng.
 """
 
+from typing import Any
 import json
 from types import SimpleNamespace
 
@@ -26,7 +27,7 @@ from soc_dashboard.server import app, service as global_service
 
 
 def _alert(**kw):
-    base = dict(alert_id="op-1", event_id="op-1", trace_id="tr-op", correlation_id="tr-op", timestamp="2026-11-07T00:00:00Z",
+    base: dict[str, Any] = dict(alert_id="op-1", event_id="op-1", trace_id="tr-op", correlation_id="tr-op", timestamp="2026-11-07T00:00:00Z",
                 source="wazuh", source_type="wazuh", source_alert_id="op-1", original_source={}, rule_id="100201",
                 rule_level="8", severity="8", description="WAF: SQL Injection", agent="wazuh-server", host="wazuh-server",
                 user="unknown", ip="192.168.100.10", process="unknown",

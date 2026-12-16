@@ -4,7 +4,7 @@ import json
 import os
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Set
 
 from .ai_analyst import AIAnalyst
 from .approval_store import SYSTEM_REQUESTER, ApprovalRecord, ApprovalStore
@@ -15,15 +15,11 @@ from .edr.ar_telemetry import ar_telemetry_log, classify_ar_event
 from .ingest_envelope import effective_source_mode, ingest_meta, is_envelope, raw_alert_of
 from .ingestion import ingest_wazuh_alert
 from .playbook_engine import PlaybookEngine, PlaybookExecutionResult
-from .recommendation import RecommendationStore, recommendation_store as default_recommendation_store
+from .recommendation import recommendation_store as default_recommendation_store
 from .rule_engine import RuleEngine
 from .schemas import NormalizedAlert
-from .case_management import SOC1CaseManager, SOC1CaseResult
+from .case_management import SOC1CaseManager
 from .workflow import WorkflowStateMachine
-
-# Backward compatibility alias for deprecated TheHive integration
-TheHiveResult = SOC1CaseResult
-
 
 @dataclass
 class OrchestrationResult:
@@ -36,7 +32,6 @@ class OrchestrationResult:
     playbook_execution: Optional[Dict[str, Any]] = None
     recommendation: Optional[Dict[str, Any]] = None
     case_result: Optional[Dict[str, Any]] = None
-    thehive_result: Optional[Dict[str, Any]] = None
     approval_request: Optional[Dict[str, Any]] = None
     workflow_events: List[Dict[str, Any]] = field(default_factory=list)
     audit_records: List[Dict[str, Any]] = field(default_factory=list)
@@ -46,12 +41,6 @@ class OrchestrationResult:
     @property
     def message(self) -> str:
         return "; ".join(self.errors) if self.errors else self.status
-
-    def __post_init__(self):
-        if self.case_result is None and self.thehive_result is not None:
-            self.case_result = self.thehive_result
-        elif self.thehive_result is None and self.case_result is not None:
-            self.thehive_result = self.case_result
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -104,12 +93,11 @@ class SOAROrchestrator:
         self,
         rule_engine: Optional[RuleEngine] = None,
         ai_analyst: Optional[AIAnalyst] = None,
-        thehive_connector: Any = None,
         case_manager: Optional[SOC1CaseManager] = None,
         approval_store: Optional[ApprovalStore] = None,
         context_engine: Optional[ContextEngine] = None,
         playbook_engine: Optional[PlaybookEngine] = None,
-        recommendation_store: Optional[RecommendationStore] = None,
+        recommendation_store: Any = None,  # SQLite RecommendationStore, PostgreSQL store or the lazy default
         live_enrichment_enabled: Optional[bool] = None,
         hybrid_retriever: Any = None,
     ):
@@ -119,7 +107,6 @@ class SOAROrchestrator:
         self.rule_engine = rule_engine or RuleEngine()
         self.ai_analyst = ai_analyst or AIAnalyst(enable_live=self.live_enrichment_enabled)
         self.case_manager = case_manager or SOC1CaseManager(is_mock=False)
-        self.thehive_connector = thehive_connector or self.case_manager
         self.approval_store = approval_store or ApprovalStore()
         self.context_engine = context_engine or ContextEngine()
         self.playbook_engine = playbook_engine or PlaybookEngine()
@@ -324,8 +311,9 @@ class SOAROrchestrator:
 
             return OrchestrationResult(
                 status="DUPLICATE",
-                trace_id=existing_rec.get("correlation_id") if existing_rec else (ingest_res.get("trace_id") or "unknown"),
-                event_id=existing_rec.get("alert_id") if existing_rec else str(raw_alert.get("id") or "unknown"),
+                trace_id=str(existing_rec.get("correlation_id") or "unknown") if existing_rec
+                else str(ingest_res.get("trace_id") or "unknown"),
+                event_id=str(existing_rec.get("alert_id") or "unknown") if existing_rec else str(raw_alert.get("id") or "unknown"),
                 alert=raw_alert,
                 rule_decision={"verdict": "MONITOR", "reason": "Cảnh báo trùng lặp (Idempotent: Đã tiếp nhận trước đó)"},
                 recommendation=existing_rec,
@@ -385,7 +373,7 @@ class SOAROrchestrator:
         )
         stages.append({"stage": "GRAPH_ENRICHMENT", "status": "IN_PROGRESS", "label": enrichment_label})
         context_res: Optional[ContextResult] = None
-        evidence = []
+        evidence: List[Any] = []
         hybrid_res = None
         try:
             if live_graph_allowed:
@@ -561,8 +549,6 @@ class SOAROrchestrator:
             effective_action = "INVESTIGATE"
         else:
             effective_action = rec_action if rec_action in ("BLOCK", "KILL", "ISOLATE") else rule_dec.verdict
-        if effective_action == "THEHIVE":
-            effective_action = "INVESTIGATE"
 
         effective_target = (playbook_res.target if (playbook_res and playbook_res.target) else None) or rule_dec.target or alert_obj.ip or alert_obj.host or "unknown"
         effective_reason = (playbook_res.summary if (playbook_res and playbook_res.summary) else None) or rule_dec.reason
@@ -601,14 +587,13 @@ class SOAROrchestrator:
         else:
             stages[-1]["status"] = "COMPLETED"
 
-        # Native SOC1 Case replaces external TheHive dependency
+        # Native SOC1 case
         case_res = self.case_manager.create_case(
             alert=alert_obj,
-            template=getattr(rule_dec, "case_template", None) or getattr(rule_dec, "thehive_case_template", None) or {},
+            template=rule_dec.case_template,
             mitre_techniques=playbook_res.mitre_techniques if playbook_res else [],
             summary=summary_text,
         )
-        thehive_res = case_res
         workflow.add_event("CASE_INITIALIZED", "SUCCESS", {"case_id": case_res.case_id})
         audit.add_record(trace_id=trace_id, event_id=event_id, actor="soc1_case_engine", action="create_case", result="INITIALIZED", details=case_res.to_dict())
 
@@ -761,7 +746,7 @@ class SOAROrchestrator:
 
         analysis_block["standard_status"] = ai_mode
 
-        rec_payload = {
+        rec_payload: Dict[str, Any] = {
             "rag_mode": rag_mode,
             "ai_mode": ai_mode,
             "recommendation_id": f"rec-{event_id}",
@@ -790,7 +775,6 @@ class SOAROrchestrator:
             "analyst_review": {
                 "approval": approval_rec.to_dict() if approval_rec else None,
                 "case_file": case_file,
-                "thehive": thehive_res.to_dict() if thehive_res else None,
                 "reviewed_by": None,
                 "decision_note": "",
                 "reviewed_at": None,
@@ -844,9 +828,9 @@ class SOAROrchestrator:
             details={"recommendation_id": rec_payload["recommendation_id"]},
         )
 
-        saved_rec = rec_payload
+        saved_rec: Dict[str, Any] = rec_payload
         if self.recommendation_store:
-            save_execution = getattr(self.recommendation_store, "save_execution", None)
+            save_execution: Optional[Callable[..., Dict[str, Any]]] = getattr(self.recommendation_store, "save_execution", None)
             if callable(save_execution):
                 try:
                     saved_rec = save_execution(
@@ -879,7 +863,6 @@ class SOAROrchestrator:
             playbook_execution=playbook_res.to_dict() if playbook_res else None,
             recommendation=saved_rec,
             case_result=case_res.to_dict() if case_res else None,
-            thehive_result=thehive_res.to_dict() if thehive_res else None,
             approval_request=approval_rec.to_dict() if approval_rec else None,
             workflow_events=workflow.to_dict(),
             audit_records=audit.to_dict(),
@@ -913,7 +896,7 @@ def hybrid_to_context_evidence(hybrid_res: Any) -> List[ContextEvidence]:
             continue
         out.append(ContextEvidence(
             evidence_id=h_ev.evidence_id,
-            source=ORIGIN_SOURCE_LABEL.get(h_ev.origin, h_ev.origin),
+            source=ORIGIN_SOURCE_LABEL.get(str(h_ev.origin), str(h_ev.origin)),
             entity_type=ORIGIN_ENTITY_TYPE.get(h_ev.origin, "Technique"),
             entity_value=(h_ev.entities.get("mitre") or [h_ev.provenance.get("chunk_id") or h_ev.evidence_id])[0],
             relationship="supports_alert",

@@ -83,9 +83,9 @@ def run_benchmark_rate(label: str, count: int, client: TestClient, worker: SoarE
     # 1. Ingest Stage
     t_ingest_start = time.perf_counter()
     for i in range(count):
-        p = generate_alert_payload(i, run_tag=f"bm3-{label}")
+        payload = generate_alert_payload(i, run_tag=f"bm3-{label}")
         t0 = time.perf_counter()
-        r = client.post("/api/webhook/wazuh", json=p, headers={"X-SOC-Delivery": "async"})
+        r = client.post("/api/webhook/wazuh", json=payload, headers={"X-SOC-Delivery": "async"})
         t_api = (time.perf_counter() - t0) * 1000.0
         api_latencies.append(t_api)
 

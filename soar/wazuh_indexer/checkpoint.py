@@ -19,9 +19,10 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, List, Optional
+from typing import Any, List, Optional, cast, overload
 
 from sqlalchemy import case, literal, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 
 from soar.iam.db import SessionFactory
@@ -43,11 +44,19 @@ class CheckpointLease:
     events_ingested: int
 
 
+@overload
+def _aware(dt: datetime) -> datetime: ...
+@overload
+def _aware(dt: Optional[datetime]) -> Optional[datetime]: ...
 def _aware(dt: Optional[datetime]) -> Optional[datetime]:
     if dt is None:
         return None
     # PostgreSQL trả timestamptz theo TimeZone của phiên (vd. +07:00) -> luôn chuẩn hóa về UTC
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def _iso(dt: Optional[datetime]) -> Optional[str]:
+    return _aware(dt).isoformat() if dt else None
 
 
 def _lease_from_row(row: Any) -> CheckpointLease:
@@ -118,7 +127,7 @@ class CheckpointStore:
                 )
             )
             session.commit()
-            return res.rowcount == 1
+            return cast("CursorResult[Any]", res).rowcount == 1
 
     def release(self, lease: CheckpointLease, error: Optional[str] = None) -> bool:
         now = datetime.now(timezone.utc)
@@ -132,7 +141,7 @@ class CheckpointStore:
                 .values(**values)
             )
             session.commit()
-            return res.rowcount == 1
+            return cast("CursorResult[Any]", res).rowcount == 1
 
     def get(self, source: str, index_pattern: str) -> Optional[dict]:
         with SessionFactory() as session:
@@ -143,9 +152,9 @@ class CheckpointStore:
             return None
         return {
             "source": row.source, "index_pattern": row.index_pattern,
-            "last_event_ts": _aware(row.last_event_ts).isoformat() if row.last_event_ts else None,
+            "last_event_ts": _iso(row.last_event_ts),
             "events_ingested": int(row.events_ingested or 0),
-            "last_success_at": _aware(row.last_success_at).isoformat() if row.last_success_at else None,
+            "last_success_at": _iso(row.last_success_at),
             "last_error": row.last_error, "lease_owner": row.lease_owner,
-            "lease_expires_at": _aware(row.lease_expires_at).isoformat() if row.lease_expires_at else None,
+            "lease_expires_at": _iso(row.lease_expires_at),
         }

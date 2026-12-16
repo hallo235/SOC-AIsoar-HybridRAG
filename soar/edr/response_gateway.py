@@ -24,7 +24,7 @@ import re
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, NoReturn, Optional
 
 from .capabilities import CapabilityKind, get_capability
 from .inventory import EndpointInventory
@@ -203,7 +203,8 @@ class ResponseGateway:
                     changed.append(r)
         elif event.kind == BLOCK_FAILED:
             near = [r for r in blocks if r.state == ResponseState.SUBMITTED.value
-                    and abs((ev_time - submitted_at(r)).total_seconds()) <= match_window_s]
+                    and (sent := submitted_at(r)) is not None
+                    and abs((ev_time - sent).total_seconds()) <= match_window_s]
             if len(near) == 1:
                 r = near[0]
                 r.state, r.executed = ResponseState.FAILED.value, False
@@ -222,7 +223,7 @@ class ResponseGateway:
             raise KeyError(request_id)
         return self._requests[request_id]
 
-    def _deny(self, action: str, actor: str, req: Optional[ResponseRequest], msg: str) -> None:
+    def _deny(self, action: str, actor: str, req: Optional[ResponseRequest], msg: str) -> NoReturn:
         self._audit(action, actor, req, "DENIED", reason=msg)
         raise ResponsePolicyError(msg)
 
@@ -320,6 +321,8 @@ class ResponseGateway:
             self._deny("execute_response", executor, req, f"chỉ thực thi yêu cầu APPROVED (hiện {req.state})")
         if EXECUTE_PERMISSION not in set(executor_permissions or []):
             self._deny("execute_response", executor, req, f"thiếu quyền '{EXECUTE_PERMISSION}'")
+        if not req.agent_id:  # request() refuses endpoints without one; kept as a guard for restored requests
+            self._deny("execute_response", executor, req, "endpoint không có Wazuh agent id")
         if self._expired(req):
             req.state = ResponseState.EXPIRED.value
             self._audit("execute_response", executor, req, "EXPIRED")

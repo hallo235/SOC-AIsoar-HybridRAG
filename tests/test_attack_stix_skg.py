@@ -1,4 +1,5 @@
 """SKG nạp từ ATT&CK STIX (scripts/ingest_attack_stix.py) và cách retriever đọc nó. Hermetic: không có Neo4j thật."""
+from typing import Any
 import importlib.util
 import json
 from pathlib import Path
@@ -136,7 +137,7 @@ def test_live_query_exact_or_parent_only_ordered_and_read_only():
     rows = [_Rec(id="T1059.001", title="PowerShell", description="Adversaries may abuse PowerShell.",
                  tactics=["Execution"], tools=[], mitigations=["M1038 Execution Prevention", None])]
     r = kr.Neo4jKnowledgeRetriever(uri="neo4j://x", user="u", password="p")
-    r._driver = _FakeDriver(rows)
+    r._driver = _FakeDriver(rows)  # Any-typed slot: the fake records queries and access modes
     techs, _ip, _tools = r._query_live_neo4j("T1059.001")
     text, params = r._driver.queries[0]
     assert "STARTS WITH" not in text, "không kéo sub-technique anh em không được alert chỉ ra"
@@ -192,7 +193,7 @@ def test_ingest_prunes_stale_tactics_once_with_full_valid_set():
             calls.append((q, batch))
 
             class _R:
-                def consume(self_inner):
+                def consume(self):
                     return _Summary()
             return _R()
 
@@ -205,7 +206,7 @@ def test_ingest_prunes_stale_tactics_once_with_full_valid_set():
 
         def run(self, q):
             class _R:
-                def consume(self_inner):
+                def consume(self):
                     return None
             return _R()
 
@@ -254,7 +255,7 @@ def test_neo4j_tls_cert_error_retries_with_certifi_still_verified(monkeypatch):
     err = RuntimeError("ServiceUnavailable")
     err.__cause__ = OSError("[SSL: CERTIFICATE_VERIFY_FAILED] self-signed certificate in certificate chain")
     created = _patch_driver(monkeypatch, err)
-    d = neo4j_tls.open_verified_driver("neo4j+s://db.example:7687", "u", "p", connection_timeout=5)
+    d: Any = neo4j_tls.open_verified_driver("neo4j+s://db.example:7687", "u", "p", connection_timeout=5)
     assert len(created) == 2 and created[0].closed
     assert d.uri == "neo4j://db.example:7687" and d.kwargs["encrypted"] is True
     assert type(d.kwargs["trusted_certificates"]).__name__ == "TrustCustomCAs"
@@ -265,7 +266,7 @@ def test_neo4j_tls_cert_error_retries_with_certifi_still_verified(monkeypatch):
 def test_neo4j_tls_non_cert_error_keeps_original_and_ssc_rejected(monkeypatch):
     from soar import neo4j_tls
     created = _patch_driver(monkeypatch, RuntimeError("authentication failure"))
-    d = neo4j_tls.open_verified_driver("neo4j+s://db.example:7687", "u", "p")
+    d: Any = neo4j_tls.open_verified_driver("neo4j+s://db.example:7687", "u", "p")
     assert len(created) == 1 and d.uri == "neo4j+s://db.example:7687"
     with pytest.raises(neo4j_tls.InsecureNeo4jUriError):
         neo4j_tls.open_verified_driver("neo4j+ssc://db.example:7687", "u", "p")

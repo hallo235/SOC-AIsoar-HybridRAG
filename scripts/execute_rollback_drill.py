@@ -48,6 +48,7 @@ def run_rollback_drill():
         rec_store.save_recommendation(rec)
         q.enqueue({"id": event_id, "timestamp": "2026-11-12T02:00:00Z", "rule": {"id": "100201", "level": 5}})
         item = q.claim_next(worker_id=f"worker-baseline-{i}")
+        assert item is not None
         q.mark_completed(item.ingress_id, worker_id=f"worker-baseline-{i}", fencing_token=item.fencing_token)
         seeded_ids.append(f"rec-{event_id}")
 
@@ -55,7 +56,7 @@ def run_rollback_drill():
     stranded_id = f"stranded-alert-{uuid.uuid4().hex[:6]}"
     q.enqueue({"id": stranded_id, "timestamp": "2026-11-12T02:00:00Z", "rule": {"id": "100210", "level": 12}})
     stranded_item = q.claim_next(worker_id="worker-stranded-crashed", lease_seconds=120)
-    assert stranded_item.status == "PROCESSING"
+    assert stranded_item is not None and stranded_item.status == "PROCESSING"
 
     initial_rec_count = len(rec_store.list_recommendations())
     print(f"[+] Baseline seeded: {initial_rec_count} recommendations persisted in store.")
@@ -87,6 +88,7 @@ def run_rollback_drill():
     )
     # Verify stranded item is safely isolated
     quarantined = q.get_item(stranded_item.ingress_id)
+    assert quarantined is not None
     p2_time = time.perf_counter() - p2_start
     print(f"[+] Phase 2: In-flight item quarantine completed in {p2_time:.4f}s (Status: {quarantined.status})")
 
@@ -117,7 +119,7 @@ def run_rollback_drill():
     print(f"  - Phase 3 (Integrity & Restart): {p3_time:.4f}s")
     print(f"  - TOTAL ROLLBACK DURATION: {total_rollback_time:.4f}s ({total_rollback_time:.2f} seconds)")
     print(f"  - Persisted records preserved: 100% ({initial_rec_count}/{initial_rec_count})")
-    print(f"  - Target duration envelope: < 180 seconds (3 minutes)")
+    print("  - Target duration envelope: < 180 seconds (3 minutes)")
     print(f"  - ROLLBACK VERDICT: VERIFIED (Completed in {total_rollback_time:.2f}s << 180s target)")
     print("=" * 70)
 

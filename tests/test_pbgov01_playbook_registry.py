@@ -8,6 +8,7 @@ content, disabled = not proposed) and the test step validates the content.
 
 from __future__ import annotations
 
+from typing import Any
 import uuid
 
 import pytest
@@ -33,7 +34,7 @@ def _alert() -> dict:
                      "method": "GET"}}
 
 
-def _playbook_rec(alert: dict) -> dict:
+def _playbook_rec(alert: dict) -> Any:
     service.orchestrator.process_raw_alert(alert, source="wazuh", is_mock=True)
     rec = service.orchestrator.recommendation_store.get_by_alert_id(alert["id"])
     return rec.get("playbook_recommendation") or (rec.get("recommended_playbook") or {}).get("playbook_recommendation")
@@ -121,7 +122,7 @@ def test_test_step_is_real_and_blocks_publication():
 def test_ai_analysis_never_proposes_a_disabled_playbook():
     """PB-GOV-R1: the analysis block named WAF playbooks the registry had disabled."""
     alert = _alert()
-    first = service.orchestrator.process_raw_alert(alert, source="wazuh", is_mock=True)
+    service.orchestrator.process_raw_alert(alert, source="wazuh", is_mock=True)
     rec = service.orchestrator.recommendation_store.get_by_alert_id(alert["id"])
     pid = ((rec.get("analysis") or {}).get("result") or {}).get("playbook_id")
     assert pid, "the offline analyst names a playbook for this alert (baseline)"

@@ -104,7 +104,7 @@ _orig_connect_ex = socket.socket.connect_ex
 
 def _guard_getaddrinfo(host, *args, **kwargs):
     if not _is_local(host):
-        _violate(f"network: DNS lookup of external host")
+        _violate("network: DNS lookup of external host")
         raise LiveServiceBlocked(f"[offline tests] outbound DNS blocked ({host})")
     return _orig_getaddrinfo(host, *args, **kwargs)
 
@@ -482,5 +482,5 @@ def mock_neo4j_driver(monkeypatch):
         created.append(drv)
         monkeypatch.setattr(neo4j.GraphDatabase, "driver", staticmethod(lambda *a, **k: drv))
         return drv
-    factory.created = created
+    setattr(factory, "created", created)  # drivers built so far, for assertions
     return factory

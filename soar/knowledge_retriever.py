@@ -17,11 +17,12 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from dotenv import load_dotenv
 
 from .schemas import NormalizedAlert
+from .typing_utils import dict_or
 
 logger = logging.getLogger("soar.knowledge_retriever")
 
@@ -269,12 +270,12 @@ class Neo4jKnowledgeRetriever:
         self.password = password or os.getenv("NEO4J_PASSWORD")
         self.database = os.getenv("NEO4J_DATABASE")
         self.timeout = timeout
-        self._driver = None
+        self._driver: Any = None  # neo4j Driver, opened lazily
 
     def _get_driver(self):
         if self._driver is not None:
             return self._driver
-        if not all((self.uri, self.user, self.password)):
+        if not (self.uri and self.user and self.password):
             return None
         try:
             from neo4j import GraphDatabase
@@ -311,7 +312,7 @@ class Neo4jKnowledgeRetriever:
         except Exception:
             return False
 
-    def detect_attack_type(self, alert: NormalizedAlert) -> str:
+    def detect_attack_type(self, alert: Union[NormalizedAlert, Dict[str, Any]]) -> str:
         """Nhận diện kịch bản Web/WAF bằng bộ phân loại dựa trên bằng chứng dùng chung."""
         from .attack_classifier import classify_alert
         return classify_alert(alert).attack_type
@@ -398,7 +399,7 @@ class Neo4jKnowledgeRetriever:
 
         return matched_techs, ip_activities, tools_found
 
-    def retrieve_for_alert(self, alert: NormalizedAlert, *, allow_live: bool = False) -> RetrievedKnowledge:
+    def retrieve_for_alert(self, alert: Union[NormalizedAlert, Dict[str, Any]], *, allow_live: bool = False) -> RetrievedKnowledge:
         """
         Phương thức chính: Truy xuất tri thức an ninh phù hợp cho cảnh báo.
         Tự động fallback khi Neo4j Aura offline/lỗi mạng.
@@ -427,8 +428,11 @@ class Neo4jKnowledgeRetriever:
             )
         technique_id = spec["technique_id"]
         ip = getattr(alert, "ip", None) or getattr(alert, "src_ip", None)
-        if not ip and isinstance(alert, dict):
-            ip = alert.get("ip") or alert.get("src_ip") or (alert.get("data", {}).get("srcip") if isinstance(alert.get("data"), dict) else None)
+        process = getattr(alert, "process", None)
+        if isinstance(alert, dict):
+            data = dict_or(alert.get("data"))
+            ip = ip or alert.get("ip") or alert.get("src_ip") or data.get("srcip")
+            process = process or alert.get("process")
 
         evidence_items: List[GraphEvidenceItem] = []
         matched_techs: List[Dict[str, Any]] = []
@@ -464,7 +468,7 @@ class Neo4jKnowledgeRetriever:
 
         if allow_live:
             try:
-                live_techs, live_ip_act, live_tools = self._query_live_neo4j(technique_id, ip=ip, process=alert.process)
+                live_techs, live_ip_act, live_tools = self._query_live_neo4j(technique_id, ip=ip, process=process)
                 is_live = True
                 matched_techs = live_techs
                 historical_ip = live_ip_act
@@ -557,7 +561,7 @@ class Neo4jKnowledgeRetriever:
             ))
         return items
 
-    def _retrieve_by_alert_mitre(self, alert: NormalizedAlert, technique_ids: List[str], start_time: float) -> RetrievedKnowledge:
+    def _retrieve_by_alert_mitre(self, alert: Union[NormalizedAlert, Dict[str, Any]], technique_ids: List[str], start_time: float) -> RetrievedKnowledge:
         evidence_items: List[GraphEvidenceItem] = []
         matched: List[Dict[str, Any]] = []
         tools: List[str] = []

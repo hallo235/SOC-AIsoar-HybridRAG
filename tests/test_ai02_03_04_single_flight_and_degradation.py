@@ -6,6 +6,7 @@ AI-04 (cache key uses the model the router resolves). Fake clients/routers only 
 
 from __future__ import annotations
 
+from typing import Any
 import json
 import threading
 
@@ -67,7 +68,8 @@ def test_concurrent_identical_investigations_make_one_model_call():
     t2, o2 = _run(lambda: a.analyze(_alert()))
     assert follower_waiting.wait(5)  # follower is parked on the leader before the leader finishes
     c.release.set()
-    t1.join(10), t2.join(10)
+    t1.join(10)
+    t2.join(10)
     assert c.calls == 1
     assert o1["r"].model_metadata["llm_succeeded"] is True
     assert o2["r"].model_metadata["analysis_mode"] == "cache_hit_coalesced"
@@ -125,7 +127,7 @@ def test_changed_evidence_changes_the_key():
 # ── AI-03 cache-level ownership semantics ─────────────────────────────────────
 def test_only_owner_token_finishes_and_stale_leader_is_taken_over():
     cache = AICache()
-    leader = cache.acquire_inflight("k")
+    leader: Any = cache.acquire_inflight("k")
     assert leader is not None and cache.acquire_inflight("k") is None
     cache.finish_inflight("k", threading.Event())  # a foreign token never removes the leader
     assert cache.is_inflight("k")

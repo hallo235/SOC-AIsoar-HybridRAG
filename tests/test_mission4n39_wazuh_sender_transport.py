@@ -8,6 +8,7 @@ Real loopback HTTP/HTTPS servers (no external network):
   * An alert that cannot be delivered is spooled (0600, bounded) and re-sent by replay_spool; permanent
     rejections go to rejected/; 4xx schema errors are not retried forever.
 """
+from typing import Any
 import datetime
 import ipaddress
 import json
@@ -37,7 +38,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def log_message(self, *args):
+    def log_message(self, format: str, *args: Any) -> None:
         pass
 
 

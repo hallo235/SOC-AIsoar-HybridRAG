@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from ..typing_utils import dict_or
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "recommendations.db"
 logger = logging.getLogger(__name__)
@@ -228,7 +229,7 @@ def _append_l2_report(recommendation: Dict[str, Any], alert_id: str, report: Dic
     reports.append(stored)
     case_file["investigations"] = reports
     case_file["latest_investigation_id"] = report["report_id"]
-    esc = case_file.get("escalation") if isinstance(case_file.get("escalation"), dict) else None
+    esc = dict_or(case_file.get("escalation"), None)
     if esc and report.get("handoff_id") and esc.get("handoff_id") == report["handoff_id"]:
         case_file["escalation"] = {**esc, "state": "L2_REPORTED", "report_id": report["report_id"], "updated_at": now}
     analyst_review["case_file"] = case_file
@@ -262,7 +263,7 @@ def _apply_handoff_event(recommendation: Dict[str, Any], alert_id: str, event: D
                    "note": str(event.get("note") or "")[:500], "at": event.get("at") or now})
     case_file["handoff_events"] = events
     closed = str(case_file.get("status") or "").upper() == "CLOSED"
-    prev = case_file.get("escalation") if isinstance(case_file.get("escalation"), dict) else {}
+    prev = dict_or(case_file.get("escalation"))
     keep = {k: prev.get(k) for k in ("reasons", "l1_note", "l1_decision", "l1_review_note")
             if prev.get("handoff_id") == event["handoff_id"] and prev.get(k)}
     if status == "OPEN":  # the L1 reason, as sent with the handoff (server-built package)
@@ -961,7 +962,7 @@ class RecommendationStore:
                     review["ai_triage_review"] = triage_review
                 persisted_case = persisted_review.get("case_file")
                 if isinstance(persisted_case, dict):
-                    incoming_case = review.get("case_file") if isinstance(review.get("case_file"), dict) else {}
+                    incoming_case = dict_or(review.get("case_file"))
                     merged_case = dict(persisted_case)
                     for key, value in incoming_case.items():
                         if key not in {"case_id", "alert_id", "status", "tasks", "notes", "verdict"}:
@@ -1032,10 +1033,10 @@ class RecommendationStore:
                     if status == "IN_REVIEW" and str(persisted_case.get("status") or "").upper() in {"NEW", "OPEN"}:
                         persisted_case["status"] = "IN_PROGRESS"
                     review["case_file"] = persisted_case
-                stored_approval = stored.get("approval") if isinstance(stored.get("approval"), dict) else {}
-                incoming = review.get("approval") if isinstance(review.get("approval"), dict) else {}
+                stored_approval = dict_or(stored.get("approval"))
+                incoming = dict_or(review.get("approval"))
                 if stored_approval and incoming and stored_approval.get("approval_id") == incoming.get("approval_id"):
-                    if guard_decision_transition(incoming.get("approval_id"), stored_approval.get("status"),
+                    if guard_decision_transition(str(incoming.get("approval_id")), stored_approval.get("status"),
                                                  stored_approval.get("approver_user_id"), incoming.get("status"),
                                                  incoming.get("approver_user_id")):
                         review["approval"] = stored_approval  # keep the persisted decision verbatim

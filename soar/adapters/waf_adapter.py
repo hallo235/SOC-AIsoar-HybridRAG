@@ -31,6 +31,7 @@ from soar.adapters.base import (
     BaseSecurityAdapter,
     ConnectionState,
 )
+from ..typing_utils import dict_or
 
 logger = logging.getLogger("soar.adapters.waf")
 
@@ -106,8 +107,8 @@ class WAFAdapter(BaseSecurityAdapter):
             )
 
         self.total_processed += 1
-        data = raw_event.get("data") if isinstance(raw_event.get("data"), dict) else raw_event
-        rule = raw_event.get("rule") if isinstance(raw_event.get("rule"), dict) else {}
+        data = dict_or(raw_event.get("data"), raw_event)
+        rule = dict_or(raw_event.get("rule"))
 
         # 1. Source Event ID
         source_event_id = str(

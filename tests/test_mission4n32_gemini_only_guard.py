@@ -58,5 +58,5 @@ def test_no_source_module_imports_forbidden_llm_sdk():
                 mods = [node.module]
             for mod in mods:
                 if mod.split(".")[0] in FORBIDDEN_IMPORT_ROOTS:
-                    offenders.append(f"{path.relative_to(ROOT)}:{node.lineno} import {mod}")
+                    offenders.append(f"{path.relative_to(ROOT)}:{getattr(node, 'lineno', 0)} import {mod}")
     assert not offenders, "\n".join(offenders)

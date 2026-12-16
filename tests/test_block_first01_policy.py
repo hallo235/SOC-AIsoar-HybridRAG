@@ -61,7 +61,7 @@ def test_high_alert_proposes_block_of_the_source_first(edr_env):
 def test_gateway_accepts_the_rule_only_through_the_policy_and_still_needs_a_human_requester(edr_env):
     edr_env.setenv("SOAR_BLOCK_MIN_SEVERITY", "HIGH")
     res, rec = _hydra_31151()
-    apr = {**res.approval_request, "status": "APPROVED"}
+    apr = {**(res.approval_request or {}), "status": "APPROVED"}
     ok, why, _ = lb.eligibility(apr, rec)  # system-created proposal: no human requester yet
     assert not ok and "human requester" in why
     ok, why, ctx = lb.eligibility({**apr, "requested_by": "soc_l1"}, rec)

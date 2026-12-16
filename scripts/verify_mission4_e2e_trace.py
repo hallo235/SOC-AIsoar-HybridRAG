@@ -9,6 +9,7 @@ RBAC Boundary Enforcement -> Authorized Human Approval -> Playbook Execution -> 
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import sys
@@ -18,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # Ensure UTF-8 output on Windows
-if sys.platform == "win32":
+if sys.platform == "win32" and isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -197,6 +198,7 @@ def run_mission4_e2e_trace():
     })
 
     # Stage 6: Hybrid RAG & Knowledge Retrieval
+    assert res.recommendation, "worker produced no recommendation"
     rec_id = res.recommendation["recommendation_id"]
     r_detail = client.get(f"/api/v1/recommendations/{rec_id}", headers=headers_senior)
     assert r_detail.status_code == 200

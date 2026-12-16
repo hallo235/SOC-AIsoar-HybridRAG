@@ -36,7 +36,6 @@ def audit_frontend() -> Dict[str, Any]:
 
     html = open(SOC1_HTML, "r", encoding="utf-8").read()
     css = open(STYLES_CSS, "r", encoding="utf-8").read()
-    js = open(APP_JS, "r", encoding="utf-8").read() if APP_JS.exists() else ""
 
     results: Dict[str, bool] = {}
 
